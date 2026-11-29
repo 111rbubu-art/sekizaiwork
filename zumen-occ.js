@@ -68,8 +68,15 @@ export function viewsShape(v, W, Dd, H){
   return s;
 }
 // 拝み（前の 面 d0 から 奥 depth へ 1/4 円で 高さ 0 へ 縮む 穴）：断面を 並べて つなぐ（loft）
+// 点の 列を 間引く（閉じた 列・ずれ tol mm 以内：Douglas–Peucker）。拝みの 断面を 細かい 点の まま つなぐと 面が 数百 枚に なり 隠れ線が とても 遅い（v0.9.120）
+function thin(P, tol){ var n = P.length; if (n < 8) return P; var keep = new Array(n).fill(false), far = 0, fd = -1;
+  P.forEach(function(q, i){ var d = Math.hypot(q[0] - P[0][0], q[1] - P[0][1]); if (d > fd) { fd = d; far = i; } }); keep[0] = keep[far] = true;
+  var dp = function(a, b){ if (b - a < 2) return; var A = P[a], B = P[b % n], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1e-9, mx = -1, mi = -1;
+    for (var i = a + 1; i < b; i++) { var q = P[i % n], d = Math.abs((q[0] - A[0]) * dy - (q[1] - A[1]) * dx) / L; if (d > mx) { mx = d; mi = i; } }
+    if (mx > tol) { keep[mi % n] = true; dp(a, mi); dp(mi, b); } };
+  dp(0, far); dp(far, n); return P.filter(function(q, i){ return keep[i]; }); }
 function ogami(h, Dd, mg){
-  var P = clean(h.pts), yb = Math.min.apply(null, P.map(function(q){ return q[1]; })), y0 = Math.max(yb, 0), d0 = h.d0 || 0, L = Math.max(h.depth - d0, 1), N = 12, back = h.from === 'back';
+  var P = thin(clean(h.pts), 0.15), yb = Math.min.apply(null, P.map(function(q){ return q[1]; })), y0 = Math.max(yb, 0), d0 = h.d0 || 0, L = Math.max(h.depth - d0, 1), N = 12, back = h.from === 'back';
   var dd = function(d){ return back ? Dd - d : d; }, ring = function(d, k){ return poly(P.map(function(q){ return [q[0], q[1] > y0 ? y0 + (q[1] - y0) * k : q[1]]; }), true).sketchOnPlane('XZ', [0, dd(d), 0]); };
   var first = poly(P, true).sketchOnPlane('XZ', [0, (back ? Dd - d0 : -mg) + d0 + mg, 0]).extrude(d0 + mg), secs = [];   // 前の 面から d0 までは 形の まま
   for (var s = 0; s <= N; s++) { var th = s / N * Math.PI / 2; secs.push(ring(d0 + L * Math.sin(th), Math.max(Math.cos(th), 0.01))); }
@@ -102,6 +109,8 @@ export function toMesh(shape, tol){
   var m = shape.mesh({ tolerance:tol || 0.2, angularTolerance:0.2 }), e = shape.meshEdges({ tolerance:tol || 0.2, angularTolerance:0.2 });
   return { pos:m.vertices, nrm:m.normals, idx:m.triangles, edges:e.lines };
 }
+export function compound(L){ return R.makeCompound(L); }
+export function box(a, b){ return R.makeBox(a, b); }
 export function volume(shape){ return R.measureVolume ? R.measureVolume(shape) : NaN; }
 
 // 図の 線（見える 線・隠れ線）を CAD の 立体から：向きごとの カメラ（dir＝見る 人の 側・x＝図の 右）。答えは 図の mm [u 右, v 上]（原点＝立体の 原点の 投影）
@@ -109,13 +118,18 @@ var CAMS = { front:[[0, -1, 0], [1, 0, 0]], right:[[1, 0, 0], [0, 1, 0]], top:[[
   iso:[[-1 / Math.sqrt(3), -1 / Math.sqrt(3), 1 / Math.sqrt(3)], [1 / Math.SQRT2, -1 / Math.SQRT2, 0]] };
 export function hlr(shape, view){
   var c = CAMS[view]; if (!c) throw new Error('向き ' + view);
-  var p = R.drawProjection(shape, new R.ProjectionCamera([0, 0, 0], c[0], c[1]));
+  // 見る 向きを ごく わずか（100 万分の 1）傾ける：真上から 円筒の 穴と 横穴の 交わりを 見ると 線が 重なって 隠れ線の 計算が 10 秒 以上 かかる（中台 亀腹）→ 0.01 秒（ずれは 0.001 mm 未満・v0.9.120）
+  var d0 = c[0], dn = Math.hypot(d0[0], d0[1], d0[2]), dT = [d0[0] / dn + 1e-6, d0[1] / dn + 0.7e-6, d0[2] / dn + 0.3e-6], tn = Math.hypot(dT[0], dT[1], dT[2]); dT = dT.map(function(v){ return v / tn; });
+  var xd = c[1][0] * dT[0] + c[1][1] * dT[1] + c[1][2] * dT[2], xT = [c[1][0] - xd * dT[0], c[1][1] - xd * dT[1], c[1][2] - xd * dT[2]], xn = Math.hypot(xT[0], xT[1], xT[2]); xT = xT.map(function(v){ return v / xn; });
+  var p = R.drawProjection(shape, new R.ProjectionCamera([0, 0, 0], dT, xT));
   // つなぎ目（円筒・球の 面を 閉じる 辺＝seam）は 本当の 角では ない ので 図に 出さない（v0.9.119：花立の 穴の 真ん中に 点線が 出て いた）
   var dl = Math.hypot(c[0][0], c[0][1], c[0][2]), d = c[0].map(function(x){ return x / dl; }), x = c[1], y = [d[1] * x[2] - d[2] * x[1], d[2] * x[0] - d[0] * x[2], d[0] * x[1] - d[1] * x[0]];
   var pj = function(q){ return [q[0] * x[0] + q[1] * x[1] + q[2] * x[2], q[0] * y[0] + q[1] * y[1] + q[2] * y[2]]; }, S = seams(shape).filter(function(sg){ var n = sg[2]; return !n || Math.abs(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) > 0.05; }).map(function(sg){ return [pj(sg[0]), pj(sg[1])]; });   // 輪郭に 重なる つなぎ目（面が 横 向き）は 残す
   var on = function(q){ return S.some(function(sg){ var a = sg[0], b = sg[1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 > 1e-12 ? ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy) < 0.05; }); };
   var keep = function(L){ return S.length ? L.filter(function(g){ return !(on(g.a) && on(g.b) && on([(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2])); }) : L; };
-  return { vis:keep(segs(p.visible)), hid:keep(segs(p.hidden)) };
+  var dup = function(L){ var seen = {}, k = function(q){ return Math.round(q[0] * 50) + ',' + Math.round(q[1] * 50); };   // 重なった 同じ 線（輪郭と つなぎ目）は 1 本に
+    return L.filter(function(g){ var a = k(g.a), b = k(g.b), key = a < b ? a + '|' + b : b + '|' + a; if (seen[key]) return false; seen[key] = 1; return true; }); };
+  return { vis:dup(keep(segs(p.visible))), hid:dup(keep(segs(p.hidden))) };
 }
 // 立体の つなぎ目の 辺（3D の 線分の 列。曲がった 辺は 細かく 区切る）
 function seams(shape){ if (shape.__seams) return shape.__seams; var out = [], oc = R.getOC();

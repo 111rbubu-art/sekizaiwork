@@ -95,6 +95,12 @@ var KM_MOD = null;
 function kmHlr1(it, view, s, res){ var g = it.length === 1 && KM2 && KM2.geo[it[0].k], o = it.length === 1 && it[0].off;
   if (g && g.m && o && !o[0] && !o[1] && !o[2] && typeof occRM === 'function') { var r = occRM(KM_MOD, g.m, view, s); if (r && r.u1 > r.u0) return r; }
   return kmHlr(it, view, s, res); }
+// 部材が 何個も ある 図（配置図・組の 斜め・展開図）：ためしの とき 全部の 部材を CAD の 立体で 並べて 隠れ線（1 つでも 作れなければ 前の kmHlr・v0.9.120）
+function kmHlrN(items, view, s, res){
+  if (KM_MOD && KM_MOD.occOn && KM_MOD.occOn() && typeof occRM === 'function') {
+    var L = [], ok = items.every(function(it){ var g = KM2 && KM2.geo[it.k]; if (!g) return false; if (g.m) L.push({ m:g.m, off:it.off || [0, 0, 0] }); else if (g.bx) L.push({ box:g.bx, off:it.off || [0, 0, 0] }); else return false; return true; });
+    if (ok) { var r = occRM(KM_MOD, null, view, s, L); if (r && r.u1 > r.u0) return r; } }
+  return kmHlr(items, view, s, res); }
 function kmItem(k, world){ var p = kmPart(k), g = KM2.geo[k], b = p.box; return { k:k, tris:g.tris, edges:g.edges, soft:g.soft, tan:g.tan, off:world ? [(b.x0 + b.x1) / 2, b.y0, (b.z0 + b.z1) / 2] : [0, 0, 0] }; }
 
 // ── 枠・表題欄（修正の △ の 一覧も）──
@@ -122,8 +128,8 @@ function kmGen(pg){
 }
 function kmPgSiteIso(o, pg){
   var items = KM2.pay.parts.map(function(p){ return kmItem(p.k, true); });
-  var r0 = kmHlr(items, 'iso', 1 / 20, 3), n = kmPick((r0.u1 - r0.u0) * 20, (r0.v1 - r0.v0) * 20, 250, 160);
-  var r = kmHlr(items, 'iso', 1 / n, 10), M = kPlace(r, 148.5, 100); kDrawR(o, r, M, 'site/iso');
+  var r0 = kmHlrN(items, 'iso', 1 / 20, 3), n = kmPick((r0.u1 - r0.u0) * 20, (r0.v1 - r0.v0) * 20, 250, 160);
+  var r = kmHlrN(items, 'iso', 1 / n, 10), M = kPlace(r, 148.5, 100); kDrawR(o, r, M, 'site/iso');
   kView(o, 'site/iso', n, [M([r.u0, r.v0]), M([r.u1, r.v1])]); pg.regions.push(kmRegion(o, 'site/iso'));
   kmFrame(o, pg, '配置図　墓所 全体', '配置図（斜め）'); kT(o, 12, 186, '縮尺 1/' + n, 2.6, { aid:pg.key + '/scale' });
 }
@@ -136,7 +142,7 @@ function kmPgSite3(o, pg){
   var n = kmPick(Math.max(X1 - X0, Z1 - Z0) + 0, (Z1 - Z0) + (Y1 - Y0) + 900, 130, 170 - 40), s = 1 / n;
   var Xc = 20 + (X1 - X0) * s / 2 + 10, Yp = 22 + (Z1 - Z0) * s / 2, Yf = Yp + (Z1 - Z0) * s / 2 + 22 + Y1 * s, Xs = Xc + (X1 - X0) * s / 2 + 30 + (Z1 - Z0) * s / 2;
   var cx = (X0 + X1) / 2, cz = (Z0 + Z1) / 2;
-  var rp = kmHlr(items, 'top', s, 10), rf = kmHlr(items, 'front', s, 10), rs = kmHlr(items, 'right', s, 10);
+  var rp = kmHlrN(items, 'top', s, 10), rf = kmHlrN(items, 'front', s, 10), rs = kmHlrN(items, 'right', s, 10);
   var Mp = function(q){ return [Xc + q[0] - cx * s, Yp - q[1] - cz * s]; }, Mf = function(q){ return [Xc + q[0] - cx * s, Yf - q[1]]; }, Ms = function(q){ return [Xs + q[0] + cz * s, Yf - q[1]]; };
   kDrawR(o, rp, Mp, 'site/plan'); kDrawR(o, rf, Mf, 'site/front'); kDrawR(o, rs, Ms, 'site/right');
   // 紙の 点：平面（x, z）・正面（x, y）・右側面（z, y）
@@ -198,12 +204,13 @@ function kmPgTable(o, pg){
 }
 function kmPgIndex(o, pg){
   var B = pg.B, items = B.parts.map(function(p){ return kmItem(p.k, true); });
-  var r0 = kmHlr(items, 'iso', 1 / 20, 3), n = kmPick((r0.u1 - r0.u0) * 20, (r0.v1 - r0.v0) * 20, 240, 150);
-  var r = kmHlr(items, 'iso', 1 / n, 10), M = kPlace(r, 148.5, 102), vid = B.id + '/index'; kDrawR(o, r, M, vid);
+  var r0 = kmHlrN(items, 'iso', 1 / 20, 3), n = kmPick((r0.u1 - r0.u0) * 20, (r0.v1 - r0.v0) * 20, 240, 150);
+  var r = kmHlrN(items, 'iso', 1 / n, 10), M = kPlace(r, 148.5, 102), vid = B.id + '/index'; kDrawR(o, r, M, vid);
   kView(o, vid, n, [M([r.u0, r.v0]), M([r.u1, r.v1])]); pg.regions.push(kmRegion(o, vid));
+  var rz = r.Z ? r : kmHlr(items, 'iso', 1 / n, 10);   // 番号の 丸を 置く 所（見えるか）は 深さの 絵で 見る（CAD の 線には 無い ので 前の しくみで・v0.9.120）
   B.groups.forEach(function(g){ g.ks.forEach(function(k){ var b = kmPart(k).box, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, cz = (b.z0 + b.z1) / 2;
     var cand = [[cx, b.y1, cz], [cx, cy, b.z1], [b.x0, cy, cz], [cx, b.y1, b.z1 - (b.z1 - b.z0) * 0.25], [cx - (b.x1 - b.x0) * 0.3, b.y1, cz]];
-    for (var i = 0; i < cand.length; i++) { var q = kmSeen(r, cand[i]); if (q) { var p = M(q); kC(o, p[0], p[1], 2.6, vid, { layer:'文字' }); kT(o, p[0], p[1], String(g.no), 2.8, { ha:1, va:2, vid:vid, aid:vid + '/no/' + k }); break; } } }); });
+    for (var i = 0; i < cand.length; i++) { var q = kmSeen(rz, cand[i]); if (q) { var p = M(q); kC(o, p[0], p[1], 2.6, vid, { layer:'文字' }); kT(o, p[0], p[1], String(g.no), 2.8, { ha:1, va:2, vid:vid, aid:vid + '/no/' + k }); break; } } }); });
   kmFrame(o, pg, '加工指示図　【' + B.title + '】', '加工指示図'); kT(o, 12, 186, '縮尺 1/' + n, 2.6, { aid:pg.key + '/scale' });
 }
 function kmPgDetail(o, pg){
@@ -750,7 +757,7 @@ function kmPrepare(pay){
     pay.parts.forEach(function(p){
       var g = null, m = null;
       if (p.shape && window.BZ) { try { m = BZ.model(p.shape, BZ.solve(p.shape)); g = mod.partGeo(m); } catch (e) { g = null; } }
-      if (!g || !g.tris.length) { g = kmBoxGeo(p.w, p.h, p.d); m = null; }
+      if (!g || !g.tris.length) { g = kmBoxGeo(p.w, p.h, p.d); m = null; g.bx = [p.w, p.h, p.d]; }
       g.tan = kmTan(g.tris); g.m = m; geo[p.k] = g; });
     return geo; });
   });
@@ -893,7 +900,7 @@ function kmTenkai(pay, geo, opt){
     layerOf('寸法'); layerOf('文字');
     D.ents = D.ents.filter(function(e){ return !e.tk; }); D.dims = D.dims.filter(function(d){ return !d.tk; });
     var other = bboxOf(D.ents);   // ほかの 図（開いた DXF など）が あれば その 右に 置く
-    var R = {}; ['top', 'front', 'left', 'right', 'back'].forEach(function(v){ R[v] = kmHlr(items, v, s, 10); });
+    var R = {}; ['top', 'front', 'left', 'right', 'back'].forEach(function(v){ R[v] = kmHlrN(items, v, s, 10); });
     // 図ごとの ずらし（mm）：紙の u・v（s 倍）→ 図面の x・y
     var at = {}, fr = R.front;
     at.front = [0, 0];

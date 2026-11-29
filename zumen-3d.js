@@ -4,7 +4,7 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.119';
+import * as OCC from './zumen-occ.js?v=0.9.120';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
@@ -21,6 +21,21 @@ export function occHlr(m, view){
   if (!r.hlr[v]) r.hlr[v] = OCC.hlr(r.shape, v);
   var sw = function(L){ return view === 'topR' ? L.map(function(s){ return { a:[s.a[1], s.a[0]], b:[s.b[1], s.b[0]] }; }) : L; };
   return { vis:sw(r.hlr[v].vis), hid:sw(r.hlr[v].hid), y0:g.y0, zf:g.zf };
+}
+// 部材が 何個も ある 図（配置図・展開図・組の 斜めの 図）：部材を 置いた 所に 並べて まとめて 隠れ線（v0.9.120）
+// L＝[{ m:モデル, off:[x,y,z]（three の 座標の ずらし） } または { box:[w,h,d], off }]。答えは KPJ の 線形部分と 同じ 向き（iso は ×KISO 前）。作れない 部材が あれば null
+var OCC_N = new Map();
+export function occHlrN(L, view){
+  if (!OCC_ON || !L.length) return null; var ks = [], parts = [];
+  for (var i = 0; i < L.length; i++) { var it = L[i], o = it.off || [0, 0, 0];
+    if (it.m) { var g = occGet(it.m); if (!g) return null; parts.push({ g:g, t:[o[0], -g.zf - o[2], g.y0 + o[1]] }); ks.push(JSON.stringify([it.m.comps[0].views, it.m.W, it.m.D, it.m.H]) + o.join()); }
+    else if (it.box) { var b = it.box; parts.push({ box:[[-b[0] / 2 + o[0], -b[2] / 2 - o[2], o[1]], [b[0] / 2 + o[0], b[2] / 2 - o[2], b[1] + o[1]]] }); ks.push('B' + b.join() + o.join()); }
+    else return null; }
+  var key = ks.join('|'), c = OCC_N.get(key);
+  if (!c) { c = { sh:OCC.compound(parts.map(function(p){ return p.box ? OCC.box(p.box[0], p.box[1]) : p.g.r.shape.clone().translate(p.t); })), hlr:{} }; OCC_N.set(key, c); if (OCC_N.size > 8) OCC_N.delete(OCC_N.keys().next().value); }
+  var v = view === 'topR' ? 'top' : view; if (!c.hlr[v]) c.hlr[v] = OCC.hlr(c.sh, v);
+  var sw = function(Q){ return view === 'topR' ? Q.map(function(s){ return { a:[s.a[1], s.a[0]], b:[s.b[1], s.b[0]] }; }) : Q; };
+  return { vis:sw(c.hlr[v].vis), hid:sw(c.hlr[v].hid), y0:0, zf:0 };
 }
 // 断面用：CAD の 立体の 三角（three の 座標・partGeo().tris と 同じ 並び）。作れない ときは null
 export function occTris(m){

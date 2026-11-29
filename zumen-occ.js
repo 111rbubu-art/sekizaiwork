@@ -19,7 +19,29 @@ function unsup(what){ var e = new Error('まだ CAD の しくみで 作れな�
 // 点の 列 → 閉じた 形（続けて 同じ 点・最後＝最初 は 外す）
 function clean(pts){ var o = []; pts.forEach(function(q){ var l = o[o.length - 1]; if (!l || Math.hypot(q[0] - l[0], q[1] - l[1]) > 1e-3) o.push([q[0], q[1]]); });
   if (o.length > 2 && Math.hypot(o[0][0] - o[o.length - 1][0], o[0][1] - o[o.length - 1][1]) < 1e-3) o.pop(); return o; }
-function poly(pts){ var p = clean(pts); if (p.length < 3) throw new Error('点が 足りない 形'); var d = R.draw(p[0]); for (var i = 1; i < p.length; i++) d = d.lineTo(p[i]); return d.close(); }
+// 点の 列の 中で 円弧に 乗る 所（R・穴の 円・雲形 など：3 区間 以上・ずれ 0.12 mm 以内・1 区間 30° 以下・区間の 長さが 2.5 倍 以内）を 本当の 円弧に（円は 円・曲面に 筋が 出ない）
+function circ(a, b, c){ var d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1])); if (Math.abs(d) < 1e-9) return null;
+  var a2 = a[0] * a[0] + a[1] * a[1], b2 = b[0] * b[0] + b[1] * b[1], c2 = c[0] * c[0] + c[1] * c[1], x = (a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d, y = (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d;
+  return { x:x, y:y, r:Math.hypot(a[0] - x, a[1] - y) }; }
+function arcRuns(p){   // [ [i, j] … ]：p[i]〜p[j] が 1 つの 円弧（閉じた 列。i から 前へ）
+  var n = p.length, ok = function(i, j){ var k = j - i; if (k < 3) return null; var C = circ(p[i % n], p[(i + Math.floor(k / 3)) % n], p[(i + Math.floor(2 * k / 3)) % n]); if (!C || C.r > 5000 || C.r < 0.5) return null;
+    var Ls = []; for (var u = i; u < j; u++) { var e0 = p[u % n], e1 = p[(u + 1) % n]; Ls.push(Math.hypot(e1[0] - e0[0], e1[1] - e0[1])); } if (Math.max.apply(null, Ls) > 2.5 * Math.min.apply(null, Ls)) return null;   // 長い 直線を 円弧に 入れない（区間の 長さが そろう 所だけ）
+    var sg = 0; for (var t = i; t <= j; t++) { var q = p[t % n]; if (Math.abs(Math.hypot(q[0] - C.x, q[1] - C.y) - C.r) > 0.12) return null;
+      if (t < j) { var q2 = p[(t + 1) % n], a1 = Math.atan2(q[1] - C.y, q[0] - C.x), a2 = Math.atan2(q2[1] - C.y, q2[0] - C.x), da = a2 - a1; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+        if (Math.abs(da) > Math.PI / 6) return null; if (sg && Math.sign(da) !== sg) return null; sg = Math.sign(da); } }
+    return C; };
+  // 始まりは 円弧の 途中に ならない 所（直線の 角）から
+  var st = 0; for (var s0 = 0; s0 < n; s0++) { if (!ok(s0 - 1 + n, s0 + 2 + n)) { st = s0; break; } }
+  var out = [], i = st; while (i < st + n) { var j = i + 3; if (j <= st + n && ok(i, j)) { while (j + 1 <= st + n && ok(i, j + 1)) j++; out.push([i, j]); i = j; } else i++; }
+  return { st:st, runs:out }; }
+function poly(pts, noArc){ var p = clean(pts); if (p.length < 3) throw new Error('点が 足りない 形');
+  var A = noArc ? { st:0, runs:[] } : arcRuns(p), n = p.length, at = function(k){ return p[k % n]; }, d = R.draw(at(A.st)), i = A.st, r = 0;
+  while (i < A.st + n) { var run = A.runs[r];
+    if (run && run[0] === i) { var j = run[1], m = i + ((j - i) >> 1), pm = at(m), pe = at(j);
+      if (j - i >= n) { d = d.threePointsArcTo(at(i + Math.floor(n / 2)), at(i + Math.floor(n / 4))).threePointsArcTo(at(i), at(i + Math.floor(3 * n / 4))); i = j; r++; continue; }   // 円 まるごと
+      d = d.threePointsArcTo(pe, pm); i = j; r++; }
+    else { if (i + 1 < A.st + n) d = d.lineTo(at(i + 1)); i++; } }
+  return d.close(); }
 // 平面に 置いて 押し出す：XZ＝正面（[x,y]・奥へ）、YZ＝側面（[d,y]・右へ）、XY＝天面（[x,d]・上へ）
 function onXZ(pts, y0, len){ return poly(pts).sketchOnPlane('XZ', [0, y0 + len, 0]).extrude(len); }   // XZ は −Y へ 出る ので 奥の 端から 前へ
 function onYZ(pts, x0, len){ return poly(pts).sketchOnPlane('YZ', [x0, 0, 0]).extrude(len); }
@@ -46,15 +68,15 @@ export function viewsShape(v, W, Dd, H){
 // 拝み（前の 面 d0 から 奥 depth へ 1/4 円で 高さ 0 へ 縮む 穴）：断面を 並べて つなぐ（loft）
 function ogami(h, Dd, mg){
   var P = clean(h.pts), yb = Math.min.apply(null, P.map(function(q){ return q[1]; })), y0 = Math.max(yb, 0), d0 = h.d0 || 0, L = Math.max(h.depth - d0, 1), N = 12, back = h.from === 'back';
-  var dd = function(d){ return back ? Dd - d : d; }, ring = function(d, k){ return poly(P.map(function(q){ return [q[0], q[1] > y0 ? y0 + (q[1] - y0) * k : q[1]]; })).sketchOnPlane('XZ', [0, dd(d), 0]); };
-  var first = onXZ(P, back ? Dd - d0 : -mg, d0 + mg), secs = [];   // 前の 面から d0 までは 形の まま
+  var dd = function(d){ return back ? Dd - d : d; }, ring = function(d, k){ return poly(P.map(function(q){ return [q[0], q[1] > y0 ? y0 + (q[1] - y0) * k : q[1]]; }), true).sketchOnPlane('XZ', [0, dd(d), 0]); };
+  var first = poly(P, true).sketchOnPlane('XZ', [0, (back ? Dd - d0 : -mg) + d0 + mg, 0]).extrude(d0 + mg), secs = [];   // 前の 面から d0 までは 形の まま
   for (var s = 0; s <= N; s++) { var th = s / N * Math.PI / 2; secs.push(ring(d0 + L * Math.sin(th), Math.max(Math.cos(th), 0.01))); }
   return first.fuse(secs[0].loftWith(secs.slice(1), { ruled:false }));
 }
 // 両端で 細く なって 消える 削り（側面の 断面を x0〜x1、その 外 taper で 点へ）
 function taper(h){
   var P = clean(h.pts), ap = h.pts[h.apex || 0], xa = h.x0 - h.taper, xb = h.x1 + h.taper;
-  var sec = function(x){ return poly(P).sketchOnPlane('YZ', [x, 0, 0]); };
+  var sec = function(x){ return poly(P, true).sketchOnPlane('YZ', [x, 0, 0]); };
   var mid = onYZ(P, h.x0, h.x1 - h.x0);
   var a = sec(h.x0).loftWith([], { endPoint:[xa, ap[0], ap[1]] }), b = sec(h.x1).loftWith([], { endPoint:[xb, ap[0], ap[1]] });
   return mid.fuse(a).fuse(b);
@@ -79,3 +101,38 @@ export function toMesh(shape, tol){
   return { pos:m.vertices, nrm:m.normals, idx:m.triangles, edges:e.lines };
 }
 export function volume(shape){ return R.measureVolume ? R.measureVolume(shape) : NaN; }
+
+// 図の 線（見える 線・隠れ線）を CAD の 立体から：向きごとの カメラ（dir＝見る 人の 側・x＝図の 右）。答えは 図の mm [u 右, v 上]（原点＝立体の 原点の 投影）
+var CAMS = { front:[[0, -1, 0], [1, 0, 0]], right:[[1, 0, 0], [0, 1, 0]], top:[[0, 0, 1], [1, 0, 0]], back:[[0, 1, 0], [-1, 0, 0]], left:[[-1, 0, 0], [0, -1, 0]], bottom:[[0, 0, -1], [1, 0, 0]],
+  iso:[[-1 / Math.sqrt(3), -1 / Math.sqrt(3), 1 / Math.sqrt(3)], [1 / Math.SQRT2, -1 / Math.SQRT2, 0]] };
+export function hlr(shape, view){
+  var c = CAMS[view]; if (!c) throw new Error('向き ' + view);
+  var p = R.drawProjection(shape, new R.ProjectionCamera([0, 0, 0], c[0], c[1]));
+  return { vis:segs(p.visible), hid:segs(p.hidden) };
+}
+// Drawing → 線分（円弧・曲線は 細かく 区切る）。SVG は y が 下向き → v＝−y
+function segs(dr){ var out = [], P = []; (function flat(a){ (a || []).forEach(function(x){ if (Array.isArray(x)) flat(x); else P.push(x); }); })(dr.toSVGPaths());
+  P.forEach(function(d){ var tk = d.match(/[MLACQZ]|-?[\d.]+(?:e-?\d+)?/gi) || [], i = 0, cx = 0, cy = 0, sx = 0, sy = 0, cmd = '';
+    var num = function(){ return parseFloat(tk[i++]); }, seg = function(x, y){ out.push({ a:[cx, -cy], b:[x, -y] }); cx = x; cy = y; };
+    while (i < tk.length) { if (/[MLACQZ]/i.test(tk[i])) cmd = tk[i++];
+      if (cmd === 'M') { cx = sx = num(); cy = sy = num(); cmd = 'L'; }
+      else if (cmd === 'L') seg(num(), num());
+      else if (cmd === 'Z' || cmd === 'z') { if (cx !== sx || cy !== sy) seg(sx, sy); }
+      else if (cmd === 'A') { var rx = num(), ry = num(), rot = num(), la = num(), sw = num(), x = num(), y = num(); arcSegs(cx, cy, rx, ry, rot, la, sw, x, y).forEach(function(q){ seg(q[0], q[1]); }); }
+      else if (cmd === 'C') { var x1 = num(), y1 = num(), x2 = num(), y2 = num(), x3 = num(), y3 = num(), x0 = cx, y0 = cy; for (var k = 1; k <= 12; k++) { var t = k / 12, u = 1 - t; seg(u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3); } }
+      else if (cmd === 'Q') { var qx = num(), qy = num(), qx2 = num(), qy2 = num(), a0 = cx, b0 = cy; for (var k2 = 1; k2 <= 10; k2++) { var t2 = k2 / 10, u2 = 1 - t2; seg(u2 * u2 * a0 + 2 * u2 * t2 * qx + t2 * t2 * qx2, u2 * u2 * b0 + 2 * u2 * t2 * qy + t2 * t2 * qy2); } }
+      else i++; } });
+  return out; }
+// SVG の 円弧 → 点の 列（中心の 形に 直して 角度で 区切る・1 区間 6° 以下）
+function arcSegs(x1, y1, rx, ry, phi, fa, fs, x2, y2){
+  var r = phi * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r), dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = cs * dx + sn * dy, yp = -sn * dx + cs * dy;
+  rx = Math.abs(rx); ry = Math.abs(ry); if (!rx || !ry) return [[x2, y2]];
+  var lam = xp * xp / (rx * rx) + yp * yp / (ry * ry); if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
+  var num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp, den = rx * rx * yp * yp + ry * ry * xp * xp, co = (fa === fs ? -1 : 1) * Math.sqrt(Math.max(0, num / den));
+  var cxp = co * rx * yp / ry, cyp = -co * ry * xp / rx, cx = cs * cxp - sn * cyp + (x1 + x2) / 2, cy = sn * cxp + cs * cyp + (y1 + y2) / 2;
+  var ang = function(ux, uy, vx, vy){ var a = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy); return a; };
+  var t1 = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry), dt = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
+  if (!fs && dt > 0) dt -= 2 * Math.PI; else if (fs && dt < 0) dt += 2 * Math.PI;
+  var n = Math.max(2, Math.ceil(Math.abs(dt) / (Math.PI / 30))), o = [];
+  for (var k = 1; k <= n; k++) { var t = t1 + dt * k / n, ex = rx * Math.cos(t), ey = ry * Math.sin(t); o.push(k === n ? [x2, y2] : [cs * ex - sn * ey + cx, sn * ex + cs * ey + cy]); }
+  return o; }

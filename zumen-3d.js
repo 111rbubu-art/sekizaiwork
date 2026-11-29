@@ -4,11 +4,19 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.117';
+import * as OCC from './zumen-occ.js?v=0.9.118';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
 export function occOn(){ return OCC_ON; }
+// 図の 線を CAD の 立体から（ためしの とき・views の 部材 1 つ だけ）：three の 座標の 向きで { vis, hid }（[u,v] mm・原点＝部材の 原点）。作れない ときは null（前の しくみへ）
+export function occHlr(m, view){
+  if (!OCC_ON || !m || !m.comps || m.comps.length !== 1 || m.comps[0].type !== 'views') return null;
+  var c = m.comps[0], key = JSON.stringify([c.views, m.W, m.D, m.H]), r = OCC_CACHE.get(key);
+  if (!r) { try { var sh = OCC.viewsShape(c.views, m.W, m.D, m.H); r = OCC.toMesh(sh, 0.2); r.shape = sh; r.hlr = {}; OCC_CACHE.set(key, r); } catch (e) { return null; } }
+  if (!r.hlr[view]) r.hlr[view] = OCC.hlr(r.shape, view);
+  return { vis:r.hlr[view].vis, hid:r.hlr[view].hid, y0:c.at.y, zf:m.D / 2 - (c.at.front || 0) };
+}
 
 // マウスの 操作を Fusion に そろえる：ホイール＝ズーム（マウスの 所へ）・中ボタン ドラッグ＝移動・Shift＋中ボタン＝回転・中ボタン 2 回＝全体。
 // 左は 押して 選ぶ だけ（ドラッグしても 動かない）。右は 何も しない。指（タッチ）は 前の まま（1 本＝回転・2 本＝ズームと 移動）
@@ -324,7 +332,7 @@ export function partGroup(m, fine, mat, lineMat, occMat){
   // CAD の しくみ（OpenCascade）で 作る（ためし）。まだ 作れない 形（弓形 など）は 前の しくみへ
   function occViews(c, zf){
     var key = JSON.stringify([c.views, m.W, m.D, m.H]), r = OCC_CACHE.get(key);
-    if (!r) { r = OCC.toMesh(OCC.viewsShape(c.views, m.W, m.D, m.H), 0.2); OCC_CACHE.set(key, r); if (OCC_CACHE.size > 40) OCC_CACHE.delete(OCC_CACHE.keys().next().value); }
+    if (!r) { var sh = OCC.viewsShape(c.views, m.W, m.D, m.H); r = OCC.toMesh(sh, 0.2); r.shape = sh; r.hlr = {}; OCC_CACHE.set(key, r); if (OCC_CACHE.size > 40) OCC_CACHE.delete(OCC_CACHE.keys().next().value); }
     var y0 = c.at.y, P = r.pos, N = r.nrm, pa = new Float32Array(P.length), na = new Float32Array(N.length);
     for (var i = 0; i < P.length; i += 3) { pa[i] = P[i]; pa[i + 1] = P[i + 2] + y0; pa[i + 2] = zf - P[i + 1]; na[i] = N[i]; na[i + 1] = N[i + 2]; na[i + 2] = -N[i + 1]; }
     var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pa, 3)); g.setAttribute('normal', new THREE.BufferAttribute(na, 3)); g.setIndex(Array.from(r.idx));

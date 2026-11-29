@@ -35,7 +35,9 @@ function arcRuns(p){   // [ [i, j] … ]：p[i]〜p[j] が 1 つの 円弧（閉
   var out = [], i = st; while (i < st + n) { var j = i + 3; if (j <= st + n && ok(i, j)) { while (j + 1 <= st + n && ok(i, j + 1)) j++; out.push([i, j]); i = j; } else i++; }
   return { st:st, runs:out }; }
 function poly(pts, noArc){ var p = clean(pts); if (p.length < 3) throw new Error('点が 足りない 形');
-  var A = noArc ? { st:0, runs:[] } : arcRuns(p), n = p.length, at = function(k){ return p[k % n]; }, d = R.draw(at(A.st)), i = A.st, r = 0;
+  var A = noArc ? { st:0, runs:[] } : arcRuns(p), n = p.length, at = function(k){ return p[k % n]; };
+  if (A.runs.length === 1 && A.runs[0][1] - A.runs[0][0] >= n) { var i0 = A.runs[0][0], C = circ(at(i0), at(i0 + Math.floor(n / 3)), at(i0 + Math.floor(2 * n / 3))); if (C) return R.drawCircle(C.r).translate(C.x, C.y); }   // 円 まるごと＝本当の 円（半円 2 つだと 図に つなぎ目の 線が 出る・v0.9.119）
+  var d = R.draw(at(A.st)), i = A.st, r = 0;
   while (i < A.st + n) { var run = A.runs[r];
     if (run && run[0] === i) { var j = run[1], m = i + ((j - i) >> 1), pm = at(m), pe = at(j);
       if (j - i >= n) { d = d.threePointsArcTo(at(i + Math.floor(n / 2)), at(i + Math.floor(n / 4))).threePointsArcTo(at(i), at(i + Math.floor(3 * n / 4))); i = j; r++; continue; }   // 円 まるごと
@@ -108,8 +110,19 @@ var CAMS = { front:[[0, -1, 0], [1, 0, 0]], right:[[1, 0, 0], [0, 1, 0]], top:[[
 export function hlr(shape, view){
   var c = CAMS[view]; if (!c) throw new Error('向き ' + view);
   var p = R.drawProjection(shape, new R.ProjectionCamera([0, 0, 0], c[0], c[1]));
-  return { vis:segs(p.visible), hid:segs(p.hidden) };
+  // つなぎ目（円筒・球の 面を 閉じる 辺＝seam）は 本当の 角では ない ので 図に 出さない（v0.9.119：花立の 穴の 真ん中に 点線が 出て いた）
+  var dl = Math.hypot(c[0][0], c[0][1], c[0][2]), d = c[0].map(function(x){ return x / dl; }), x = c[1], y = [d[1] * x[2] - d[2] * x[1], d[2] * x[0] - d[0] * x[2], d[0] * x[1] - d[1] * x[0]];
+  var pj = function(q){ return [q[0] * x[0] + q[1] * x[1] + q[2] * x[2], q[0] * y[0] + q[1] * y[1] + q[2] * y[2]]; }, S = seams(shape).filter(function(sg){ var n = sg[2]; return !n || Math.abs(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) > 0.05; }).map(function(sg){ return [pj(sg[0]), pj(sg[1])]; });   // 輪郭に 重なる つなぎ目（面が 横 向き）は 残す
+  var on = function(q){ return S.some(function(sg){ var a = sg[0], b = sg[1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 > 1e-12 ? ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy) < 0.05; }); };
+  var keep = function(L){ return S.length ? L.filter(function(g){ return !(on(g.a) && on(g.b) && on([(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2])); }) : L; };
+  return { vis:keep(segs(p.visible)), hid:keep(segs(p.hidden)) };
 }
+// 立体の つなぎ目の 辺（3D の 線分の 列。曲がった 辺は 細かく 区切る）
+function seams(shape){ if (shape.__seams) return shape.__seams; var out = [], oc = R.getOC();
+  try { shape.faces.forEach(function(f){ f.edges.forEach(function(e){ if (!oc.BRep_Tool.IsClosed(e.wrapped, f.wrapped)) return;
+    var N = e.geomType === 'LINE' ? 1 : 24, P = []; for (var i = 0; i <= N; i++) P.push(e.pointAt(i / N).toTuple());
+    for (var j = 0; j < N; j++) { var m = [(P[j][0] + P[j + 1][0]) / 2, (P[j][1] + P[j + 1][1]) / 2, (P[j][2] + P[j + 1][2]) / 2], n = null; try { n = f.normalAt(m).toTuple(); } catch (er) {} out.push([P[j], P[j + 1], n]); } }); }); } catch (er) { console.error(er); }
+  return shape.__seams = out; }
 // Drawing → 線分（円弧・曲線は 細かく 区切る）。SVG は y が 下向き → v＝−y
 function segs(dr){ var out = [], P = []; (function flat(a){ (a || []).forEach(function(x){ if (Array.isArray(x)) flat(x); else P.push(x); }); })(dr.toSVGPaths());
   P.forEach(function(d){ var tk = d.match(/[MLACQZ]|-?[\d.]+(?:e-?\d+)?/gi) || [], i = 0, cx = 0, cy = 0, sx = 0, sy = 0, cmd = '';

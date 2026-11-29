@@ -4,18 +4,30 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.118';
+import * as OCC from './zumen-occ.js?v=0.9.119';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
 export function occOn(){ return OCC_ON; }
 // 図の 線を CAD の 立体から（ためしの とき・views の 部材 1 つ だけ）：three の 座標の 向きで { vis, hid }（[u,v] mm・原点＝部材の 原点）。作れない ときは null（前の しくみへ）
-export function occHlr(m, view){
+function occGet(m){
   if (!OCC_ON || !m || !m.comps || m.comps.length !== 1 || m.comps[0].type !== 'views') return null;
   var c = m.comps[0], key = JSON.stringify([c.views, m.W, m.D, m.H]), r = OCC_CACHE.get(key);
-  if (!r) { try { var sh = OCC.viewsShape(c.views, m.W, m.D, m.H); r = OCC.toMesh(sh, 0.2); r.shape = sh; r.hlr = {}; OCC_CACHE.set(key, r); } catch (e) { return null; } }
-  if (!r.hlr[view]) r.hlr[view] = OCC.hlr(r.shape, view);
-  return { vis:r.hlr[view].vis, hid:r.hlr[view].hid, y0:c.at.y, zf:m.D / 2 - (c.at.front || 0) };
+  if (!r) { try { var sh = OCC.viewsShape(c.views, m.W, m.D, m.H); r = OCC.toMesh(sh, 0.2); r.shape = sh; r.hlr = {}; OCC_CACHE.set(key, r); if (OCC_CACHE.size > 40) OCC_CACHE.delete(OCC_CACHE.keys().next().value); } catch (e) { return null; } }
+  return { r:r, y0:(c.at && c.at.y) || 0, zf:m.D / 2 - ((c.at && c.at.front) || 0) };
+}
+export function occHlr(m, view){
+  var g = occGet(m); if (!g) return null; var r = g.r, v = view === 'topR' ? 'top' : view;   // topR（平面図を 横に 寝かせた 図）＝上から の 図の u・v を 入れ替え（KPJ.topR と 同じ）
+  if (!r.hlr[v]) r.hlr[v] = OCC.hlr(r.shape, v);
+  var sw = function(L){ return view === 'topR' ? L.map(function(s){ return { a:[s.a[1], s.a[0]], b:[s.b[1], s.b[0]] }; }) : L; };
+  return { vis:sw(r.hlr[v].vis), hid:sw(r.hlr[v].hid), y0:g.y0, zf:g.zf };
+}
+// 断面用：CAD の 立体の 三角（three の 座標・partGeo().tris と 同じ 並び）。作れない ときは null
+export function occTris(m){
+  var g = occGet(m); if (!g) return null; var r = g.r; if (r.tris3) return r.tris3;
+  var P = r.pos, I = r.idx, out = new Array(I.length * 3);
+  for (var i = 0; i < I.length; i++) { var j = I[i] * 3; out[i * 3] = P[j]; out[i * 3 + 1] = P[j + 2] + g.y0; out[i * 3 + 2] = g.zf - P[j + 1]; }
+  return r.tris3 = out;
 }
 
 // マウスの 操作を Fusion に そろえる：ホイール＝ズーム（マウスの 所へ）・中ボタン ドラッグ＝移動・Shift＋中ボタン＝回転・中ボタン 2 回＝全体。

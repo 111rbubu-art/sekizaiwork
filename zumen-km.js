@@ -90,6 +90,11 @@ function kmMigType(bundles){
 }
 function kmBase(n){ return String(n || '').replace(/（[左右]）/, ''); }
 function kmPart(k){ return KM2.pay.parts.filter(function(p){ return p.k === k; })[0]; }
+// 部材 1 つの 図（部品詳細図）：ためしの とき CAD の 立体から（kmHlr と 同じ 形で 返す）。作れない ときは 前の kmHlr
+var KM_MOD = null;
+function kmHlr1(it, view, s, res){ var g = it.length === 1 && KM2 && KM2.geo[it[0].k], o = it.length === 1 && it[0].off;
+  if (g && g.m && o && !o[0] && !o[1] && !o[2] && typeof occRM === 'function') { var r = occRM(KM_MOD, g.m, view, s); if (r && r.u1 > r.u0) return r; }
+  return kmHlr(it, view, s, res); }
 function kmItem(k, world){ var p = kmPart(k), g = KM2.geo[k], b = p.box; return { k:k, tris:g.tris, edges:g.edges, soft:g.soft, tan:g.tan, off:world ? [(b.x0 + b.x1) / 2, b.y0, (b.z0 + b.z1) / 2] : [0, 0, 0] }; }
 
 // ── 枠・表題欄（修正の △ の 一覧も）──
@@ -242,7 +247,7 @@ function kmStretchSheet(g, S){ var k = g.ks[0], p = kmPart(k); if (!S.wdh || typ
   skStretch(sk, S.wdh, to); mk.forEach(function(e){ sk.ents.push(e); });
   var oldD = (sk.dims || []).filter(function(d){ return d.iso; });   // 手で 動かした 立体の 絵の 寸法の 位置を 残す（v0.9.101）
   sk.ents = sk.ents.filter(function(e){ return !e.iso && !e.mg; }); sk.dims = (sk.dims || []).filter(function(d){ return !d.iso; });
-  if (mp && had && KM2.geo[k]) { var r = kmHlr([kmItem(k, false)], 'iso', 1, 1), M = function(q){ return P(mp.ox + q[0] - r.u0, mp.oy + q[1] - r.v0); };
+  if (mp && had && KM2.geo[k]) { var r = kmHlr1([kmItem(k, false)], 'iso', 1, 1), M = function(q){ return P(mp.ox + q[0] - r.u0, mp.oy + q[1] - r.v0); };
     var mp2 = { ox:mp.ox, oy:mp.oy, u0:r.u0, v0:r.v0 }; sk.info.isoMap = mp2;
     r.vis.forEach(function(sg){ sk.ents.push({ t:'line', a:M(sg.a), b:M(sg.b), layer:'立体の 絵', css:null, aci:256, iso:1 }); });
     isoDimsKeep(oldD, isoDimsOf(to[0], to[1], to[2], function(q){ var z = KPJ.iso(q); return M(z); })).forEach(function(d){ sk.dims.push(d); });
@@ -461,8 +466,8 @@ function kmDetail(o, pg, g, X, B){
   var simple = kmSimple(k);
   // 斜め（寸法つき）
   var ia = simple ? { x0:X + 6, x1:X + 134, y0:40, y1:184 } : { x0:X + 6, x1:X + 134, y0:38, y1:100 };
-  var r0 = kmHlr(it, 'iso', 1, 0.2), n = Math.max(simple ? 10 : 5, kmPick(r0.u1 - r0.u0, r0.v1 - r0.v0, (ia.x1 - ia.x0) - 26, (ia.y1 - ia.y0) - 20)), s = 1 / n;
-  var r = kmHlr(it, 'iso', s, 10), M = kPlace(r, (ia.x0 + ia.x1) / 2, (ia.y0 + ia.y1) / 2), vI = T + '/iso'; kDrawR(o, r, M, vI);
+  var r0 = kmHlr1(it, 'iso', 1, 0.2), n = Math.max(simple ? 10 : 5, kmPick(r0.u1 - r0.u0, r0.v1 - r0.v0, (ia.x1 - ia.x0) - 26, (ia.y1 - ia.y0) - 20)), s = 1 / n;
+  var r = kmHlr1(it, 'iso', s, 10), M = kPlace(r, (ia.x0 + ia.x1) / 2, (ia.y0 + ia.y1) / 2), vI = T + '/iso'; kDrawR(o, r, M, vI);
   var ip = function(q){ var z = KPJ.iso(q); return M([z[0] * s, z[1] * s]); };
   var unit = function(a, b){ var L = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
   var nz = unit(ip([0, 0, 0]), ip([0, 0, 100])), nx = unit(ip([0, 0, 0]), ip([-100, 0, 0]));
@@ -480,7 +485,7 @@ function kmDetail(o, pg, g, X, B){
   var area = { x0:X + 4, x1:X + 138, y0:106, y1:186 }, needW = W + D2 + (hasL ? D2 : 0), needH = H + (needTop ? (rot ? W : D2) : 0);
   var HR = kmHoleRows(v), xL = HR.nL ? HR.nL * KM_HRG() + 1 : 0;   // 左に 穴の 高さの 寸法を 置く ぶん 空ける（全体の 高さは その 外）
   var m = kmPick(needW, needH, (area.x1 - area.x0) - 34 - (hasL ? 12 : 0) - xL, (area.y1 - area.y0) - 22), t = 1 / m;
-  var rf = kmHlr(it, 'front', t), rr = kmHlr(it, 'right', t), rt = needTop ? kmHlr(it, rot ? 'topR' : 'top', t) : null, rl = hasL ? kmHlr(it, 'left', t) : null;
+  var rf = kmHlr1(it, 'front', t), rr = kmHlr1(it, 'right', t), rt = needTop ? kmHlr1(it, rot ? 'topR' : 'top', t) : null, rl = hasL ? kmHlr1(it, 'left', t) : null;
   var gap = 12, fx = area.x0 + 12 + xL + (hasL ? D2 * t + gap : 0), fyb = area.y1 - 12;
   var Mf = function(q){ return [fx + W / 2 * t + q[0], fyb - q[1]]; }, Mr = function(q){ return [fx + W * t + gap + D2 / 2 * t + q[0], fyb - q[1]]; };
   var Mt = function(q){ return [fx + W / 2 * t + q[0], fyb - H * t - gap - D2 * t / 2 - q[1]]; }, MtR = function(q){ return [fx + W * t + gap + D2 / 2 * t + q[0], fyb - H * t - gap - W * t / 2 - q[1]]; };
@@ -737,14 +742,17 @@ function kmSetSkip(keys, on){
 // ── 入口：組み立てから ──
 function kmLoadPay(){ var p = kmLs('kumitate.zumen'); return p && p.schema === 'kmz/1' ? p : null; }
 function kmPrepare(pay){
+  var occ = false; try { occ = localStorage.getItem('zumen.ts.occ') === '1'; } catch (e) {}
   return import('./zumen-3d.js?v=' + APP_VER).then(function(mod){
+    KM_MOD = mod;   // ためし［🧪 CAD の しくみで 3D・図］が 入って いれば 部品詳細図の 線を CAD の 立体から（v0.9.119）
+    return (occ && mod.useOcc ? mod.useOcc(true).catch(function(e){ console.error(e); }) : Promise.resolve()).then(function(){
     var geo = {};
     pay.parts.forEach(function(p){
-      var g = null;
-      if (p.shape && window.BZ) { try { g = mod.partGeo(BZ.model(p.shape, BZ.solve(p.shape))); } catch (e) { g = null; } }
-      if (!g || !g.tris.length) g = kmBoxGeo(p.w, p.h, p.d);
-      g.tan = kmTan(g.tris); geo[p.k] = g; });
-    return geo;
+      var g = null, m = null;
+      if (p.shape && window.BZ) { try { m = BZ.model(p.shape, BZ.solve(p.shape)); g = mod.partGeo(m); } catch (e) { g = null; } }
+      if (!g || !g.tris.length) { g = kmBoxGeo(p.w, p.h, p.d); m = null; }
+      g.tan = kmTan(g.tris); g.m = m; geo[p.k] = g; });
+    return geo; });
   });
 }
 function kmBoxGeo(w, h, d){ var x = w / 2, z = d / 2, V = [[-x, 0, -z], [x, 0, -z], [x, h, -z], [-x, h, -z], [-x, 0, z], [x, 0, z], [x, h, z], [-x, h, z]];

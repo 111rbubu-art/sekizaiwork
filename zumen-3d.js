@@ -4,6 +4,11 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
+import * as OCC from './zumen-occ.js?v=0.9.117';
+// 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
+var OCC_ON = false, OCC_CACHE = new Map();
+export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
+export function occOn(){ return OCC_ON; }
 
 // マウスの 操作を Fusion に そろえる：ホイール＝ズーム（マウスの 所へ）・中ボタン ドラッグ＝移動・Shift＋中ボタン＝回転・中ボタン 2 回＝全体。
 // 左は 押して 選ぶ だけ（ドラッグしても 動かない）。右は 何も しない。指（タッチ）は 前の まま（1 本＝回転・2 本＝ズームと 移動）
@@ -35,12 +40,13 @@ export function create(box){
   var dl2 = new THREE.DirectionalLight(0xffffff, 0.5); dl2.position.set(-500, 200, -300); scene.add(dl2);
   var mat = new THREE.MeshStandardMaterial({ color:0xb8bec6, roughness:0.3, metalness:0.05, flatShading:true, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide });
   var lineMat = new THREE.LineBasicMaterial({ color:0x1a1a1a });
+  var matS = mat.clone(); matS.flatShading = false;   // CAD の しくみの 面は 法線つき（曲面を なめらかに）
   var group = null, fitted = false, alive = true, timer = 0, last = null;
 
   function build(m, fine){
     last = m;
     if (group) { group.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); scene.remove(group); }
-    group = partGroup(m, fine, mat, lineMat); scene.add(group);
+    group = partGroup(m, fine, mat, lineMat, OCC_ON ? matS : null); scene.add(group);
     controls.target.set(0, m.H / 2, 0);
     if (!fitted) { // 外接球が 画面に 収まる 距離（縦長の 枠でも はみ出さない）
       var rs = 0.5 * Math.sqrt(m.W * m.W + m.H * m.H + m.D * m.D), fv = cam.fov * Math.PI / 180, fh = 2 * Math.atan(Math.tan(fv / 2) * cam.aspect);
@@ -55,7 +61,7 @@ export function create(box){
   function dispose(){ alive = false; clearTimeout(timer); if (group) group.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); renderer.dispose(); if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement); }
   window.addEventListener('resize', resize);
   resize(); loop();
-  return { build:build, update:update, resize:resize, refit:refit, dispose:dispose };
+  return { build:build, update:update, resize:resize, refit:refit, dispose:dispose, group:function(){ return group; } };
 }
 
 // 形の かどの 線（CSG の 答え 用）。CSG の 答えは T 字の つなぎ（となりの 面の 辺が 途中で 切れる）が 多いので、
@@ -154,7 +160,7 @@ function creased(geo, deg){
   }
   geo.setAttribute('normal', new THREE.BufferAttribute(out, 3)); return geo;
 }
-export function partGroup(m, fine, mat, lineMat){
+export function partGroup(m, fine, mat, lineMat, occMat){
   var group = new THREE.Group();
   function shp(pts){ var s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (var i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath(); return s; }
   function pth(pts){ var s = new THREE.Path(); s.moveTo(pts[0][0], pts[0][1]); for (var i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath(); return s; }
@@ -315,12 +321,24 @@ export function partGroup(m, fine, mat, lineMat){
     group.add(new THREE.Mesh(geo, mat)); group.add(new THREE.LineSegments(featureEdges(geo, 30), lineMat));
   }
 
+  // CAD の しくみ（OpenCascade）で 作る（ためし）。まだ 作れない 形（弓形 など）は 前の しくみへ
+  function occViews(c, zf){
+    var key = JSON.stringify([c.views, m.W, m.D, m.H]), r = OCC_CACHE.get(key);
+    if (!r) { r = OCC.toMesh(OCC.viewsShape(c.views, m.W, m.D, m.H), 0.2); OCC_CACHE.set(key, r); if (OCC_CACHE.size > 40) OCC_CACHE.delete(OCC_CACHE.keys().next().value); }
+    var y0 = c.at.y, P = r.pos, N = r.nrm, pa = new Float32Array(P.length), na = new Float32Array(N.length);
+    for (var i = 0; i < P.length; i += 3) { pa[i] = P[i]; pa[i + 1] = P[i + 2] + y0; pa[i + 2] = zf - P[i + 1]; na[i] = N[i]; na[i + 1] = N[i + 2]; na[i + 2] = -N[i + 1]; }
+    var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pa, 3)); g.setAttribute('normal', new THREE.BufferAttribute(na, 3)); g.setIndex(Array.from(r.idx));
+    // 線：今の 部材は 外形が 細かい 点の 列（円も 多角形）なので CAD の 辺を そのまま 出すと 曲面が 筋だらけ → 前と 同じ 角度で 選ぶ（30° 以上）
+    var eg = featureEdges(g, 30);
+    group.add(new THREE.Mesh(g, occMat)); group.add(new THREE.LineSegments(eg, lineMat)); group.userData.occ = (group.userData.occ || 0) + 1;
+  }
   var BZ = m.BZ, D = m.D;
   m.comps.forEach(function(c){
     var zf = D / 2 - (c.at.front || 0), s = c.s;
     if (c.type === 'box') add(new THREE.BoxGeometry(s.w, s.h, s.d).translate(0, c.at.y + s.h / 2, zf - s.d / 2), true);
     else if (c.type === 'barrel') barrel(c, BZ, zf, fine);
-    else if (c.type === 'views') { try { views(c, zf); } catch (e) { console.error(e); add(new THREE.BoxGeometry(m.W, m.H, m.D).translate(0, m.H / 2, zf - m.D / 2), true); } }
+    else if (c.type === 'views') { if (occMat && OCC_ON) { try { occViews(c, zf); return; } catch (e) { group.userData.occMiss = e.unsup || (e && e.message) || String(e); if (!e.unsup) console.error(e); } }
+      try { views(c, zf); } catch (e) { console.error(e); add(new THREE.BoxGeometry(m.W, m.H, m.D).translate(0, m.H / 2, zf - m.D / 2), true); } }
     else if (c.type === 'profile') {
       (c.mirror === 'x' ? [-1, 1] : [1]).forEach(function(sg){
         add(new THREE.ExtrudeGeometry(shp(BZ.profilePts(c.profile, s, m.W, sg)), { depth:s.len, bevelEnabled:false }).translate(0, c.at.y, zf - s.len), true);

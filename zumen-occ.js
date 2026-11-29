@@ -55,8 +55,9 @@ function arcRuns(p){   // [ [i, j] … ]：p[i]〜p[j] が 1 つの 円弧（閉
   more.forEach(function(m){ out.push(m); });
   out = out.map(function(r){ var a = ((r[0] - st) % n + n) % n + st; return r[2] ? [a, a + r[1] - r[0], r[2]] : [a, a + r[1] - r[0]]; }).sort(function(x, y){ return x[0] - y[0]; });
   return { st:st, runs:out }; }
-function poly(pts, noArc){ var p = clean(pts); if (p.length < 3) throw new Error('点が 足りない 形');
-  var A = noArc ? { st:0, runs:[] } : arcRuns(p), n = p.length, at = function(k){ return p[k % n]; };
+// A0＝円弧の 区間を 外から 渡す（弓形の 断面：曲げる 前の 形で 決めた 区間を どの 断面にも 使い、断面ごとに 辺の 数が そろう ように・v0.9.131）
+function poly(pts, noArc, A0){ var p = clean(pts); if (p.length < 3) throw new Error('点が 足りない 形');
+  var A = A0 && A0.n === p.length ? A0 : noArc ? { st:0, runs:[] } : arcRuns(p), n = p.length, at = function(k){ return p[k % n]; };
   if (A.runs.length === 1 && A.runs[0][1] - A.runs[0][0] >= n) { var i0 = A.runs[0][0], C = circ(at(i0), at(i0 + Math.floor(n / 3)), at(i0 + Math.floor(2 * n / 3))); if (C) return R.drawCircle(C.r).translate(C.x, C.y); }   // 円 まるごと＝本当の 円（半円 2 つだと 図に つなぎ目の 線が 出る・v0.9.119）
   var d = R.draw(at(A.st)), i = A.st, r = 0;
   while (i < A.st + n) { var run = A.runs[r];
@@ -66,30 +67,81 @@ function poly(pts, noArc){ var p = clean(pts); if (p.length < 3) throw new Error
     else { if (i + 1 < A.st + n) d = d.lineTo(at(i + 1)); i++; } }
   return d.close(); }
 // 平面に 置いて 押し出す：XZ＝正面（[x,y]・奥へ）、YZ＝側面（[d,y]・右へ）、XY＝天面（[x,d]・上へ）
-function onXZ(pts, y0, len){ return poly(pts).sketchOnPlane('XZ', [0, y0 + len, 0]).extrude(len); }   // XZ は −Y へ 出る ので 奥の 端から 前へ
+export function onXZ(pts, y0, len){ return poly(pts).sketchOnPlane('XZ', [0, y0 + len, 0]).extrude(len); }   // XZ は −Y へ 出る ので 奥の 端から 前へ
 function onYZ(pts, x0, len){ return poly(pts).sketchOnPlane('YZ', [x0, 0, 0]).extrude(len); }
-function onXY(pts, z0, len){ return poly(pts).sketchOnPlane('XY', [0, 0, z0]).extrude(len); }
+export function onXY(pts, z0, len){ return poly(pts).sketchOnPlane('XY', [0, 0, z0]).extrude(len); }
 
 // 今の 部材の 形（views：正面・側面・天面の 外形を 重ねて 穴を 掘る）を CAD の 立体に（zumen-3d.js の views() と 同じ 手順）
 export function viewsShape(v, W, Dd, H){
   if (!R) throw new Error('OpenCascade が まだ 読めて いません');
-  if (v.bow && v.bow.rise > 0) throw unsup('弓形（bow）');
-  var mg = Math.max(W, Dd, H) * 0.05 + 1, s = onXZ(v.front.out, 0, Dd);
-  if (v.side && v.side.out) s = s.intersect(onYZ(v.side.out, -W / 2 - mg, W + 2 * mg));
-  if (v.top && v.top.out) s = s.intersect(onXY(v.top.out, -mg, H + 2 * mg));
-  s = ballCorners(s, v, W, Dd, H, mg);
+  var mg = Math.max(W, Dd, H) * 0.05 + 1, BW = v.bow && v.bow.rise > 0 ? v.bow : null, s = onXZ(v.front.out, 0, Dd);
+  if (BW) { var bw = bowFns(BW, W, Dd, H), sd = v.side && v.side.out, L;
+    // 同じ 面を 2 つの 立体で 作ると（正面の 弓形の 天端と 側面の 曲げた 天端、天面の 前の 辺と 側面の 前の 面）近似の ちがいで 細い 帯が 入りまじり 線が 出る（v0.9.131）
+    //   → 側面（曲げた 断面を つないだ 立体）が 作る 所は ほかの 立体を 外へ 逃がす：正面は 弓形を 戻して 天端を 上へ、天面は 前の 辺を 前へ
+    //   逃がすのは 天端（前の 辺）の 点の 並び だけ：両端の 点は 残して 外へ 立ち上げる（肩・角の R は 図の まま 残す：香炉の 肩の R が 消えて いた）
+    var lift = function(P, on, out){ var n = P.length, k0 = -1; for (var i = 0; i < n; i++) if (!on(P[i])) { k0 = i; break; } if (k0 < 0) return P;
+      var o = [], run = []; for (var j = 1; j <= n; j++) { var q = P[(k0 + j) % n]; if (on(q)) { run.push(q); continue; }
+        if (run.length >= 2) { var a = run[0], b = run[run.length - 1]; o.push(a, out(a), out(b), b); } else run.forEach(function(r){ o.push(r); }); run = []; o.push(q); }
+      return o; };
+    var fo = v.front.out; if (sd && BW.arch > 0) fo = lift(fo, function(q){ return bw.uy(q[0], q[1]) >= H - 0.5; }, function(q){ return [q[0], H + mg]; });
+    var to = v.top && v.top.out; if (sd && to) to = lift(to, function(q){ return (BW.plan ? bw.ud(q[0], q[1]) : q[1]) <= 0.5; }, function(q){ return [q[0], -mg]; });
+    L = [onXZ(fo, 0, Dd)];
+    if (sd) L.unshift(bowSide(sd, bw, W, Dd, H, mg));
+    if (to) L.unshift(BW.plan ? onXY(to, -mg, H + 2 * mg) : bowTop(to, sd, bw, W, Dd, H, mg));
+    // 重ねる 順で CAD の 計算が 空に なる ことが ある（竿：正面∩側面 が 空）→ 天面∩側面∩正面 から 試し、空なら 順を 変える
+    var vol = function(x){ try { return R.measureVolume(x); } catch (er) { return 0; } }, ords = [[0, 1, 2], [2, 0, 1], [1, 0, 2], [2, 1, 0]], got = null;
+    for (var oi = 0; oi < ords.length && !got; oi++) { var o = ords[oi].filter(function(k){ return k < L.length; }); try { var x = L[o[0]].clone(); for (var k = 1; k < o.length; k++) x = x.intersect(L[o[k]].clone()); if (vol(x) > 1) got = x; } catch (er) {} }
+    if (!got) throw unsup('弓形（bow）の 重ね'); s = got; }
+  else {
+    if (v.side && v.side.out) s = s.intersect(onYZ(v.side.out, -W / 2 - mg, W + 2 * mg));
+    if (v.top && v.top.out) s = s.intersect(onXY(v.top.out, -mg, H + 2 * mg));
+    s = ballCorners(s, v, W, Dd, H, mg); }
   var base = s.clone();   // 外形（穴・欠きを 掘る 前）：隠れ線は 加工の 形だけ に する ため（v0.9.121）
   function hAt(out, x){ var h = -Infinity; for (var i = 0; i < out.length; i++) { var a = out[i], b = out[(i + 1) % out.length]; if ((a[0] - x) * (b[0] - x) > 0 || a[0] === b[0]) { if (Math.abs(a[0] - x) < 1e-6) h = Math.max(h, a[1]); continue; } h = Math.max(h, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])); } return h; }
   (v.top && v.top.holes || []).forEach(function(h){ var x0 = Infinity, x1 = -Infinity, d0 = Infinity, d1 = -Infinity; h.pts.forEach(function(q){ x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); d0 = Math.min(d0, q[1]); d1 = Math.max(d1, q[1]); });
     var tp = Math.min(hAt(v.front.out, (x0 + x1) / 2), v.side && v.side.out ? hAt(v.side.out, (d0 + d1) / 2) : Infinity); if (!isFinite(tp) || tp > H) tp = H;
     s = s.cut(onXY(h.pts, tp - h.depth, h.depth + mg + (H - tp))); });
   (v.top && v.top.cuts || []).forEach(function(h){ var y0 = h.y0 <= 0 ? -mg : h.y0, y1 = h.y1 >= H ? H + mg : h.y1; if (y1 > y0) s = s.cut(onXY(h.pts, y0, y1 - y0)); });
-  (v.front.holes || []).forEach(function(h){ s = s.cut(h.ogami ? ogami(h, Dd, mg) : h.from === 'back' ? onXZ(h.pts, Dd - h.depth, h.depth + mg) : onXZ(h.pts, -mg, h.depth + mg)); });
+  (v.front.holes || []).forEach(function(h){ var dp = h.depth;
+    if (BW && h.from !== 'back' && !h.ogami) { var xs = h.pts.map(function(q){ return q[0]; }), xc = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2; dp = bw.d(xc, h.depth); }   // 弓形：前の 面が 下がった 分 穴の 底も 下げる（穴の 真ん中で）
+    s = s.cut(h.ogami ? ogami(h, Dd, mg) : h.from === 'back' ? onXZ(h.pts, Dd - h.depth, h.depth + mg) : onXZ(h.pts, -mg, dp + mg)); });
   (v.side && v.side.holes || []).forEach(function(h){ s = s.cut(h.from === 'left' ? onYZ(h.pts, -W / 2 - mg, h.depth + mg) : onYZ(h.pts, W / 2 - h.depth, h.depth + mg)); });
   (v.side && v.side.cuts || []).forEach(function(h){ s = s.cut(h.taper ? taper(h) : onYZ(h.pts, h.x0, h.x1 - h.x0)); });
   s.__base = base;
   return s;
 }
+// 弓形（bow・v0.9.131）：zumen-3d.js の bowZ・bowY と 同じ 曲げ。前の 面を 左右の 端ほど 奥へ（中心 0・端で rise、奥行 back より 奥は 後ろの 面へ 向けて 0 に）、
+//   arch は 天端を 端ほど 下げる（高さ y0 から 上へ だんだん）。three は 形を 細かく 区切って 曲げるが、CAD は 曲げられない ので
+//   側面の 外形を 左右 いくつかの 所で 曲げた 断面に して つなぐ（loft）・天面は 高さ ごとの 断面を つなぐ。正面の 外形は 図に 弓形で 描いて ある ので その まま
+export function bowFns(B, W, Dd, H){ var a = W / 2, sag = function(x, rs){ if (!(rs > 0)) return 0; var r = (a * a + rs * rs) / (2 * rs), xx = Math.max(-a, Math.min(a, x)); return r - Math.sqrt(r * r - xx * xx); };
+  var bk = Math.min(B.back || 0, Dd - 1), y0 = B.y0 || 0, cl = function(t){ return Math.max(0, Math.min(1, t)); };
+  return { bk:bk, y0:y0, d:function(x, d){ return d + sag(x, B.rise) * cl((Dd - d) / (Dd - bk)); }, y:function(x, y){ return B.arch > 0 ? y - sag(x, B.arch) * cl((y - y0) / (H - y0)) : y; },
+    // 戻す（図に 曲げて 描いた 点 → 曲げる 前）
+    ud:function(x, d){ var r = sag(x, B.rise); if (d - r <= bk) return d - r; var k = Dd - bk - r; return k > 1e-9 ? (d * (Dd - bk) - r * Dd) / k : d; },
+    uy:function(x, y){ if (!(B.arch > 0) || y <= y0) return y; var r = sag(x, B.arch), k = H - y0 - r; return k > 1e-9 ? y0 + (y - y0) * (H - y0) / k : y; } }; }
+// 側面は 左右 12 か所の 断面を まっすぐ つなぐ（ruled。なめらかに つなぐと 交わりの 計算が 4 倍 遅い）。曲げは 前後・上下には まっすぐ（d・y に 1 次）なので 区切りは 曲げの 効き始め（d＝back・y＝y0）だけで よい。左右（x）に 伸びる 辺は 弓形に 曲がる ので L ごとに 区切る
+function cutAt(P, k, c){ var o = []; P.forEach(function(q, i){ var b = P[(i + 1) % P.length]; o.push(q); if ((q[k] - c) * (b[k] - c) < -1e-9) { var t = (c - q[k]) / (b[k] - q[k]); o.push([q[0] + (b[0] - q[0]) * t, q[1] + (b[1] - q[1]) * t]); } }); return o; }
+function densX(P, L, dmax){ var o = []; P.forEach(function(q, i){ var b = P[(i + 1) % P.length], n = dmax != null && q[1] >= dmax - 1e-6 && b[1] >= dmax - 1e-6 ? 1 : Math.max(1, Math.ceil(Math.abs(b[0] - q[0]) / L)); for (var k = 0; k < n; k++) o.push([q[0] + (b[0] - q[0]) * k / n, q[1] + (b[1] - q[1]) * k / n]); }); return o; }
+function dens(P, L){ var o = []; P.forEach(function(q, i){ var b = P[(i + 1) % P.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - q[0], b[1] - q[1]) / L)); for (var k = 0; k < n; k++) o.push([q[0] + (b[0] - q[0]) * k / n, q[1] + (b[1] - q[1]) * k / n]); }); return o; }
+function xsOf(W, mg){ var a = W / 2, N = 12, o = [-a - mg]; for (var k = 0; k <= N; k++) o.push(-a * Math.cos(Math.PI * k / N)); o.push(a + mg); return o; }
+// 曲げる 前の 形で 円弧の 区間（R など）を 決め、曲げた 断面にも 同じ 区間で 弧を 引く（点の 列の ままだと R が 細い 平らな 帯に なり R の 始まりの 線が 出ない）
+function bowRuns(P, f){ var A = arcRuns(P); return { st:A.st, n:P.length, runs:A.runs.map(function(r){ return r[2] ? [r[0], r[1], f(r[2])] : r; }) }; }
+export function bowSide(out, bw, W, Dd, H, mg){ var P = clean(cutAt(cutAt(clean(out), 0, bw.bk), 1, bw.y0));
+  var secs = xsOf(W, mg).map(function(x){ var f = function(q){ return [bw.d(x, q[0]), bw.y(x, q[1])]; }; return poly(P.map(f), true, bowRuns(P, f)).sketchOnPlane('YZ', [x, 0, 0]); });
+  return secs[0].loftWith(secs.slice(1), { ruled:true }); }
+export function bowTop(out, so, bw, W, Dd, H, mg){ var P = clean(cutAt(densX(clean(out), W / 24, Dd), 1, bw.bk));
+  // 側面の 前の 線（高さ y で 前から いくら 奥か）に 沿って 天面の 形を 倒す（zumen-3d.js の leanTop と 同じ：前ほど 大きく、後ろは そのまま）
+  var fAt = function(y){ if (!so) return 0; var d = Infinity, n = so.length; for (var i = 0; i < n; i++) { var a = so[i], b = so[(i + 1) % n]; if ((a[1] - y) * (b[1] - y) > 0 || a[1] === b[1]) continue; d = Math.min(d, a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])); } return isFinite(d) ? d : 0; };
+  var ys = []; (so || []).forEach(function(q){ ys.push(q[1]); });
+  ys = ys.filter(function(y){ return y > 0.5 && y < H - 0.5; }).sort(function(p, q){ return p - q; }).filter(function(y, i, A){ return !i || y - A[i - 1] > 4; });
+  ys = [-mg].concat(ys, [H + mg]); var fy = ys.map(function(y){ return fAt(Math.max(0.5, Math.min(H - 0.5, y))); }), lo = Math.min.apply(null, fy);
+  // 前の 線の 折れ目 だけ 残す（まっすぐ 続く 所の 断面は 要らない）
+  var keep = ys.map(function(y, i){ if (!i || i === ys.length - 1) return true; var t = (y - ys[i - 1]) / (ys[i + 1] - ys[i - 1]); return Math.abs(fy[i] - (fy[i - 1] + (fy[i + 1] - fy[i - 1]) * t)) > 0.3; });
+  ys = ys.filter(function(y, i){ return keep[i]; }); fy = fy.filter(function(y, i){ return keep[i]; });
+  var fq = function(i){ return function(q){ var d = q[1] + (fy[i] - lo) * Math.max(0, Math.min(1, 1 - q[1] / Dd)); return [q[0], bw.d(q[0], d)]; }; }, sec = function(i){ return P.map(fq(i)); };
+  if (fy.every(function(f){ return Math.abs(f - lo) < 0.3; })) return onXY(sec(0), -mg, H + 2 * mg);   // 倒れない（前が まっすぐ 立つ）＝弓形の 天面を 押し出す だけ（円弧は 円弧に）
+  var secs = ys.map(function(y, i){ return poly(sec(i), true, bowRuns(P, fq(i))).sketchOnPlane('XY', [0, 0, y]); });
+  return secs[0].loftWith(secs.slice(1), { ruled:true }); }
 // 拝み（前の 面 d0 から 奥 depth へ 1/4 円で 高さ 0 へ 縮む 穴）：断面を 並べて つなぐ（loft）
 // 点の 列を 間引く（閉じた 列・ずれ tol mm 以内：Douglas–Peucker）。拝みの 断面を 細かい 点の まま つなぐと 面が 数百 枚に なり 隠れ線が とても 遅い（v0.9.120）
 function thin(P, tol){ var n = P.length; if (n < 8) return P; var keep = new Array(n).fill(false), far = 0, fd = -1;
@@ -153,7 +205,7 @@ export function hlr(shape, view, L){
   (L || softSegs(shape)).forEach(function(sg){ var u = dot(sg[2][0]), v = dot(sg[2][1]), q = [pj(sg[0]), pj(sg[1])];
     if (sg[3] === 'soft') { if (sg[2][0] && sg[2][1] && Math.abs(u) > 0.05 && Math.abs(v) > 0.05 && u * v > 0) { if (u > 0) SV.push(q); SH.push(q); } }   // 見える 線を 消すのは 手前を 向く 境目だけ（奥の 面の 境目が 手前の 角の 線に 重なって 消して いた・v0.9.126）
     else if (sg[3] === 'outer') SH.push(q); });
-  var grid = function(S){ var G = {}, cell = 5; S.forEach(function(sg, i){ var x0 = Math.floor(Math.min(sg[0][0], sg[1][0]) / cell), x1 = Math.floor(Math.max(sg[0][0], sg[1][0]) / cell), y0 = Math.floor(Math.min(sg[0][1], sg[1][1]) / cell), y1 = Math.floor(Math.max(sg[0][1], sg[1][1]) / cell);
+  var grid = function(S){ var G = {}, cell = 5; S.forEach(function(sg, i){ var x0 = Math.floor((Math.min(sg[0][0], sg[1][0]) - 0.1) / cell), x1 = Math.floor((Math.max(sg[0][0], sg[1][0]) + 0.1) / cell), y0 = Math.floor((Math.min(sg[0][1], sg[1][1]) - 0.1) / cell), y1 = Math.floor((Math.max(sg[0][1], sg[1][1]) + 0.1) / cell);   // 升の 境に のる 線（149.99999 と 150）も 拾う ように 0.1 mm 広げる（v0.9.131）
       for (var a = x0; a <= x1; a++) for (var b = y0; b <= y1; b++) (G[a + ',' + b] = G[a + ',' + b] || []).push(sg); }); return function(q){ return G[Math.floor(q[0] / cell) + ',' + Math.floor(q[1] / cell)] || []; }; };
   var mkOn = function(S){ var g = grid(S); return function(q){ return g(q).some(function(sg){ var a = sg[0], b = sg[1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 > 1e-12 ? ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy) < 0.05; }); }; };
   var keep = function(Q, S){ if (!S.length) return Q; var on = mkOn(S); return Q.filter(function(g){ return !(on(g.a) && on(g.b) && on([(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2])); }); };
@@ -170,7 +222,7 @@ var SOFT_COS = Math.cos(15 * Math.PI / 180);
 // 曲面どうし（R と R）の 境目は この 角度 以上で 線（v0.9.124。本人「R と 直線は 線あり・R と R は 45° 以上で 線あり（45° は 仮）」）
 var RR_DEG = 45; try { var rr0 = parseFloat(localStorage.getItem('zumen.ts.rr')); if (rr0 >= 0 && rr0 <= 90) RR_DEG = rr0; } catch (er) {}
 export function rrDeg(d){ if (d >= 0 && d <= 90) { RR_DEG = d; try { localStorage.setItem('zumen.ts.rr', String(d)); } catch (er) {} } return RR_DEG; }
-export function softSegs(shape){ if (shape.__soft && shape.__softDeg === RR_DEG) return shape.__soft; shape.__softDeg = RR_DEG; var out = [], oc = R.getOC(), E = {}, F2 = [];
+export function softSegs(shape){ if (shape.__soft && shape.__softDeg === RR_DEG) return shape.__soft; shape.__softDeg = RR_DEG; var out = [], oc = R.getOC(), E = {}, F2 = [], RRL = [];
   try {
     var key = function(q){ return Math.round(q[0] * 100) + ',' + Math.round(q[1] * 100) + ',' + Math.round(q[2] * 100); }, faces = shape.faces;
     faces.forEach(function(f, fi){ f.edges.forEach(function(e){ var m = e.pointAt(0.5).toTuple(), k = key(m), c = E[k] || (E[k] = { e:e, f:[] }); c.f.push(fi); if (oc.BRep_Tool.IsClosed(e.wrapped, f.wrapped)) c.seam = fi; }); });
@@ -179,29 +231,72 @@ export function softSegs(shape){ if (shape.__soft && shape.__softDeg === RR_DEG)
       (ms.faceGroups || []).forEach(function(g, gi){   // faceId は 番号で なく 印 → 並びの 順（shape.faces と 同じ）を 使う
         var t = g.start, I = ms.triangles, P = ms.vertices, ct = [0, 0, 0]; for (var k = 0; k < 3; k++) { var j = I[t + k] * 3; ct[0] += P[j] / 3; ct[1] += P[j + 1] / 3; ct[2] += P[j + 2] / 3; }
         try { if (R.measureDistanceBetween(R.makeVertex(ct), bf) < 0.5) outer[gi] = 1; } catch (er) {} }); }
-    var nAt = function(f, q){ try { var n = f.normalAt(q).toTuple(), l = Math.hypot(n[0], n[1], n[2]); return l > 1e-12 ? [n[0] / l, n[1] / l, n[2] / l] : null; } catch (er) { return null; } };   // 円筒では 長さ 1 で ない 向きが 返る ので そろえる
+    // 面の 向き：平面・円筒・球 などは CAD に 聞く。曲面（BSPLINE：弓形の 側面 など）は normalAt が wasm ごと 落ちる ことが ある ので 三角の 点の 向き（いちばん 近い 点）で（v0.9.131）
+    var MS = null, fv = null, mesh = function(){ if (!MS) { MS = shape.mesh({ tolerance:0.3, angularTolerance:0.3 }); fv = {}; (MS.faceGroups || []).forEach(function(g, gi){ var o = fv[gi] = []; for (var t = g.start; t < g.start + g.count; t++) o.push(MS.triangles[t]); }); } };
+    var nAt = function(f, q){ var fi = faces.indexOf(f);
+      if (f.geomType === 'BSPLINE_SURFACE' || f.geomType === 'BEZIER_SURFACE' || f.geomType === 'OTHER_SURFACE' || f.geomType === 'OFFSET_SURFACE' || f.geomType === 'SURFACE_OF_EXTRUSION' || f.geomType === 'SURFACE_OF_REVOLUTION') {
+        mesh(); var L = fv[fi] || [], P = MS.vertices, Nn = MS.normals, best = -1, bd = Infinity; for (var k = 0; k < L.length; k++) { var v3 = L[k] * 3, d = (P[v3] - q[0]) * (P[v3] - q[0]) + (P[v3 + 1] - q[1]) * (P[v3 + 1] - q[1]) + (P[v3 + 2] - q[2]) * (P[v3 + 2] - q[2]); if (d < bd) { bd = d; best = v3; } }
+        if (best < 0) return null; var n0 = [Nn[best], Nn[best + 1], Nn[best + 2]], l0 = Math.hypot(n0[0], n0[1], n0[2]); return l0 > 1e-12 ? [n0[0] / l0, n0[1] / l0, n0[2] / l0] : null; }
+      try { var n = f.normalAt(q).toTuple(), l = Math.hypot(n[0], n[1], n[2]); return l > 1e-12 ? [n[0] / l, n[1] / l, n[2] / l] : null; } catch (er) { return null; } };   // 円筒では 長さ 1 で ない 向きが 返る ので そろえる
+    // 辺の 上の 点での 面の 向き：曲面（BSPLINE）は 辺の 面上の 曲線（pcurve）で 面の (u,v) を 出して 面の 微分から（三角の 点の 向きは 粗くて 隣の 帯どうしが 20° も ちがって 見えた・v0.9.131）
+    var curvy = function(f){ return /BSPLINE|BEZIER|OTHER|OFFSET|SURFACE_OF/.test(f.geomType); };
+    var nE = function(f, e, pos, q){ if (!curvy(f)) return nAt(f, q);
+      try { var c2 = new oc.BRepAdaptor_Curve2d(e.wrapped, f.wrapped), t = c2.FirstParameter() + pos * (c2.LastParameter() - c2.FirstParameter()), uv = c2.Value(t), S = new oc.BRepAdaptor_Surface(f.wrapped, true), P0 = new oc.gp_Pnt(), du = new oc.gp_Vec(), dv = new oc.gp_Vec();
+        S.D1(uv.X(), uv.Y(), P0, du, dv); var ok = Math.hypot(P0.X() - q[0], P0.Y() - q[1], P0.Z() - q[2]) < 0.2, n = [du.Y() * dv.Z() - du.Z() * dv.Y(), du.Z() * dv.X() - du.X() * dv.Z(), du.X() * dv.Y() - du.Y() * dv.X()], l = Math.hypot(n[0], n[1], n[2]);
+        [c2, uv, S, P0, du, dv].forEach(function(o){ try { o.delete(); } catch (er) {} });
+        if (ok && l > 1e-12) { n = [n[0] / l, n[1] / l, n[2] / l]; var m1 = nAt(f, q); if (m1 && n[0] * m1[0] + n[1] * m1[1] + n[2] * m1[2] < 0) n = [-n[0], -n[1], -n[2]]; return n; } } catch (er) {}   // 裏返しの 面は 外向きに（三角の 向きで そろえる）
+      return nAt(f, q); };
     // 点の 列で かいた 曲線の 平らな 区切り（隣の 平らな 面と 15° 未満で 折れる 面）は 曲面と 同じに 見る（v0.9.125。本人「胴の 下の ここは なぜ 線が 入っているの」＝
     //   点の 列の 一部だけ 円弧に なり、残りの 平らな 区切りと 0.7° で つながる 所に「R と 平ら」の 線が 出て いた）
     var facet = {};
+    // ほぼ 平らな 曲面（弓形の 前の 面・天面 など：面の 中で 向きが 12° 未満しか 変わらない）は 平らな 面と 同じに 見る（v0.9.131）。
+    //   見ないと 弓形の 前の 面と R の 境目（R の 始まり）が 曲面どうし と 見られて 消え、竿の 立体の 絵で 角の 線が ほとんど 消えて いた
+    var flat = {}; faces.forEach(function(f, fi){ if (f.geomType === 'PLANE' || !/BSPLINE|BEZIER|OTHER|OFFSET|SURFACE_OF/.test(f.geomType)) return; mesh();
+      var L = fv[fi] || [], Nn = MS.normals, m = [0, 0, 0], U = []; for (var k = 0; k < L.length; k++) { var v3 = L[k] * 3, n0 = [Nn[v3], Nn[v3 + 1], Nn[v3 + 2]], l0 = Math.hypot(n0[0], n0[1], n0[2]); if (!(l0 > 1e-12)) continue; n0 = [n0[0] / l0, n0[1] / l0, n0[2] / l0]; U.push(n0); m[0] += n0[0]; m[1] += n0[1]; m[2] += n0[2]; }
+      var lm = Math.hypot(m[0], m[1], m[2]); if (!U.length || !(lm > 1e-9)) return; var mc = 1; U.forEach(function(n0){ mc = Math.min(mc, (n0[0] * m[0] + n0[1] * m[1] + n0[2] * m[2]) / lm); });
+      if (mc >= Math.cos(12 * Math.PI / 180)) flat[fi] = 1; });
+    var isP = function(fi){ return faces[fi].geomType === 'PLANE' || !!flat[fi]; };
     // 細い 平らな 面（平均の 幅 1 mm 未満）も 区切りと 見る：外形の 弧の 頂が 箱の 面に 触れて できる 細い 帯（花立（左）の 胴の いちばん 太い 所 z198 に 横線が 出て いた・v0.9.126）
-    faces.forEach(function(f, fi){ if (f.geomType !== 'PLANE') return; try { var bb = f.boundingBox.bounds, ex = Math.max(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]); if (ex > 0 && R.measureArea(f) / ex < 1) facet[fi] = 1; } catch (er) {} });
+    var WD = {}, wd = function(fi){ if (WD[fi] == null) { WD[fi] = 0; try { var f = faces[fi], bb = f.boundingBox.bounds, ex = Math.max(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]); if (ex > 0) WD[fi] = R.measureArea(f) / ex; } catch (er) {} } return WD[fi]; };   // 平均の 幅
+    faces.forEach(function(f, fi){ if (f.geomType !== 'PLANE') return; var w = wd(fi); if (w > 0 && w < 1) facet[fi] = 1; });
+    var fn = {}, fp0 = {}, ff = function(x){ while (fp0[x] != null && fp0[x] !== x) x = fp0[x]; return x; }, fu = function(x, y){ if (fp0[x] == null) fp0[x] = x; if (fp0[y] == null) fp0[y] = y; x = ff(x); y = ff(y); if (x !== y) fp0[x] = y; };
     Object.keys(E).forEach(function(k){ var c = E[k], F = c.f; if (c.seam != null || F.length !== 2) return; var fa = faces[F[0]], fb = faces[F[1]];
       if (fa.geomType !== 'PLANE' || fb.geomType !== 'PLANE') return; var m0 = c.e.pointAt(0.5).toTuple(), a = nAt(fa, m0), b = nAt(fb, m0);
-      if (a && b && Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) >= SOFT_COS) { facet[F[0]] = 1; facet[F[1]] = 1; } });
+      // 6° 未満の 折れは 区切りの 群れに 入れない（弓形の 帯は 4° 前後：香炉の 前の 面は 端まで 30° 曲がるが 平らな 面の 集まりと 見て、天端 R の 始まりを 線に・v0.9.131）
+      var dd = a && b ? Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) : -1; if (dd >= SOFT_COS && dd <= Math.cos(6 * Math.PI / 180)) { fn[F[0]] = fn[F[0]] || a; fn[F[1]] = fn[F[1]] || b; fu(F[0], F[1]); } });
+    // つながった 区切りの 群れ ぜんぶで 向きが 12° 未満しか 変わらない（弓形の ゆるい 前の 面を 断面で 区切った 帯）なら 区切りに しない＝平らな 面と 見る（v0.9.131）。
+    //   区切りに すると 前の 面と R の 境目（R の 始まり）が 曲面どうし と 見られて 消えて いた（香炉の 正面図の 天端 R9 の 線）
+    var grp = {}; Object.keys(fn).forEach(function(i){ var r = ff(+i); (grp[r] = grp[r] || []).push(+i); });
+    Object.keys(grp).forEach(function(r){ var G = grp[r], m = [0, 0, 0]; G.forEach(function(i){ m[0] += fn[i][0]; m[1] += fn[i][1]; m[2] += fn[i][2]; }); var lm = Math.hypot(m[0], m[1], m[2]), mc = 1;
+      G.forEach(function(i){ mc = Math.min(mc, lm > 1e-9 ? (fn[i][0] * m[0] + fn[i][1] * m[1] + fn[i][2] * m[2]) / lm : -1); });
+      if (mc < Math.cos(12 * Math.PI / 180)) G.forEach(function(i){ facet[i] = 1; }); });
     Object.keys(E).forEach(function(k){ var c = E[k], e = c.e, F = c.seam != null ? [c.seam, c.seam] : c.f; if (F.length !== 2) return;
-      var fa = faces[F[0]], fb = faces[F[1]], m0 = e.pointAt(0.5).toTuple(), a = nAt(fa, m0), b = nAt(fb, m0), kind = null;
+      var fa = faces[F[0]], fb = faces[F[1]], m0 = e.pointAt(0.5).toTuple(), a = nE(fa, e, 0.5, m0), b = nE(fb, e, 0.5, m0), kind = null;
       // なめらかな 境目でも 平らな 面と R・面取りの 境目（R の 始まり）は 線に 残す（v0.9.123。本人「R の 始まりは 入れた 方が いい」：無いと 立体の 絵で 角が 消える）
       //   平らな 面と 曲面の 境目だけ 残す（平らな 面どうしの 浅い 折れ目＝点の 列で かいた 曲線の 区切り、曲面どうし は 消す）
-      var pa = fa.geomType === 'PLANE' && !facet[F[0]], pb = fb.geomType === 'PLANE' && !facet[F[1]], fp = facet[F[0]] && facet[F[1]], dt = a && b ? Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) : -1;
+      var pa = isP(F[0]) && !facet[F[0]], pb = isP(F[1]) && !facet[F[1]], fp = facet[F[0]] && facet[F[1]], dt = a && b ? Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) : -1;
       // 曲面どうしは 辺の 中で 角度が 変わる（花立の 肩の 角：下は 90°・上は 平ら に 近い）→ 区切りごとに 決める（v0.9.126）
       var rrc = Math.cos(RR_DEG * Math.PI / 180) - 1e-9, rr = !pa && !pb && c.seam == null;
-      if (c.seam != null || ((pa && pb || fp) && dt >= SOFT_COS) || (rr && dt >= rrc)) kind = 'soft';
+      // ほぼ 同じ 面（3° 未満）の 平らな 面と 細い 平らな 区切りの 境目も つなぎ目（弓形の 竿の 正面 真ん中に 出た 縦線・v0.9.131）。R（円筒）との 境目は R の 始まり なので 残す
+      var sl = dt >= Math.cos(3 * Math.PI / 180) && ((pa && facet[F[1]] && fb.geomType === 'PLANE') || (pb && facet[F[0]] && fa.geomType === 'PLANE'));
+      //   平らな 面どうし（区切り で ない）は 8° 未満だけ つなぎ目（弓形の 帯：香炉の 天端で 4°）。それより 折れて いれば 本当の 角（竿の 正面の 高さ 130 の 折れ 12°）
+      if (c.seam != null || (pa && pb && dt >= Math.cos(8 * Math.PI / 180)) || (fp && dt >= SOFT_COS) || sl || (rr && dt >= rrc)) kind = 'soft';
       else if (outer[F[0]] && outer[F[1]]) kind = 'outer';
       if (!kind && !rr) return;
       var N = e.geomType === 'LINE' ? 1 : 24, P = []; for (var i = 0; i <= N; i++) P.push(e.pointAt(i / N).toTuple());
-      for (var j = 0; j < N; j++) { var q = [(P[j][0] + P[j + 1][0]) / 2, (P[j][1] + P[j + 1][1]) / 2, (P[j][2] + P[j + 1][2]) / 2], na = nAt(fa, q), nb = nAt(fb, q), kd = kind;
-        if (rr) { var dq = na && nb ? Math.abs(na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) : -1; kd = dq >= rrc ? 'soft' : outer[F[0]] && outer[F[1]] ? 'outer' : null; }
-        if (kd) out.push([P[j], P[j + 1], kd === 'soft' ? [na, nb] : [null, null], kd]); } });
+      var sub = [], mx = 0;
+      for (var j = 0; j < N; j++) { var q = e.pointAt((j + 0.5) / N).toTuple(), na = nE(fa, e, (j + 0.5) / N, q), nb = nE(fb, e, (j + 0.5) / N, q), kd = kind;
+        if (rr) { var dq = na && nb ? Math.abs(na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) : -1; kd = dq >= rrc ? 'soft' : outer[F[0]] && outer[F[1]] ? 'outer' : null; if (dq >= -0.5) mx = Math.max(mx, Math.acos(Math.min(1, dq)) * 180 / Math.PI); sub.push([P[j], P[j + 1], na, nb, kd]); continue; }
+        if (kd) out.push([P[j], P[j + 1], kd === 'soft' ? [na, nb] : [null, null], kd]); }
+      if (rr) RRL.push({ a:key(P[0]), b:key(P[N]), sub:sub, mx:mx, o:outer[F[0]] && outer[F[1]] }); });
+    // 曲面どうしの 折れ目（角が 本当に 折れて いる：4° 以上）は 端で つながる 列ごとに 見て、列の どこかが RR_DEG 以上なら 列 ぜんぶ 線に 残す（v0.9.131）。
+    //   本人「天面の 縦線が 消えて いる」：竿の 天端 4 方 R の 角（前の R と 横の R の 交わり）は 下で 90°・上で 0° に 近づく ので、45° 未満の 上の 半分が 消えて いた。
+    //   R の 区切りの つなぎ目（同じ R の 中・1.5° 未満）は 今までどおり 消す
+    var par = {}, fd = function(x){ while (par[x] != null && par[x] !== x) x = par[x]; return x; }, un = function(x, y){ x = fd(x); y = fd(y); if (x !== y) par[x] = y; };
+    RRL.forEach(function(r){ if (r.mx >= 4) { if (par[r.a] == null) par[r.a] = r.a; if (par[r.b] == null) par[r.b] = r.b; un(r.a, r.b); } });
+    var hot = {}; RRL.forEach(function(r){ if (r.mx >= 4 && r.mx >= RR_DEG - 1e-9) hot[fd(r.a)] = 1; });
+    RRL.forEach(function(r){ var keepAll = r.mx >= 4 && hot[fd(r.a)];
+      r.sub.forEach(function(t){ var kd = keepAll ? (r.o ? 'outer' : null) : t[4]; if (kd) out.push([t[0], t[1], kd === 'soft' ? [t[2], t[3]] : [null, null], kd]); }); });
   } catch (er) { console.error(er); }
   return shape.__soft = out; }
 // Drawing → 線分（円弧・曲線は 細かく 区切る）。SVG は y が 下向き → v＝−y

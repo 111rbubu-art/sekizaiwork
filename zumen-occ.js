@@ -24,7 +24,7 @@ function circ(a, b, c){ var d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1])
   var a2 = a[0] * a[0] + a[1] * a[1], b2 = b[0] * b[0] + b[1] * b[1], c2 = c[0] * c[0] + c[1] * c[1], x = (a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d, y = (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d;
   return { x:x, y:y, r:Math.hypot(a[0] - x, a[1] - y) }; }
 function arcRuns(p){   // [ [i, j] … ]：p[i]〜p[j] が 1 つの 円弧（閉じた 列。i から 前へ）
-  var n = p.length, ok = function(i, j){ var k = j - i; if (k < 3) return null; var C = circ(p[i % n], p[(i + Math.floor(k / 3)) % n], p[(i + Math.floor(2 * k / 3)) % n]); if (!C || C.r > 5000 || C.r < 0.5) return null;
+  var n = p.length, ok = function(i, j, two){ var k = j - i; if (k < (two ? 2 : 3)) return null; var C = k === 2 ? circ(p[i % n], p[(i + 1) % n], p[(i + 2) % n]) : circ(p[i % n], p[(i + Math.floor(k / 3)) % n], p[(i + Math.floor(2 * k / 3)) % n]); if (!C || C.r > 5000 || C.r < 0.5) return null;
     var Ls = []; for (var u = i; u < j; u++) { var e0 = p[u % n], e1 = p[(u + 1) % n]; Ls.push(Math.hypot(e1[0] - e0[0], e1[1] - e0[1])); } if (Math.max.apply(null, Ls) > 2.5 * Math.min.apply(null, Ls)) return null;   // 長い 直線を 円弧に 入れない（区間の 長さが そろう 所だけ）
     var sg = 0; for (var t = i; t <= j; t++) { var q = p[t % n]; if (Math.abs(Math.hypot(q[0] - C.x, q[1] - C.y) - C.r) > 0.12) return null;
       if (t < j) { var q2 = p[(t + 1) % n], a1 = Math.atan2(q[1] - C.y, q[0] - C.x), a2 = Math.atan2(q2[1] - C.y, q2[0] - C.x), da = a2 - a1; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
@@ -33,13 +33,34 @@ function arcRuns(p){   // [ [i, j] … ]：p[i]〜p[j] が 1 つの 円弧（閉
   // 始まりは 円弧の 途中に ならない 所（直線の 角）から
   var st = 0; for (var s0 = 0; s0 < n; s0++) { if (!ok(s0 - 1 + n, s0 + 2 + n)) { st = s0; break; } }
   var out = [], i = st; while (i < st + n) { var j = i + 3; if (j <= st + n && ok(i, j)) { while (j + 1 <= st + n && ok(i, j + 1)) j++; out.push([i, j]); i = j; } else i++; }
+  // 円弧に 乗らなかった 残りの 区間でも、なめらかに 曲がる 点の 列（つなぎ目の 折れ 0.3°〜30°・長さが 隣と 2.5 倍 以内）なら 1 区間ずつ 弧に（v0.9.126。
+  //   本人「下も 曲線として。実際に 曲線の つもりで 加工する」：花立（左）の 胴の 下・首の 反りが 平らな 面の まま 残り 線が 出て いた）。
+  //   弧は 隣の 点と 合わせた 円（両側が なめらかなら 2 つの 円の 中ほど）。本当の 角（30° 超）・まっすぐ（0.3° 未満）は そのまま
+  var dir = function(a, b){ return Math.atan2(b[1] - a[1], b[0] - a[0]); }, turn = function(k){ var a = dir(p[((k - 1) % n + n) % n], p[(k % n + n) % n]), b = dir(p[(k % n + n) % n], p[((k + 1) % n + n) % n]), d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d); };
+  var at2 = function(k){ return p[(k % n + n) % n]; }, len = function(k){ var a = at2(k), b = at2(k + 1); return Math.hypot(b[0] - a[0], b[1] - a[1]); };
+  var lim = 30 * Math.PI / 180, lo = 0.3 * Math.PI / 180, more = [];
+  var cov = function(k){ return out.some(function(o){ for (var w = -1; w <= 1; w++) { if (k >= o[0] + w * n && k + 1 <= o[1] + w * n) return true; } return false; }); };
+  // なめらかな 点 k（折れ 0.3°〜30°・前後の 長さが 2.5 倍 以内）。同じ 向きに 曲がる なめらかな 点が 2 つ 以上 続く 所（または 円弧に つながる 所）だけ 曲線と 見る
+  var sturn = function(k){ var a = dir(at2(k - 1), at2(k)), b = dir(at2(k), at2(k + 1)), d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+  var smo = function(k){ var t = Math.abs(sturn(k)), r = len(k) / len(k - 1); return t > lo && t <= lim && r <= 2.5 && r >= 0.4; };
+  var chainOk = function(k){ if (!smo(k)) return false; var sg = Math.sign(sturn(k)), c = 1, q;
+    for (q = k - 1; q > k - n && smo(q) && Math.sign(sturn(q)) === sg; q--) c++; for (q = k + 1; q < k + n && smo(q) && Math.sign(sturn(q)) === sg; q++) c++;
+    return c >= 2 || cov(k - 1) || cov(k); };
+  var side = function(k, nb){ var r = len(nb) / len(k === nb ? k - 1 : k); return chainOk(k) || (cov(nb) && turn(k) <= lim && r <= 2.5 && r >= 0.4 && turn(k) > lo); };   // k＝つなぎ目の 点、nb＝向こうの 区間
+  var mid = function(a, b, c, A1, A2){ var C = circ(a, b, c); if (!C || C.r > 5000) return null; var t1 = Math.atan2(A1[1] - C.y, A1[0] - C.x), t2 = Math.atan2(A2[1] - C.y, A2[0] - C.x), dd = t2 - t1; while (dd > Math.PI) dd -= 2 * Math.PI; while (dd < -Math.PI) dd += 2 * Math.PI; return [C.x + C.r * Math.cos(t1 + dd / 2), C.y + C.r * Math.sin(t1 + dd / 2)]; };
+  for (var g1 = st; g1 < st + n; g1++) { if (cov(g1)) continue; var A1 = at2(g1), A2 = at2(g1 + 1), sp = side(g1, g1 - 1), sn = side(g1 + 1, g1 + 1);
+    if (!sp && !sn) continue; var m1 = sp ? mid(at2(g1 - 1), A1, A2, A1, A2) : null, m2 = sn ? mid(A1, A2, at2(g1 + 2), A1, A2) : null, M = m1 && m2 ? [(m1[0] + m2[0]) / 2, (m1[1] + m2[1]) / 2] : m1 || m2;
+    if (!M) continue; var cx = (A1[0] + A2[0]) / 2, cy = (A1[1] + A2[1]) / 2, sg = Math.hypot(M[0] - cx, M[1] - cy); if (sg < 1e-3 || sg > len(g1) / 4) continue;
+    more.push([g1, g1 + 1, M]); }
+  more.forEach(function(m){ out.push(m); });
+  out = out.map(function(r){ var a = ((r[0] - st) % n + n) % n + st; return r[2] ? [a, a + r[1] - r[0], r[2]] : [a, a + r[1] - r[0]]; }).sort(function(x, y){ return x[0] - y[0]; });
   return { st:st, runs:out }; }
 function poly(pts, noArc){ var p = clean(pts); if (p.length < 3) throw new Error('点が 足りない 形');
   var A = noArc ? { st:0, runs:[] } : arcRuns(p), n = p.length, at = function(k){ return p[k % n]; };
   if (A.runs.length === 1 && A.runs[0][1] - A.runs[0][0] >= n) { var i0 = A.runs[0][0], C = circ(at(i0), at(i0 + Math.floor(n / 3)), at(i0 + Math.floor(2 * n / 3))); if (C) return R.drawCircle(C.r).translate(C.x, C.y); }   // 円 まるごと＝本当の 円（半円 2 つだと 図に つなぎ目の 線が 出る・v0.9.119）
   var d = R.draw(at(A.st)), i = A.st, r = 0;
   while (i < A.st + n) { var run = A.runs[r];
-    if (run && run[0] === i) { var j = run[1], m = i + ((j - i) >> 1), pm = at(m), pe = at(j);
+    if (run && run[0] === i) { var j = run[1], m = i + ((j - i) >> 1), pm = run[2] || at(m), pe = at(j);
       if (j - i >= n) { d = d.threePointsArcTo(at(i + Math.floor(n / 2)), at(i + Math.floor(n / 4))).threePointsArcTo(at(i), at(i + Math.floor(3 * n / 4))); i = j; r++; continue; }   // 円 まるごと
       d = d.threePointsArcTo(pe, pm); i = j; r++; }
     else { if (i + 1 < A.st + n) d = d.lineTo(at(i + 1)); i++; } }
@@ -130,7 +151,7 @@ export function hlr(shape, view, L){
   // 消す 線：①なめらかな 境目・つなぎ目（輪郭に なる 所＝片方が 手前・片方が 奥 向き は 残す）②隠れ線の うち 外形の 辺（両側とも 外形の 面）
   var SV = [], SH = [];
   (L || softSegs(shape)).forEach(function(sg){ var u = dot(sg[2][0]), v = dot(sg[2][1]), q = [pj(sg[0]), pj(sg[1])];
-    if (sg[3] === 'soft') { if (sg[2][0] && sg[2][1] && Math.abs(u) > 0.05 && Math.abs(v) > 0.05 && u * v > 0) { SV.push(q); SH.push(q); } }
+    if (sg[3] === 'soft') { if (sg[2][0] && sg[2][1] && Math.abs(u) > 0.05 && Math.abs(v) > 0.05 && u * v > 0) { if (u > 0) SV.push(q); SH.push(q); } }   // 見える 線を 消すのは 手前を 向く 境目だけ（奥の 面の 境目が 手前の 角の 線に 重なって 消して いた・v0.9.126）
     else if (sg[3] === 'outer') SH.push(q); });
   var grid = function(S){ var G = {}, cell = 5; S.forEach(function(sg, i){ var x0 = Math.floor(Math.min(sg[0][0], sg[1][0]) / cell), x1 = Math.floor(Math.max(sg[0][0], sg[1][0]) / cell), y0 = Math.floor(Math.min(sg[0][1], sg[1][1]) / cell), y1 = Math.floor(Math.max(sg[0][1], sg[1][1]) / cell);
       for (var a = x0; a <= x1; a++) for (var b = y0; b <= y1; b++) (G[a + ',' + b] = G[a + ',' + b] || []).push(sg); }); return function(q){ return G[Math.floor(q[0] / cell) + ',' + Math.floor(q[1] / cell)] || []; }; };
@@ -161,7 +182,10 @@ export function softSegs(shape){ if (shape.__soft && shape.__softDeg === RR_DEG)
     var nAt = function(f, q){ try { var n = f.normalAt(q).toTuple(), l = Math.hypot(n[0], n[1], n[2]); return l > 1e-12 ? [n[0] / l, n[1] / l, n[2] / l] : null; } catch (er) { return null; } };   // 円筒では 長さ 1 で ない 向きが 返る ので そろえる
     // 点の 列で かいた 曲線の 平らな 区切り（隣の 平らな 面と 15° 未満で 折れる 面）は 曲面と 同じに 見る（v0.9.125。本人「胴の 下の ここは なぜ 線が 入っているの」＝
     //   点の 列の 一部だけ 円弧に なり、残りの 平らな 区切りと 0.7° で つながる 所に「R と 平ら」の 線が 出て いた）
-    var facet = {}; Object.keys(E).forEach(function(k){ var c = E[k], F = c.f; if (c.seam != null || F.length !== 2) return; var fa = faces[F[0]], fb = faces[F[1]];
+    var facet = {};
+    // 細い 平らな 面（平均の 幅 1 mm 未満）も 区切りと 見る：外形の 弧の 頂が 箱の 面に 触れて できる 細い 帯（花立（左）の 胴の いちばん 太い 所 z198 に 横線が 出て いた・v0.9.126）
+    faces.forEach(function(f, fi){ if (f.geomType !== 'PLANE') return; try { var bb = f.boundingBox.bounds, ex = Math.max(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]); if (ex > 0 && R.measureArea(f) / ex < 1) facet[fi] = 1; } catch (er) {} });
+    Object.keys(E).forEach(function(k){ var c = E[k], F = c.f; if (c.seam != null || F.length !== 2) return; var fa = faces[F[0]], fb = faces[F[1]];
       if (fa.geomType !== 'PLANE' || fb.geomType !== 'PLANE') return; var m0 = c.e.pointAt(0.5).toTuple(), a = nAt(fa, m0), b = nAt(fb, m0);
       if (a && b && Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) >= SOFT_COS) { facet[F[0]] = 1; facet[F[1]] = 1; } });
     Object.keys(E).forEach(function(k){ var c = E[k], e = c.e, F = c.seam != null ? [c.seam, c.seam] : c.f; if (F.length !== 2) return;
@@ -169,11 +193,15 @@ export function softSegs(shape){ if (shape.__soft && shape.__softDeg === RR_DEG)
       // なめらかな 境目でも 平らな 面と R・面取りの 境目（R の 始まり）は 線に 残す（v0.9.123。本人「R の 始まりは 入れた 方が いい」：無いと 立体の 絵で 角が 消える）
       //   平らな 面と 曲面の 境目だけ 残す（平らな 面どうしの 浅い 折れ目＝点の 列で かいた 曲線の 区切り、曲面どうし は 消す）
       var pa = fa.geomType === 'PLANE' && !facet[F[0]], pb = fb.geomType === 'PLANE' && !facet[F[1]], fp = facet[F[0]] && facet[F[1]], dt = a && b ? Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) : -1;
-      if (c.seam != null || ((pa && pb || fp) && dt >= SOFT_COS) || (!pa && !pb && dt >= Math.cos(RR_DEG * Math.PI / 180) - 1e-9)) kind = 'soft';
+      // 曲面どうしは 辺の 中で 角度が 変わる（花立の 肩の 角：下は 90°・上は 平ら に 近い）→ 区切りごとに 決める（v0.9.126）
+      var rrc = Math.cos(RR_DEG * Math.PI / 180) - 1e-9, rr = !pa && !pb && c.seam == null;
+      if (c.seam != null || ((pa && pb || fp) && dt >= SOFT_COS) || (rr && dt >= rrc)) kind = 'soft';
       else if (outer[F[0]] && outer[F[1]]) kind = 'outer';
-      if (!kind) return;
+      if (!kind && !rr) return;
       var N = e.geomType === 'LINE' ? 1 : 24, P = []; for (var i = 0; i <= N; i++) P.push(e.pointAt(i / N).toTuple());
-      for (var j = 0; j < N; j++) { var q = [(P[j][0] + P[j + 1][0]) / 2, (P[j][1] + P[j + 1][1]) / 2, (P[j][2] + P[j + 1][2]) / 2]; out.push([P[j], P[j + 1], kind === 'soft' ? [nAt(fa, q), nAt(fb, q)] : [null, null], kind]); } });
+      for (var j = 0; j < N; j++) { var q = [(P[j][0] + P[j + 1][0]) / 2, (P[j][1] + P[j + 1][1]) / 2, (P[j][2] + P[j + 1][2]) / 2], na = nAt(fa, q), nb = nAt(fb, q), kd = kind;
+        if (rr) { var dq = na && nb ? Math.abs(na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) : -1; kd = dq >= rrc ? 'soft' : outer[F[0]] && outer[F[1]] ? 'outer' : null; }
+        if (kd) out.push([P[j], P[j + 1], kd === 'soft' ? [na, nb] : [null, null], kd]); } });
   } catch (er) { console.error(er); }
   return shape.__soft = out; }
 // Drawing → 線分（円弧・曲線は 細かく 区切る）。SVG は y が 下向き → v＝−y

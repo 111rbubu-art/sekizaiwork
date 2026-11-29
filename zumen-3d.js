@@ -4,11 +4,13 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.123';
+import * as OCC from './zumen-occ.js?v=0.9.124';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
 export function occOn(){ return OCC_ON; }
+// R と R の 境目に 線を 出す 角度（v0.9.124）。変えたら 図の 線の 覚えを 捨てる
+export function rrDeg(d){ if (d == null) return OCC.rrDeg(); var v = OCC.rrDeg(d); OCC_CACHE.forEach(function(r){ r.hlr = {}; }); OCC_N.clear(); return v; }
 // 図の 線を CAD の 立体から（ためしの とき・views の 部材 1 つ だけ）：three の 座標の 向きで { vis, hid }（[u,v] mm・原点＝部材の 原点）。作れない ときは null（前の しくみへ）
 function occGet(m){
   if (!OCC_ON || !m || !m.comps || m.comps.length !== 1 || m.comps[0].type !== 'views') return null;

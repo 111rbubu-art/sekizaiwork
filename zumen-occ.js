@@ -146,7 +146,10 @@ export function hlr(shape, view, L){
 // 図に 出さない 辺の 3D の 線分：[a, b, [n1, n2], 種類]。種類 soft＝つなぎ目（seam）・なめらかな 境目（両側の 面の 向きの ちがい 15° 未満：点の 列から 作った 曲面の 細かい 面の 境目・R の 始まり）
 // outer＝外形の 辺（両側とも 掘る 前の 外形の 面の 上）→ 隠れ線に しない（隠れ線は 穴・逃げ・欠き だけ）。shape.__base（viewsShape が 付ける）が 無ければ outer は 出さない（v0.9.121）
 var SOFT_COS = Math.cos(15 * Math.PI / 180);
-export function softSegs(shape){ if (shape.__soft) return shape.__soft; var out = [], oc = R.getOC(), E = {}, F2 = [];
+// 曲面どうし（R と R）の 境目は この 角度 以上で 線（v0.9.124。本人「R と 直線は 線あり・R と R は 45° 以上で 線あり（45° は 仮）」）
+var RR_DEG = 45; try { var rr0 = parseFloat(localStorage.getItem('zumen.ts.rr')); if (rr0 >= 0 && rr0 <= 90) RR_DEG = rr0; } catch (er) {}
+export function rrDeg(d){ if (d >= 0 && d <= 90) { RR_DEG = d; try { localStorage.setItem('zumen.ts.rr', String(d)); } catch (er) {} } return RR_DEG; }
+export function softSegs(shape){ if (shape.__soft && shape.__softDeg === RR_DEG) return shape.__soft; shape.__softDeg = RR_DEG; var out = [], oc = R.getOC(), E = {}, F2 = [];
   try {
     var key = function(q){ return Math.round(q[0] * 100) + ',' + Math.round(q[1] * 100) + ',' + Math.round(q[2] * 100); }, faces = shape.faces;
     faces.forEach(function(f, fi){ f.edges.forEach(function(e){ var m = e.pointAt(0.5).toTuple(), k = key(m), c = E[k] || (E[k] = { e:e, f:[] }); c.f.push(fi); if (oc.BRep_Tool.IsClosed(e.wrapped, f.wrapped)) c.seam = fi; }); });
@@ -160,8 +163,8 @@ export function softSegs(shape){ if (shape.__soft) return shape.__soft; var out 
       var fa = faces[F[0]], fb = faces[F[1]], m0 = e.pointAt(0.5).toTuple(), a = nAt(fa, m0), b = nAt(fb, m0), kind = null;
       // なめらかな 境目でも 平らな 面と R・面取りの 境目（R の 始まり）は 線に 残す（v0.9.123。本人「R の 始まりは 入れた 方が いい」：無いと 立体の 絵で 角が 消える）
       //   平らな 面と 曲面の 境目だけ 残す（平らな 面どうしの 浅い 折れ目＝点の 列で かいた 曲線の 区切り、曲面どうし は 消す）
-      var cur = (fa.geomType === 'PLANE') === (fb.geomType === 'PLANE');
-      if (c.seam != null || (cur && a && b && Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) >= SOFT_COS)) kind = 'soft';
+      var pa = fa.geomType === 'PLANE', pb = fb.geomType === 'PLANE', dt = a && b ? Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) : -1;
+      if (c.seam != null || (pa && pb && dt >= SOFT_COS) || (!pa && !pb && dt >= Math.cos(RR_DEG * Math.PI / 180) - 1e-9)) kind = 'soft';
       else if (outer[F[0]] && outer[F[1]]) kind = 'outer';
       if (!kind) return;
       var N = e.geomType === 'LINE' ? 1 : 24, P = []; for (var i = 0; i <= N; i++) P.push(e.pointAt(i / N).toTuple());

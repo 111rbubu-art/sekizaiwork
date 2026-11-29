@@ -4,7 +4,7 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.120';
+import * as OCC from './zumen-occ.js?v=0.9.121';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
@@ -32,8 +32,10 @@ export function occHlrN(L, view){
     else if (it.box) { var b = it.box; parts.push({ box:[[-b[0] / 2 + o[0], -b[2] / 2 - o[2], o[1]], [b[0] / 2 + o[0], b[2] / 2 - o[2], b[1] + o[1]]] }); ks.push('B' + b.join() + o.join()); }
     else return null; }
   var key = ks.join('|'), c = OCC_N.get(key);
-  if (!c) { c = { sh:OCC.compound(parts.map(function(p){ return p.box ? OCC.box(p.box[0], p.box[1]) : p.g.r.shape.clone().translate(p.t); })), hlr:{} }; OCC_N.set(key, c); if (OCC_N.size > 8) OCC_N.delete(OCC_N.keys().next().value); }
-  var v = view === 'topR' ? 'top' : view; if (!c.hlr[v]) c.hlr[v] = OCC.hlr(c.sh, v);
+  if (!c) { var soft = [];   // 図に 出さない 線（なめらかな 境目・外形の 隠れ線）も 部材ごとに 置いた 所へ（v0.9.121）
+    parts.forEach(function(p){ if (p.box) return; OCC.softSegs(p.g.r.shape).forEach(function(q){ var t = p.t, f = function(a){ return [a[0] + t[0], a[1] + t[1], a[2] + t[2]]; }; soft.push([f(q[0]), f(q[1]), q[2], q[3]]); }); });
+    c = { sh:OCC.compound(parts.map(function(p){ return p.box ? OCC.box(p.box[0], p.box[1]) : p.g.r.shape.clone().translate(p.t); })), soft:soft, hlr:{} }; OCC_N.set(key, c); if (OCC_N.size > 8) OCC_N.delete(OCC_N.keys().next().value); }
+  var v = view === 'topR' ? 'top' : view; if (!c.hlr[v]) c.hlr[v] = OCC.hlr(c.sh, v, c.soft);
   var sw = function(Q){ return view === 'topR' ? Q.map(function(s){ return { a:[s.a[1], s.a[0]], b:[s.b[1], s.b[0]] }; }) : Q; };
   return { vis:sw(c.hlr[v].vis), hid:sw(c.hlr[v].hid), y0:0, zf:0 };
 }

@@ -505,8 +505,9 @@ function kmDetail(o, pg, g, X, B){
     holes.push({ id:'s' + i, view:L ? 'left' : 'right', pts:h.pts.map(function(q){ return [L ? D2 / 2 - q[0] : q[0] - D2 / 2, q[1]]; }), u:L ? D2 / 2 - c[0] : c[0] - D2 / 2, y:c[1], phi:c[2], hh:c[3], depth:h.depth, far:h.from === 'left' && !hasL, from:h.from === 'left' ? '左の 面から' : '右の 面から' }); });
   if (!rot) ((v.top && v.top.holes) || []).forEach(function(h, i){ var c = bbx(h.pts); holes.push({ id:'t' + i, view:'top', pts:h.pts.map(function(q){ return [q[0], q[1] - D2 / 2]; }), u:c[0], y:c[1] - D2 / 2, phi:c[2], hh:c[3], depth:h.depth, from:'上から' }); });
   Object.keys(VW).forEach(function(vw){ var V = VW[vw], R = V[0], MM = V[1], L = V[2], Hh = V[3], vid = T + '/' + vw;
-    kDrawR(o, R, MM, vid, true);
-    var hs = holes.filter(function(h){ return h.view === vw; }), feat = {};
+    var nh = ((p.shape && p.shape.drawing && p.shape.drawing.noHid) || {})[vw === 'right' ? 'side' : vw];   // 部材の 図で 隠れ線を 消した 面（v0.9.121）
+    kDrawR(o, R, MM, vid, !nh);
+    var hs = holes.filter(function(h){ return h.view === vw && !(nh && h.far); }), feat = {};
     hs.forEach(function(h){ var c = MM([h.u * t, h.y * t]); feat[h.id] = c;
       [['lb', -1, -1], ['rb', 1, -1], ['lt', -1, 1], ['rt', 1, 1]].forEach(function(cc){ feat[h.id + cc[0]] = MM([(h.u + cc[1] * h.phi / 2) * t, (h.y + cc[2] * h.hh / 2) * t]); });
       // 小さい 穴（紙で 径 2mm 未満）は 円で（点線に すると 崩れて 見える ので 実線）。大きい 穴は 形の まま・向こう 側は 点線

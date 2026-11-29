@@ -107,8 +107,44 @@ export function viewsShape(v, W, Dd, H){
     s = s.cut(h.ogami ? ogami(h, Dd, mg) : h.from === 'back' ? onXZ(h.pts, Dd - h.depth, h.depth + mg) : onXZ(h.pts, -mg, dp + mg)); });
   (v.side && v.side.holes || []).forEach(function(h){ s = s.cut(h.from === 'left' ? onYZ(h.pts, -W / 2 - mg, h.depth + mg) : onYZ(h.pts, W / 2 - h.depth, h.depth + mg)); });
   (v.side && v.side.cuts || []).forEach(function(h){ s = s.cut(h.taper ? taper(h) : onYZ(h.pts, h.x0, h.x1 - h.x0)); });
+  if (v.ops && v.ops.length) { var base0 = base, r2 = applyOps(v.ops, s, base, W, Dd, H, mg); s = r2.s; base = r2.base;
+    if (v.ops.some(function(o){ return o && !o.off && o.t === 'ext'; })) s.__base0 = base0; }   // 押し出しで 外へ 出た：図の 外形（views）と 合わせる のは 押し出す 前の 形で
   s.__base = base;
   return s;
+}
+// 手順（ops・段階 3・v0.9.134）：views の 形の あとに 順に。座標は この ファイルの 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0）
+//   数は 数か W・D・H を 使った 式（"W/2-40"）。大きさを 変えると 式で 付いて いく
+//   { t:'ext'|'cut', pl:{ o:[x,y,z], x:[..], n:[..] }（面：o＝原点・x＝面の 横・n＝外向き）, sk:[ { k:'poly', pts:[[u,v]…] } | { k:'circ', c:[u,v], r } ], d:深さ | 'thru' }
+//   { t:'fil'|'cha', e:[ { p:[x,y,z] }（辺の まん中）… ], r }   { t:'mir', n:[1,0,0], o:[0,'D/2',0] }＝すぐ 前の 手順を 鏡で もう 1 つ（鏡の 面は o を 通る・既定 原点・n＝その 向き）。sk に { k:'rect', c:[u,v], w, h } も   off:true＝止めた 手順
+export function evalNum(x, W, Dd, H){ if (typeof x === 'number') return x; var t = String(x).replace(/\s/g, '');
+  if (!/^[-+*\/().0-9WDH]+$/.test(t)) throw new Error('式が 読めない：' + x); var r = Function('W', 'D', 'H', '"use strict";return (' + t + ');')(W, Dd, H); if (!isFinite(r)) throw new Error('式が 読めない：' + x); return r; }
+export function opDrawing(op, ev){ var dr = null; (op.sk || []).forEach(function(k){
+    var d = k.k === 'circ' ? R.drawCircle(ev(k.r)).translate(ev(k.c[0]), ev(k.c[1])) : k.k === 'rect' ? R.drawRectangle(ev(k.w), ev(k.h)).translate(ev(k.c[0]), ev(k.c[1])) : poly(k.pts.map(function(q){ return [ev(q[0]), ev(q[1])]; }));
+    dr = dr ? dr.fuse(d) : d; }); if (!dr) throw new Error('形が かいて ない 手順'); return dr; }
+function opTool(op, ev, W, Dd, H, mg){
+  var o = op.pl.o.map(ev), n = op.pl.n, big = W + Dd + H + 2 * mg, cut = op.t === 'cut', d = op.d === 'thru' ? big : ev(op.d);
+  if (!(d > 0)) throw new Error('深さが 0'); var st = cut ? [o[0] + n[0] * mg, o[1] + n[1] * mg, o[2] + n[2] * mg] : o;   // 掘る：面の 少し 外から 内へ
+  var pl = new R.Plane(st, op.pl.x, n), dir = cut ? [-n[0], -n[1], -n[2]] : n;
+  return opDrawing(op, ev).sketchOnPlane(pl).extrude(cut ? d + mg : d, { extrusionDirection:dir }); }
+function edgeHit(P, r){
+  return function(e){ var m = e.pointAt(0.5), x = m.x, y = m.y, z = m.z; try { m.delete && m.delete(); } catch (er) {}
+    for (var i = 0; i < P.length; i++) if (Math.hypot(P[i][0] - x, P[i][1] - y, P[i][2] - z) < 0.5) return r; return null; }; }
+function mirP(q, n, o){ var k = 2 * ((q[0] - o[0]) * n[0] + (q[1] - o[1]) * n[1] + (q[2] - o[2]) * n[2]) / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); return [q[0] - k * n[0], q[1] - k * n[1], q[2] - k * n[2]]; }
+export function applyOps(ops, s, base, W, Dd, H, mg){
+  var ev = function(x){ return evalNum(x, W, Dd, H); }, last = null;
+  var run = function(t, tool, P, r){
+    if (t === 'ext') { s = s.fuse(tool.clone()); base = base.fuse(tool); }
+    else if (t === 'cut') s = s.cut(tool);
+    else if (t === 'fil') s = s.fillet(edgeHit(P, r));
+    else if (t === 'cha') s = s.chamfer(edgeHit(P, r)); };
+  ops.forEach(function(op, i){ if (!op || op.off) return; try {
+    if (op.t === 'ext' || op.t === 'cut') { var tool = opTool(op, ev, W, Dd, H, mg); last = { t:op.t, tool:tool.clone() }; run(op.t, tool); }
+    else if (op.t === 'fil' || op.t === 'cha') { var P = (op.e || []).map(function(q){ return q.p.map(ev); }), r = ev(op.r); last = { t:op.t, P:P, r:r }; run(op.t, null, P, r); }
+    else if (op.t === 'mir') { if (!last) throw new Error('鏡で 写す 前の 手順が ない'); var n = op.n || [1, 0, 0], mo = (op.o || [0, 0, 0]).map(ev);   // 前の 手順の 道具（形）か 辺を 鏡で 写して もう 1 度
+      if (last.tool) run(last.t, last.tool.clone().mirror(n, mo)); else run(last.t, null, last.P.map(function(q){ return mirP(q, n, mo); }), last.r); last = null; }
+    else throw new Error('知らない 手順 ' + op.t);
+  } catch (e) { var er = new Error('手順 ' + (i + 1) + ' が 作れない：' + (e && e.message || e)); er.op = i; throw er; } });
+  return { s:s, base:base };
 }
 // 弓形（bow・v0.9.131）：zumen-3d.js の bowZ・bowY と 同じ 曲げ。前の 面を 左右の 端ほど 奥へ（中心 0・端で rise、奥行 back より 奥は 後ろの 面へ 向けて 0 に）、
 //   arch は 天端を 端ほど 下げる（高さ y0 から 上へ だんだん）。three は 形を 細かく 区切って 曲げるが、CAD は 曲げられない ので
@@ -182,7 +218,7 @@ function ballCorners(s, v, W, Dd, H, mg){
 // three.js に 渡す 形：三角（位置・法線・番号）と かどの 線（B-rep の 辺）。tol＝面の 細かさ（mm）
 export function toMesh(shape, tol){
   var m = shape.mesh({ tolerance:tol || 0.2, angularTolerance:0.2 }), e = shape.meshEdges({ tolerance:tol || 0.2, angularTolerance:0.2 });
-  return { pos:m.vertices, nrm:m.normals, idx:m.triangles, edges:e.lines };
+  return { pos:m.vertices, nrm:m.normals, idx:m.triangles, edges:e.lines, fg:m.faceGroups };   // fg：面ごとの 三角の 範囲（shape.faces と 同じ 順・3D で 面を 選ぶ）
 }
 export function compound(L){ return R.makeCompound(L); }
 export function box(a, b){ return R.makeBox(a, b); }

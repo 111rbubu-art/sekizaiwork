@@ -120,7 +120,7 @@ export function evalNum(x, W, Dd, H){ if (typeof x === 'number') return x; var t
   if (!/^[-+*\/().0-9WDH]+$/.test(t)) throw new Error('式が 読めない：' + x); var r = Function('W', 'D', 'H', '"use strict";return (' + t + ');')(W, Dd, H); if (!isFinite(r)) throw new Error('式が 読めない：' + x); return r; }
 export function opDrawing(op, ev){ var dr = null; (op.sk || []).forEach(function(k){
     var d = k.k === 'circ' ? R.drawCircle(ev(k.r)).translate(ev(k.c[0]), ev(k.c[1])) : k.k === 'rect' ? R.drawRectangle(ev(k.w), ev(k.h)).translate(ev(k.c[0]), ev(k.c[1])) : poly(k.pts.map(function(q){ return [ev(q[0]), ev(q[1])]; }));
-    dr = dr ? dr.fuse(d) : d; }); if (!dr) throw new Error('形が かいて ない 手順'); return dr; }
+    dr = dr ? (k.hole ? dr.cut(d) : dr.fuse(d)) : d; }); if (!dr) throw new Error('形が かいて ない 手順'); return dr; }   // hole＝中の 輪（スケッチで 輪の 中に かいた 輪・v0.9.136）
 function opTool(op, ev, W, Dd, H, mg){
   var o = op.pl.o.map(ev), n = op.pl.n, big = W + Dd + H + 2 * mg, cut = op.t === 'cut', d = op.d === 'thru' ? big : ev(op.d);
   if (!(d > 0)) throw new Error('深さが 0'); var st = cut ? [o[0] + n[0] * mg, o[1] + n[1] * mg, o[2] + n[2] * mg] : o;   // 掘る：面の 少し 外から 内へ

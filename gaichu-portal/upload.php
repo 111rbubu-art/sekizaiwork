@@ -27,6 +27,13 @@ $ALLOW_ORIGINS = array(
   'https://111rbubu-art.github.io',
   'http://localhost:8000',
 );
+// 追加の 配信元（Cloudflare など）：同じ フォルダーの .htorigins に 1 行 1 つ（例 https://sekizaiwork.pages.dev）
+if (is_file(__DIR__ . '/.htorigins')) {
+  foreach (file(__DIR__ . '/.htorigins', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $o) {
+    $o = rtrim(trim($o), '/');
+    if (preg_match('#^https://[A-Za-z0-9.-]+$#', $o)) $ALLOW_ORIGINS[] = $o;
+  }
+}
 $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
 if (in_array($origin, $ALLOW_ORIGINS, true)) {
   header('Access-Control-Allow-Origin: ' . $origin);
@@ -69,7 +76,7 @@ function up_err_msg($e){
 }
 
 // GETでアクセスされたら版情報＋サーバーの上限を返す（設置確認・不具合調査用・合言葉不要）
-if ($_SERVER['REQUEST_METHOD'] === 'GET') out(array('ok'=>true, 'service'=>'gaichu-upload', 'version'=>18,
+if ($_SERVER['REQUEST_METHOD'] === 'GET') out(array('ok'=>true, 'service'=>'gaichu-upload', 'version'=>19,
   'limits'=>array(
     'upload_max_filesize' => ini_get('upload_max_filesize'),
     'post_max_size'       => ini_get('post_max_size'),

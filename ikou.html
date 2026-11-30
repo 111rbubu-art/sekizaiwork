@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>端末の 保存を 引き継ぐ</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2433; --sub:#5b6475; --line:#d9dde5; --pri:#1f4e8c; --ok:#1d7a3a; --ng:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.7 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:22px; margin:0 0 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin:16px 0; }
+  p { margin:6px 0; }
+  .sub { color:var(--sub); font-size:14px; }
+  button { font:inherit; padding:10px 18px; border-radius:8px; border:1px solid var(--pri); background:var(--pri); color:#fff; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--pri); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  #msg { white-space:pre-wrap; }
+  .ok { color:var(--ok); font-weight:600; }
+  .ng { color:var(--ng); font-weight:600; }
+  label { display:flex; gap:6px; align-items:center; margin-top:8px; font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>端末の 保存を 引き継ぐ</h1>
+  <p class="sub">アプリの 置き場所が 変わると、この 端末に 覚えて いた 下書き・設定は 新しい 場所では 見えません。この 画面で 前の 場所から 写します。SharePoint の データは 関係 ありません。</p>
+
+  <div class="card" id="recv" hidden>
+    <p><b>新しい 場所</b>（<span id="here"></span>）です。</p>
+    <p>下の ボタンを 押すと 前の 場所の 画面が 小さい 窓で 開きます。そこで［送る］を 押して ください。</p>
+    <label><input type="checkbox" id="over" checked> この 端末に もう ある 値も 上書きする</label>
+    <div class="row">
+      <button id="bOpen">前の 場所から 引き継ぐ</button>
+      <button class="ghost" id="bFile">ファイルから 読む</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>
+  </div>
+
+  <div class="card" id="send" hidden>
+    <p><b>前の 場所</b>（<span id="here2"></span>）です。</p>
+    <p id="sendInfo"></p>
+    <div class="row">
+      <button id="bSend" disabled>送る</button>
+      <button class="ghost" id="bSave">ファイルに 書き出す</button>
+    </div>
+    <p class="sub">サインインの 記録は 送りません（新しい 場所で もう 一度 サインイン します）。</p>
+  </div>
+
+  <div class="card"><p id="msg">　</p></div>
+</main>
+<script>
+(function () {
+  var OLD = 'https://111rbubu-art.github.io';
+  // 送ってよい 新しい 場所（Cloudflare Pages と 会社の ドメイン。試しは localhost）
+  var NEW_OK = [
+    /^https:\/\/([a-z0-9-]+\.)?sekizaiwork[a-z0-9-]*\.pages\.dev$/,
+    /^https:\/\/[a-z0-9-]+\.shojisekizai\.jp$/,
+    /^http:\/\/localhost(:\d+)?$/
+  ];
+  // 送らない：サインインの 記録・作り直せる 写し
+  var SKIP_LS = /^msal\.|login\.windows\.net|login\.microsoftonline\.com|^gcal_token/;
+  var SKIP_DB = { 'sekizaiwork_cache': 1, 'spAttachCache': 1 };
+  var $ = function (id) { return document.getElementById(id); };
+  function say(t, cls) { var m = $('msg'); m.textContent = t; m.className = cls || ''; }
+
+  function readLS() {
+    var o = {};
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!SKIP_LS.test(k)) o[k] = localStorage.getItem(k);
+    }
+    return o;
+  }
+  function req(r) { return new Promise(function (ok, ng) { r.onsuccess = function () { ok(r.result); }; r.onerror = function () { ng(r.error); }; }); }
+  async function readDB() {
+    if (!indexedDB.databases) return [];
+    var list = await indexedDB.databases(), out = [];
+    for (var i = 0; i < list.length; i++) {
+      var info = list[i];
+      if (!info.name || SKIP_DB[info.name]) continue;
+      var db = await req(indexedDB.open(info.name));
+      var d = { name: info.name, version: db.version, stores: [] };
+      for (var j = 0; j < db.objectStoreNames.length; j++) {
+        var sn = db.objectStoreNames[j], st = db.transaction(sn).objectStore(sn);
+        var s = { name: sn, keyPath: st.keyPath, autoIncrement: st.autoIncrement, indexes: [] };
+        for (var x = 0; x < st.indexNames.length; x++) { var ix = st.index(st.indexNames[x]); s.indexes.push({ name: ix.name, keyPath: ix.keyPath, unique: ix.unique, multiEntry: ix.multiEntry }); }
+        s.keys = await req(db.transaction(sn).objectStore(sn).getAllKeys());
+        s.values = await req(db.transaction(sn).objectStore(sn).getAll());
+        d.stores.push(s);
+      }
+      db.close();
+      out.push(d);
+    }
+    return out;
+  }
+  function writeLS(o, over) {
+    var n = 0, skip = 0;
+    Object.keys(o || {}).forEach(function (k) {
+      if (!over && localStorage.getItem(k) !== null) { skip++; return; }
+      try { localStorage.setItem(k, o[k]); n++; } catch (e) { skip++; }
+    });
+    return { n: n, skip: skip };
+  }
+  async function writeDB(list, over) {
+    var n = 0;
+    for (var i = 0; i < (list || []).length; i++) {
+      var d = list[i];
+      var r = indexedDB.open(d.name, d.version);
+      r.onupgradeneeded = function () {
+        var db = r.result;
+        d.stores.forEach(function (s) {
+          if (db.objectStoreNames.contains(s.name)) return;
+          var opt = {}; if (s.keyPath !== null) opt.keyPath = s.keyPath; if (s.autoIncrement) opt.autoIncrement = true;
+          var st = db.createObjectStore(s.name, opt);
+          s.indexes.forEach(function (ix) { st.createIndex(ix.name, ix.keyPath, { unique: ix.unique, multiEntry: ix.multiEntry }); });
+        });
+      };
+      var db = await req(r);
+      for (var j = 0; j < d.stores.length; j++) {
+        var s = d.stores[j];
+        if (!db.objectStoreNames.contains(s.name)) continue;
+        await new Promise(function (ok) {
+          var tx = db.transaction(s.name, 'readwrite'), st = tx.objectStore(s.name);
+          s.values.forEach(function (v, idx) {
+            var k = s.keys[idx];
+            var put = function () { if (s.keyPath !== null) st.put(v); else st.put(v, k); n++; };
+            if (over) put(); else { var g = st.get(k); g.onsuccess = function () { if (g.result === undefined) put(); }; }
+          });
+          tx.oncomplete = ok; tx.onerror = ok; tx.onabort = ok;
+        });
+      }
+      db.close();
+    }
+    return n;
+  }
+
+  if (location.origin === OLD) {
+    // ---------- 前の 場所（送る 側） ----------
+    $('send').hidden = false; $('here2').textContent = location.origin;
+    var to = new URLSearchParams(location.search).get('to') || '';
+    var okTo = NEW_OK.some(function (re) { return re.test(to); }) && window.opener;
+    var ls = readLS();
+    $('sendInfo').textContent = '覚えて いる 値：' + Object.keys(ls).length + ' 件' + (okTo ? '。送り先：' + to : '');
+    $('bSend').disabled = !okTo;
+    if (!okTo) say(window.opener ? '送り先が 決まった 場所では ありません：' + to : 'この 画面は 新しい 場所の［前の 場所から 引き継ぐ］から 開いて ください。ファイルに 書き出す ことは できます。');
+    $('bSend').onclick = async function () {
+      $('bSend').disabled = true; say('まとめて います…');
+      try {
+        var db = await readDB();
+        window.opener.postMessage({ type: 'sekizai-ikou', ls: readLS(), db: db }, to);
+        say('送りました。この 窓は 閉じて かまいません。', 'ok');
+      } catch (e) { say('送れませんでした：' + (e && e.message || e), 'ng'); $('bSend').disabled = false; }
+    };
+    $('bSave').onclick = function () {
+      var b = new Blob([JSON.stringify({ type: 'sekizai-ikou', ls: readLS() })], { type: 'application/json' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'sekizai-hozon.json'; a.click();
+      say('書き出しました（下書き・設定だけ。画像の 写しは 入りません）。新しい 場所の［ファイルから 読む］で 読んで ください。', 'ok');
+    };
+  } else {
+    // ---------- 新しい 場所（受け取る 側） ----------
+    $('recv').hidden = false; $('here').textContent = location.origin;
+    var waiting = false;
+    async function take(data) {
+      var over = $('over').checked;
+      var a = writeLS(data.ls, over);
+      var n = await writeDB(data.db, over);
+      say('引き継ぎました：下書き・設定 ' + a.n + ' 件' + (a.skip ? '（もう あった ' + a.skip + ' 件は そのまま）' : '') + (n ? '、画像など ' + n + ' 件' : '') + '。\nアプリを 開き直して ください。', 'ok');
+    }
+    window.addEventListener('message', function (e) {
+      if (!waiting || e.origin !== OLD || !e.data || e.data.type !== 'sekizai-ikou') return;
+      waiting = false;
+      take(e.data).catch(function (err) { say('書けませんでした：' + (err && err.message || err), 'ng'); });
+    });
+    $('bOpen').onclick = function () {
+      waiting = true;
+      var w = window.open(OLD + '/sekizaiwork/ikou.html?to=' + encodeURIComponent(location.origin), 'ikou', 'width=520,height=560');
+      say(w ? '開いた 窓で［送る］を 押して ください。' : '窓が 開けませんでした。ポップアップを 許可して もう 一度 押して ください。', w ? '' : 'ng');
+    };
+    $('bFile').onclick = function () { $('file').click(); };
+    $('file').onchange = function () {
+      var f = this.files[0]; if (!f) return;
+      f.text().then(function (t) { var d = JSON.parse(t); if (d.type !== 'sekizai-ikou') throw new Error('この アプリの ファイルでは ありません'); return take(d); })
+        .catch(function (err) { say('読めませんでした：' + (err && err.message || err), 'ng'); });
+    };
+  }
+})();
+</script>
+</body>
+</html>

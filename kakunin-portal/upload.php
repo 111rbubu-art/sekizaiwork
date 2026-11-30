@@ -26,6 +26,13 @@ $ALLOW_ORIGINS = array(
   'http://localhost:8000',
   'http://localhost:8899',
 );
+// 追加の 配信元（Cloudflare など）：同じ フォルダーの .htorigins に 1 行 1 つ（例 https://sekizaiwork.pages.dev）
+if (is_file(__DIR__ . '/.htorigins')) {
+  foreach (file(__DIR__ . '/.htorigins', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $o) {
+    $o = rtrim(trim($o), '/');
+    if (preg_match('#^https://[A-Za-z0-9.-]+$#', $o)) $ALLOW_ORIGINS[] = $o;
+  }
+}
 $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
 if (in_array($origin, $ALLOW_ORIGINS, true)) {
   header('Access-Control-Allow-Origin: ' . $origin);

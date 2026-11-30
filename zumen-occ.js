@@ -108,7 +108,7 @@ export function viewsShape(v, W, Dd, H){
   (v.side && v.side.holes || []).forEach(function(h){ s = s.cut(h.from === 'left' ? onYZ(h.pts, -W / 2 - mg, h.depth + mg) : onYZ(h.pts, W / 2 - h.depth, h.depth + mg)); });
   (v.side && v.side.cuts || []).forEach(function(h){ s = s.cut(h.taper ? taper(h) : onYZ(h.pts, h.x0, h.x1 - h.x0)); });
   if (v.ops && v.ops.length) { var base0 = base, r2 = applyOps(v.ops, s, base, W, Dd, H, mg); s = r2.s; base = r2.base;
-    if (v.ops.some(function(o){ return o && !o.off && o.t === 'ext'; })) s.__base0 = base0; }   // 押し出しで 外へ 出た：図の 外形（views）と 合わせる のは 押し出す 前の 形で
+    s.__base0 = base0; }   // 図の 外形に 合わせる 枠は 手順の 前の 形（押し出し・押し引きで 大きく なっても・v0.9.139 本人「正面と 右側面が 変わって いない」）   // 押し出しで 外へ 出た：図の 外形（views）と 合わせる のは 押し出す 前の 形で
   s.__base = base;
   return s;
 }
@@ -285,6 +285,24 @@ export function hlr(shape, view, L){
   if (hid.length && vis.length) { var onV = mkOn(vis.map(function(g){ return [g.a, g.b]; })); hid = hid.filter(function(g){ return !(onV(g.a) && onV(g.b) && onV([(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2])); }); }
   return { vis:vis, hid:hid };
 }
+// 外形の 線（v0.9.139）：見える 線の うち 片側が 立体の 外（何も 無い）の 線に o＝1。3D で 形を 変えた 部材の 図の 外形（太い 線）を 3D から かく ため。
+//   立体の 三角を 図の 向きに 写して 升目に 塗り、線の 両脇（升 2.5 個 分）の 片方だけ 塗って ない ものを 外形と みる
+export function outlineMark(shape, view, vis){
+  var c = CAMS[view]; if (!c || !vis || !vis.length) return vis; var d0 = c[0], dn = Math.hypot(d0[0], d0[1], d0[2]), d = [d0[0] / dn, d0[1] / dn, d0[2] / dn], x = c[1], y = [d[1] * x[2] - d[2] * x[1], d[2] * x[0] - d[0] * x[2], d[0] * x[1] - d[1] * x[0]];
+  var m = shape.mesh({ tolerance:0.5, angularTolerance:0.3 }), V = m.vertices, T = m.triangles, n = V.length / 3, U = new Float64Array(n), W = new Float64Array(n), u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (var i = 0; i < n; i++) { var px = V[3 * i], py = V[3 * i + 1], pz = V[3 * i + 2]; U[i] = px * x[0] + py * x[1] + pz * x[2]; W[i] = px * y[0] + py * y[1] + pz * y[2]; u0 = Math.min(u0, U[i]); u1 = Math.max(u1, U[i]); v0 = Math.min(v0, W[i]); v1 = Math.max(v1, W[i]); }
+  var cs = Math.max(0.25, Math.max(u1 - u0, v1 - v0) / 1200), pad = 4, nx = Math.ceil((u1 - u0) / cs) + 2 * pad, ny = Math.ceil((v1 - v0) / cs) + 2 * pad, G = new Uint8Array(nx * ny);
+  var gx = function(u){ return (u - u0) / cs + pad; }, gy = function(v){ return (v - v0) / cs + pad; };
+  for (var t = 0; t < T.length; t += 3) { var A = T[t], B = T[t + 1], C = T[t + 2], ax = gx(U[A]), ay = gy(W[A]), bx = gx(U[B]), by = gy(W[B]), cx = gx(U[C]), cy = gy(W[C]);
+    var ar = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); if (Math.abs(ar) < 1e-9) continue; var sg = ar > 0 ? 1 : -1, e = 0.05;
+    var i0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), i1 = Math.min(nx - 1, Math.ceil(Math.max(ax, bx, cx))), j0 = Math.max(0, Math.floor(Math.min(ay, by, cy))), j1 = Math.min(ny - 1, Math.ceil(Math.max(ay, by, cy)));
+    for (var j = j0; j <= j1; j++) for (var k = i0; k <= i1; k++) { var qx = k + 0.5, qy = j + 0.5;
+      if (sg * ((bx - ax) * (qy - ay) - (by - ay) * (qx - ax)) >= -e * Math.abs(ar) && sg * ((cx - bx) * (qy - by) - (cy - by) * (qx - bx)) >= -e * Math.abs(ar) && sg * ((ax - cx) * (qy - cy) - (ay - cy) * (qx - cx)) >= -e * Math.abs(ar)) G[j * nx + k] = 1; } }
+  var full = function(u, v){ var k = Math.floor(gx(u)), j = Math.floor(gy(v)); return k >= 0 && j >= 0 && k < nx && j < ny && G[j * nx + k] === 1; }, off = cs * 2.5;
+  vis.forEach(function(g){ var du = g.b[0] - g.a[0], dv = g.b[1] - g.a[1], L = Math.hypot(du, dv); if (L < 1e-6) return; var nu = -dv / L * off, nv = du / L * off, ts = L < cs * 6 ? [0.5] : [0.2, 0.5, 0.8], k = 0;
+    ts.forEach(function(t){ var pu = g.a[0] + du * t, pv = g.a[1] + dv * t; if (full(pu + nu, pv + nv) !== full(pu - nu, pv - nv)) k++; });
+    if (k * 2 > ts.length) g.o = 1; else delete g.o; });
+  return vis; }
 // 図に 出さない 辺の 3D の 線分：[a, b, [n1, n2], 種類]。種類 soft＝つなぎ目（seam）・なめらかな 境目（両側の 面の 向きの ちがい 15° 未満：点の 列から 作った 曲面の 細かい 面の 境目・R の 始まり）
 // outer＝外形の 辺（両側とも 掘る 前の 外形の 面の 上）→ 隠れ線に しない（隠れ線は 穴・逃げ・欠き だけ）。shape.__base（viewsShape が 付ける）が 無ければ outer は 出さない（v0.9.121）
 var SOFT_COS = Math.cos(15 * Math.PI / 180);

@@ -4,7 +4,7 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.138';
+import * as OCC from './zumen-occ.js?v=0.9.139';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
@@ -29,7 +29,9 @@ export function occTry(m){ var c = m && m.comps && m.comps[0]; if (!c || c.type 
 export function occHlr(m, view){
   var g = occGet(m); if (!g) return null; var r = g.r, v = view === 'topR' ? 'top' : view;   // topR（平面図を 横に 寝かせた 図）＝上から の 図の u・v を 入れ替え（KPJ.topR と 同じ）
   if (!r.hlr[v]) r.hlr[v] = OCC.hlr(r.shape, v);
-  var sw = function(L){ return view === 'topR' ? L.map(function(s){ return { a:[s.a[1], s.a[0]], b:[s.b[1], s.b[0]] }; }) : L; };
+  // 外形の 線に 印（o）を 付ける（v0.9.139・3D で 形を 変えた 部材の 図の 太い 線。BZ.model の views には rev が 無い ので いつも）
+  if (!r.hlr[v].om) { try { OCC.outlineMark(r.shape, v, r.hlr[v].vis); } catch (e) { console.error(e); } r.hlr[v].om = 1; }
+  var sw = function(L){ return view === 'topR' ? L.map(function(s){ var o = { a:[s.a[1], s.a[0]], b:[s.b[1], s.b[0]] }; if (s.o) o.o = 1; return o; }) : L; };
   var box = null; if (r.shape.__base0) { r.hlrB = r.hlrB || {}; if (!r.hlrB[v]) r.hlrB[v] = OCC.hlr(r.shape.__base0, v); box = sw(r.hlrB[v].vis); }   // 押し出しで 大きく なった 形：図の 外形と 合わせる 枠は 押し出す 前の 形（段階 3）
   return { vis:sw(r.hlr[v].vis), hid:sw(r.hlr[v].hid), y0:g.y0, zf:g.zf, box:box };
 }
@@ -95,8 +97,7 @@ export function create(box){
     last = m;
     if (group) { group.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); scene.remove(group); }
     group = partGroup(m, fine, mat, lineMat, OCC_ON ? matS : null); scene.add(group);
-    controls.target.set(0, m.H / 2, 0);
-    if (!fitted) { // 外接球が 画面に 収まる 距離（縦長の 枠でも はみ出さない）
+    if (!fitted) { controls.target.set(0, m.H / 2, 0);   // 見る 中心も 初めと［全体］の ときだけ（形を 直すたびに 戻すと 視点が ずれる・v0.9.140 本人「面取りを 消した 後に 毎回 視点が ずれる」） // 外接球が 画面に 収まる 距離（縦長の 枠でも はみ出さない）
       var rs = 0.5 * Math.sqrt(m.W * m.W + m.H * m.H + m.D * m.D), fv = cam.fov * Math.PI / 180, fh = 2 * Math.atan(Math.tan(fv / 2) * cam.aspect);
       var dist = rs / Math.sin(Math.min(fv, fh) / 2) * 1.05, dir = new THREE.Vector3(0.95, 0.75, 1.55).normalize();
       cam.position.set(dir.x * dist, m.H / 2 + dir.y * dist, dir.z * dist); fitted = true; }

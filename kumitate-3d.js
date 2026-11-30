@@ -1,7 +1,7 @@
 // 組み立て（kumitate.html）の 3D 表示（Three.js r160・同梱）。位置と 大きさは kumitate-engine.js の 答え（boxes）を 使う
 import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
-import { partGroup, fusionMouse } from './zumen-3d.js?v=0.9.113';
+import { partGroup, fusionMouse, useOcc, occOn } from './zumen-3d.js?v=0.9.139';
 
 export function create(box, onPick, onDbl, onCtx, onBox){
   var renderer = new THREE.WebGLRenderer({ antialias:true, preserveDrawingBuffer:true });
@@ -45,7 +45,11 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   function shapeProto(shp){
     var key = shapeKey(shp), hit = key && cache.get(key);
     if (hit) { cache.delete(key); cache.set(key, hit); return hit; }   // 使った 順に 並べ直す（古い ものから 捨てる）
-    var pg = partGroup(window.BZ.model(shp, window.BZ.solve(shp)), true, phMat, phLine);
+    // 3D の 手順（加工図面の［3D］で 足した 押し出し・押し引き など・views.ops）が ある 部材は CAD の しくみ（OpenCascade）で 作る（段階 4・v0.8.134）。
+    //   しくみを 読む 間は 前の 形で 出し、読めたら 作り直す。手順の ない 部材は 今まで どおり
+    var m = window.BZ.model(shp, window.BZ.solve(shp)), ops = hasOps(m);
+    if (ops && !occOn()) { loadOcc(); var pg0 = partGroup(m, true, phMat, phLine); pg0.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; }); return pg0; }
+    var pg = partGroup(m, true, phMat, phLine, ops ? phMat : null);
     pg.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; });
     if (key) { cache.set(key, pg); trim(); }
     return pg;
@@ -115,6 +119,10 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         for (var i = 0; i < 12; i++) { var hit = put.filter(function(o){ return Math.abs(o.x - q.x) < (o.w + w) / 2 && Math.abs(o.y - y) < h; })[0]; if (!hit) break; y = hit.y + h; }
         put.push({ x:q.x, y:y, w:w }); el.style.left = q.x + 'px'; el.style.top = y + 'px'; }); }
   var inUse = new Set();
+  function hasOps(m){ return (m.comps || []).some(function(c){ return c.type === 'views' && c.views && (c.views.ops || []).some(function(o){ return o && !o.off; }); }); }
+  var occLoading = false;
+  function loadOcc(){ if (occLoading) return; occLoading = true;
+    useOcc(true).then(function(){ if (alive && last) update(last.r, last.col, last.sel, last.site); }).catch(function(e){ console.error('3D の しくみを 読めません', e); }); }
   function trim(){
     if (cache.size <= CACHE_MAX) return;
     for (var it = cache.keys(), k = it.next(); !k.done && cache.size > CACHE_MAX; k = it.next()) {

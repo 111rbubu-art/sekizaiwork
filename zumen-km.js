@@ -751,6 +751,8 @@ function kmSetSkip(keys, on){
 function kmLoadPay(){ var p = kmLs('kumitate.zumen'); return p && p.schema === 'kmz/1' ? p : null; }
 function kmPrepare(pay){
   var occ = false; try { occ = localStorage.getItem('zumen.ts.occ') === '1'; } catch (e) {}
+  // 3D の 手順（views.ops）が ある 部材が あれば CAD の しくみで（無いと 手順が 図に 出ない・段階 4）
+  if (pay.parts.some(function(p){ var c = p.shape && p.shape.components && p.shape.components[0], v = c && c.shape && c.shape.views; return v && (v.ops || []).some(function(o){ return o && !o.off; }); })) occ = true;
   return import('./zumen-3d.js?v=' + APP_VER).then(function(mod){
     KM_MOD = mod;   // ためし［🧪 CAD の しくみで 3D・図］が 入って いれば 部品詳細図の 線を CAD の 立体から（v0.9.119）
     return (occ && mod.useOcc ? mod.useOcc(true).catch(function(e){ console.error(e); }) : Promise.resolve()).then(function(){

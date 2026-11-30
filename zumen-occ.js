@@ -161,7 +161,8 @@ export function hasFace(shape, sg){ return shape.faces.some(function(f){ if (f.g
 // 押し引き（Fusion の 押し引き・v0.9.137）：op = { t:'pp', pl:{ o, x, n }, c:[u, v], d }。面の 平面 pl に 乗る 平らな 面の うち、
 //   面の 上の 点 o＋u·x＋v·(n×x) に いちばん 近い 面を その まま n の 向きに d だけ 押し出す（d＞0 は 足す・d＜0 は 中へ 削る）
 function ppTool(s, op, ev){ var pl = op.pl, o = pl.o.map(ev), n = pl.n, x = pl.x, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
-  var c = op.c || [0, 0], cu = ev(c[0]), cv = ev(c[1]), P = [0, 1, 2].map(function(i){ return o[i] + x[i] * cu + y[i] * cv; }), d = ev(op.d);
+  var c = op.c || [0, 0], cu = ev(c[0]), cv = ev(c[1]), P = [0, 1, 2].map(function(i){ return o[i] + x[i] * cu + y[i] * cv; }), bb = s.boundingBox.bounds,
+    d = op.d === 'thru' ? -(Math.hypot(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]) + 10) : ev(op.d);   // 貫通（v0.9.148）＝形の 大きさ より 長く 引っ込める
   if (!(Math.abs(d) > 1e-6)) throw new Error('距離が 0');
   var best = null, bd = Infinity; s.faces.forEach(function(f){ if (f.geomType !== 'PLANE') return; var q = f.center, m = f.normalAt(q);
     if (Math.abs(m.x * n[0] + m.y * n[1] + m.z * n[2]) < 0.999) return; if (Math.abs((q.x - o[0]) * n[0] + (q.y - o[1]) * n[1] + (q.z - o[2]) * n[2]) > 0.2) return;

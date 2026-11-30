@@ -130,6 +130,10 @@ function edgeHit(P, r){
   return function(e){ var m = e.pointAt(0.5), x = m.x, y = m.y, z = m.z; try { m.delete && m.delete(); } catch (er) {}
     for (var i = 0; i < P.length; i++) if (Math.hypot(P[i][0] - x, P[i][1] - y, P[i][2] - z) < 0.5) return r; return null; }; }
 function mirP(q, n, o){ var k = 2 * ((q[0] - o[0]) * n[0] + (q[1] - o[1]) * n[1] + (q[2] - o[2]) * n[2]) / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); return [q[0] - k * n[0], q[1] - k * n[1], q[2] - k * n[2]]; }
+// 面の 削除（段階 3・v0.9.135）：選んだ 面の しるし（種類・まん中・面積）と、別の 形に 同じ 面が あるか
+export function faceSig(shape, k){ var f = shape.faces[k]; if (!f) return null; var c = f.center; return { t:f.geomType, c:[c.x, c.y, c.z], a:R.measureArea(f) }; }
+export function hasFace(shape, sg){ return shape.faces.some(function(f){ if (f.geomType !== sg.t) return false; var c = f.center; if (Math.hypot(c.x - sg.c[0], c.y - sg.c[1], c.z - sg.c[2]) > 0.5) return false;
+  return Math.abs(R.measureArea(f) - sg.a) <= Math.max(1, sg.a * 0.01); }); }
 export function applyOps(ops, s, base, W, Dd, H, mg){
   var ev = function(x){ return evalNum(x, W, Dd, H); }, last = null;
   var run = function(t, tool, P, r){

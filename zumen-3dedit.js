@@ -28,15 +28,19 @@ export function create(ctx){
 
   function build(){ V.build(ctx.getM(), true); EDG = null; clearOver(); drawSel(); }
   // 手順を 入れ替える：先に CAD で 作れるか 試し、作れなければ 戻して 理由を 出す
-  function apply(next, label){
-    var v = view(), prev = v.ops; v.ops = next;
+  function apply(next, label){ return applyV(function(v){ v.ops = next; }, label); }
+  // views を 変える（手順・図の 穴）：先に CAD で 作れるか 試す。戻すは views まるごと（v0.9.135：面の 削除で 図の 穴も 消す ため）
+  function snap(){ return JSON.parse(JSON.stringify(view())); }
+  function putV(v){ if (v.ops && !v.ops.length) delete v.ops; ctx.getDef().components[0].shape.views = v; }
+  function applyV(fn, label){
+    var prev = snap(), v = snap(); fn(v); putV(v);
     try { ctx.mod.occTry(ctx.refreshM()); }
-    catch (e) { v.ops = prev; ctx.refreshM(); ctx.prompt('⚠ ' + (e && e.message || e)); return false; }
-    st.undo.push(prev ? JSON.parse(JSON.stringify(prev)) : []); st.redo = []; if (!next.length) delete v.ops;
+    catch (e) { putV(prev); ctx.refreshM(); ctx.prompt('⚠ ' + (e && e.message || e)); return false; }
+    st.undo.push(prev); st.redo = []; st.pick = null;
     ctx.refreshM(); build(); ctx.onChange(); panel(); if (label) ctx.prompt(label); return true;
   }
-  function undo(){ if (!st.undo.length) return; var v = view(); st.redo.push(JSON.parse(JSON.stringify(v.ops || []))); var p = st.undo.pop(); if (p.length) v.ops = p; else delete v.ops; ctx.refreshM(); build(); ctx.onChange(); panel(); ctx.prompt('元に 戻しました'); }
-  function redo(){ if (!st.redo.length) return; var v = view(); st.undo.push(JSON.parse(JSON.stringify(v.ops || []))); var p = st.redo.pop(); if (p.length) v.ops = p; else delete v.ops; ctx.refreshM(); build(); ctx.onChange(); panel(); }
+  function undo(){ if (!st.undo.length) return; st.redo.push(snap()); putV(st.undo.pop()); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); ctx.prompt('元に 戻しました'); }
+  function redo(){ if (!st.redo.length) return; st.undo.push(snap()); putV(st.redo.pop()); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); }
 
   // ── 選ぶ（面・辺） ──
   var ray = new THREE.Raycaster();
@@ -88,14 +92,15 @@ export function create(ctx){
     over.add(lineOf(P, 0xe65100));
   }
   function drawSel(){
-    clearOver(); if (st.face) { faceHi(st.face); if (st.sk) shapeHi(st.face, st.sk); }
+    clearOver(); if (st.face) { faceHi(st.face); if (st.sk) shapeHi(st.face, st.sk); } else if (st.pick) faceHi(st.pick);
     if (st.edges.length) { var E = edges(); st.edges.forEach(function(i){ if (E[i]) over.add(lineOf(E[i].P, 0xff6d00)); }); }
     if (st.hover != null && st.edges.indexOf(st.hover) < 0) { var E2 = edges(); if (E2[st.hover]) over.add(lineOf(E2[st.hover].P, 0xffb74d)); }
   }
 
   // ── コマンド ──
   function start(c){
-    st.cmd = c; st.face = null; st.sk = null; st.edges = []; st.buf = ''; ctx.buf(''); st.last = c; ctx.tool(c); drawSel();
+    if (c === 'del') { if (st.pick) delFace(); else { st.cmd = null; ctx.prompt('面の 削除：消したい 面を 押して から［面の 削除］か Delete'); } return; }
+    st.cmd = c; st.face = null; st.sk = null; st.edges = []; st.buf = ''; ctx.buf(''); st.last = c; st.pick = null; ctx.tool(c); drawSel();
     if (c === 'ext' || c === 'cut') { st.phase = 'face'; ctx.prompt(NAME[c] + '：面を 押して ください'); }
     else if (c === 'fil' || c === 'cha') { st.phase = 'edges'; ctx.prompt(NAME[c] + '：辺を 押して 選ぶ（もう 一度 押すと 外す）→ Enter'); }
     else if (c === 'mir') { var L = ops(); if (!L.length) { ctx.prompt('鏡像：先に 押し出し・掘る・R などの 手順を 作って ください'); end(); return; }
@@ -138,6 +143,8 @@ export function create(ctx){
     return false;
   }
   function click(e){
+    if (!st.cmd) { var pf = pickFace(e); st.pick = pf && pf.fg ? pf : null; drawSel();   // コマンド なしで 面を 押す＝選ぶ（Fusion と 同じ：Delete で 面の 削除）
+      ctx.prompt(st.pick ? '面を 選びました：Delete で 消す（その 面を 作った 手順・穴を 消して 埋める）／Esc で やめる' : 'コマンド：'); return; }
     if (st.phase === 'face') { var f = pickFace(e); if (!f) return; st.face = f; st.ref = faceRef(f); st.phase = 'shape'; drawSel();
       ctx.prompt((!f.flat ? '（曲面です：押した 所に 接する 平らな 面に かきます）' : '') + NAME[st.cmd] + '：形 ― 円は 直径（60・R30）、四角は 幅,高さ（100,50）を 打って Enter（中心＝押した 所・あとで 右で 直せる）' + (st.shapeLast ? ' <' + st.shapeLast + '>' : '')); return; }
     if (st.phase === 'edges') { var i = pickEdge(e); if (i == null) return; var k = st.edges.indexOf(i); if (k >= 0) st.edges.splice(k, 1); else st.edges.push(i); drawSel();
@@ -156,13 +163,36 @@ export function create(ctx){
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { redo(); return true; }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     if (ci) st.buf = tg.value;
-    if (e.key === 'Escape') { if (ci) tg.blur(); end('*キャンセル*'); return true; }
+    if (e.key === 'Escape') { if (ci) tg.blur(); st.pick = null; end('*キャンセル*'); return true; }
     if (e.key === 'Enter' || (e.key === ' ' && !(st.phase === 'shape' && /,$/.test(st.buf)))) { if (ci) { tg.value = ''; tg.blur(); } enter(); return true; }
     if (ci) return false;   // コマンド欄で 打って いる 文字は そのまま
     if (e.key === 'Backspace') { st.buf = st.buf.slice(0, -1); ctx.buf(st.buf); return true; }
+    if ((e.key === 'Delete' || e.key === 'Backspace' && !st.buf) && !st.cmd && st.pick) { delFace(); return true; }
     if (e.key === 'Delete' && !st.cmd && st.sel >= 0) { del(st.sel); return true; }
     if (e.key.length === 1) { st.buf += e.key; ctx.buf(st.buf); return true; }
     return false;
+  }
+
+  // ── 面の 削除（Fusion の Delete Face と 同じ 使い方）──
+  // CAD の 部品に「面を 消して 埋める」が 無い ので、その 面を 作った もの（手順・図の 穴／欠き）を 探して 消す。
+  // 後ろの 手順から 1 つずつ 外して 作り直し、その 面が 無く なった ものが 元。元の 形（外形）の 面は 消せない
+  function cands(){ var c = [], L = ops(), v = view();
+    for (var i = L.length - 1; i >= 0; i--) if (L[i] && !L[i].off) c.push({ k:'op', i:i });
+    [['front', 'holes', '正面の 穴'], ['side', 'holes', '側面の 穴'], ['side', 'cuts', '側面の 欠き'], ['top', 'holes', '上からの 穴'], ['top', 'cuts', '上からの 欠き']].forEach(function(a){
+      ((v[a[0]] && v[a[0]][a[1]]) || []).forEach(function(h, j){ c.push({ k:'v', f:a[0], a:a[1], j:j, nm:a[2] }); }); });
+    return c; }
+  function without(sv, cd){ var v = JSON.parse(JSON.stringify(sv)); if (cd.k === 'op') { var n = cd.i + 1 < (v.ops || []).length && v.ops[cd.i + 1].t === 'mir' ? 2 : 1; v.ops.splice(cd.i, n); } else v[cd.f][cd.a].splice(cd.j, 1); return v; }
+  function delFace(){
+    var pk = st.pick, I = info(); if (!pk || !I) return; var k = (I.fg || []).indexOf(pk.fg), sg = k >= 0 ? ctx.mod.faceSig(I.shape, k) : null; if (!sg) return;
+    var m = ctx.getM(), sv = m.comps[0].views, C = cands(), i = 0; ctx.prompt('面を 作った ものを 探して います…（' + C.length + ' 個）');
+    (function next(){
+      if (i >= C.length) { ctx.prompt('この 面は 元の 形（外形）の 面なので 消せません。外形は 2D の 図で 直して［図から 部材に 反映］'); return; }
+      var cd = C[i++], gone = false; try { gone = !ctx.mod.hasFace(ctx.mod.occBuild(without(sv, cd), m.W, m.D, m.H), sg); } catch (e) { gone = false; }
+      if (!gone) { setTimeout(next, 0); return; }
+      var lb = cd.k === 'op' ? '手順 ' + (cd.i + 2) + '（' + label(ops()[cd.i])[0] + '）' : '図の ' + cd.nm;
+      applyV(function(v){ var w = without(v, cd); Object.keys(v).forEach(function(x){ delete v[x]; }); Object.keys(w).forEach(function(x){ v[x] = w[x]; }); if (cd.k === 'v') v.rev = (v.rev || 0) + 1; },
+        '面を 消しました＝' + lb + ' を 消しました（Ctrl+Z で 戻す）');
+    })();
   }
 
   // ── 右の 手順の 一覧 ──
@@ -208,7 +238,7 @@ export function create(ctx){
   }
 
   build(); panel(); ctx.prompt('3D：左の［押し出し］［掘る］［R］［面取り］［鏡像］か、EXT・F・CHA・MI を 打って Enter');
-  return { start:start, key:key, panel:panel, resize:function(){ V.resize(); }, refit:function(){ V.refit(); }, rebuild:build, busy:function(){ return !!st.cmd; },
+  return { delFace:delFace, start:start, key:key, panel:panel, resize:function(){ V.resize(); }, refit:function(){ V.refit(); }, rebuild:build, busy:function(){ return !!st.cmd; },
     dispose:function(){ V.dispose(); }, cancel:function(){ end(); },
-    dbg:{ cam:cam, dom:dom, edges:function(){ return edges(); }, ops:ops } };   // ためしの 道具（画面の テスト 用）
+    dbg:{ cam:cam, dom:dom, edges:function(){ return edges(); }, ops:ops, info:info, pickK:function(k){ var I = info(); st.pick = { fg:I.fg[k], tri:{ normal:new THREE.Vector3(0, 1, 0) }, pt:new THREE.Vector3() }; drawSel(); } } };   // ためしの 道具（画面の テスト 用）
 }

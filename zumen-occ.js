@@ -96,7 +96,8 @@ export function viewsShape(v, W, Dd, H){
   else {
     if (v.side && v.side.out) s = s.intersect(onYZ(v.side.out, -W / 2 - mg, W + 2 * mg));
     if (v.top && v.top.out) s = s.intersect(onXY(v.top.out, -mg, H + 2 * mg));
-    s = ballCorners(s, v, W, Dd, H, mg); }
+    s = ballCorners(s, v, W, Dd, H, mg);
+    if (v.kobako && v.kobako.k > 0) s = kobako(s, v, W, Dd, H, mg); }
   var base = s.clone();   // 外形（穴・欠きを 掘る 前）：隠れ線は 加工の 形だけ に する ため（v0.9.121）
   function hAt(out, x){ var h = -Infinity; for (var i = 0; i < out.length; i++) { var a = out[i], b = out[(i + 1) % out.length]; if ((a[0] - x) * (b[0] - x) > 0 || a[0] === b[0]) { if (Math.abs(a[0] - x) < 1e-6) h = Math.max(h, a[1]); continue; } h = Math.max(h, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])); } return h; }
   (v.top && v.top.holes || []).forEach(function(h){ var x0 = Infinity, x1 = -Infinity, d0 = Infinity, d1 = -Infinity; h.pts.forEach(function(q){ x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); d0 = Math.min(d0, q[1]); d1 = Math.max(d1, q[1]); });
@@ -265,6 +266,31 @@ function ballCorners(s, v, W, Dd, H, mg){
     s = s.cut(box).fuse(ball); }); });
   return s;
 }
+
+// 香箱（v0.9.145 本人「竿石の 上部の 形状が 違う」＝和型 高級型の 天場）：天端の 四隅を 内へ 寄せて 辺を ふくらませる（平面で 枕の 形）。
+//   kobako：{ k＝四隅を 寄せる mm（辺の 中は 0・角で k）, y0＝水ダレの 下の 高さ（ここから 上を 作り直す）, y1＝寄せが k に なる 高さ（水ダレの 上） }
+//   高さ ごとの 断面＝正面・側面の 外形の その 高さの 幅の 四角 → 四隅を kk 寄せ、辺は 中で 元の 幅に 戻る 放物線（2 次の ベジエ）。
+//   y0〜y1 は 2 断面を まっすぐ つなぐ（水ダレ）、y1 から 上は 外形の 点の 高さで 断面を なめらかに つなぐ。四隅の 折れ目は 平面図の 斜めの 線
+export function kbSpan(out, z){ var lo = Infinity, hi = -Infinity, n = out.length; for (var i = 0; i < n; i++) { var a = out[i], b = out[(i + 1) % n];
+    if (Math.abs(a[1] - z) < 1e-7) { lo = Math.min(lo, a[0]); hi = Math.max(hi, a[0]); }
+    if ((a[1] - z) * (b[1] - z) < 0) { var x = a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]); lo = Math.min(lo, x); hi = Math.max(hi, x); } }
+  return hi > lo ? [lo, hi] : null; }
+export function kbLevels(v, H){ var K = v.kobako, y0 = K.y0, y1 = Math.max(K.y1 || y0, y0 + 0.01), zs = [];
+  [v.front.out, v.side && v.side.out].forEach(function(o){ (o || []).forEach(function(q){ if (q[1] > y1 + 0.05 && q[1] < H - 0.05) zs.push(q[1]); }); });
+  zs.sort(function(a, b){ return a - b; }); zs = zs.filter(function(z, i){ return !i || z - zs[i - 1] > 0.2; });
+  return { y0:y0, y1:y1, dome:[y1].concat(zs, [H]) }; }
+export function kbSec(v, W, Dd, H, z){ var K = v.kobako, y0 = K.y0, y1 = Math.max(K.y1 || y0, y0 + 0.01), zz = Math.min(Math.max(z, 0), H - 1e-4);
+  var fx = kbSpan(v.front.out, zz) || [-W / 2, W / 2], fy = v.side && v.side.out ? (kbSpan(v.side.out, zz) || [0, Dd]) : [0, Dd];
+  return { cx:(fx[0] + fx[1]) / 2, ax:(fx[1] - fx[0]) / 2, cy:(fy[0] + fy[1]) / 2, ay:(fy[1] - fy[0]) / 2, kk:K.k * Math.max(0, Math.min(1, (z - y0) / (y1 - y0))) }; }
+function kobako(s, v, W, Dd, H, mg){
+  var L = kbLevels(v, H);
+  var sec = function(z){ var c = kbSec(v, W, Dd, H, z), ex = c.ax - c.kk, ey = c.ay - c.kk, A = [c.cx + ex, c.cy - ey], B = [c.cx + ex, c.cy + ey], C = [c.cx - ex, c.cy + ey], D0 = [c.cx - ex, c.cy - ey];
+    return R.draw(A).quadraticBezierCurveTo(B, [c.cx + c.ax + c.kk, c.cy]).quadraticBezierCurveTo(C, [c.cx, c.cy + c.ay + c.kk])
+      .quadraticBezierCurveTo(D0, [c.cx - c.ax - c.kk, c.cy]).quadraticBezierCurveTo(A, [c.cx, c.cy - c.ay - c.kk]).close().sketchOnPlane('XY', [0, 0, z]); };
+  var body = s.intersect(R.makeBox([-W / 2 - mg, -mg, -mg], [W / 2 + mg, Dd + mg, L.y0]));
+  var led = sec(L.y0).loftWith([sec(L.y1)], { ruled:true });
+  var ds = L.dome.map(sec), dome = ds[0].loftWith(ds.slice(1), { ruled:false });
+  return body.fuse(led).fuse(dome); }
 
 // 弓形の 部材の 肩の 角（天端の 前後 と 縦の 角の 三つの R が 出会う 所）を 球で 丸める（v0.9.141 本人「こんな 形に して」＝球の 角）。
 //   弓形は 面が 曲がって 向きも 直角で ない ので ballCorners の 箱の 入れ替えは 段が できる → 角の 箱から 球（R＋少し）の 外だけ 削る（球より 内の 面は そのまま）

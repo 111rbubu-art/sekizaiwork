@@ -178,6 +178,7 @@ var BZ = (function(){
     if (v.top && (v.top.out || (v.top.holes || []).length || (v.top.cuts || []).length)) o.top = { out:v.top.out ? mp(v.top.out, X, Z) : null, holes:(v.top.holes || []).map(function(h){ return hole(h, AX, AZ, b.H, H); }),
       cuts:(v.top.cuts || []).map(function(h){ return { pts:m(h.pts, kx, kd), y0:h.y0 * ky, y1:h.y1 * ky }; }) };
     if (v.ops && v.ops.length) o.ops = JSON.parse(JSON.stringify(v.ops));   // 3D の 手順（段階 3）：数は W・D・H の 式の まま（形を 作る ときに 今の 大きさで）
+    if (v.kobako && v.kobako.k > 0) o.kobako = { k:v.kobako.k, y0:Y(v.kobako.y0), y1:Y(v.kobako.y1) };   // 香箱（v0.9.145）：寄せは mm の まま・高さは 外形と 同じ 伸び縮み
     if (v.bow && v.bow.rise > 0) { o.bow = { rise:v.bow.rise * kd, back:(v.bow.back || 0) * kd, arch:(v.bow.arch || 0) * ky, y0:(v.bow.y0 || 0) * ky }; if (v.bow.plan) o.bow.plan = 1; }
     return o;
   }

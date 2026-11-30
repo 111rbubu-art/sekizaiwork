@@ -4,7 +4,7 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.144';
+import * as OCC from './zumen-occ.js?v=0.9.145';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
@@ -367,6 +367,24 @@ export function partGroup(m, fine, mat, lineMat, occMat){
     (v.top && v.top.cuts || []).forEach(function(h){ var g = ext(h.pts, null, h.y1 - h.y0); g.applyMatrix4(new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, h.y0, 0, -1, 0, zf, 0, 0, 0, 1)); res = ev.evaluate(res, brush(g), SUBTRACTION); });
     var geo = res.geometry; geo.translate(0, c.at.y, 0);
     if (BW) { var eg = bowLines(featureEdges(geo, 30)); geo = creased(bowWarp(geo), 20); group.add(new THREE.Mesh(geo, mat)); group.add(new THREE.LineSegments(eg, lineMat)); return; }
+    // 香箱（kobako・v0.9.145）：重ねた 形を 細かく 区切って、高さ y0 より 上の 点を 四隅ほど 内へ 寄せる（CAD の しくみ zumen-occ の kobako と 同じ 形）
+    var KB = v.kobako && v.kobako.k > 0 && !BW ? v.kobako : null;
+    if (KB) { var cy0 = c.at.y, kw = function(x, y, z){ var yy = y - cy0; if (yy <= KB.y0 + 1e-6) return [x, y, z]; var q = OCC.kbSec(v, W, Dd, H, yy);
+        if (!(q.kk > 0) || !(q.ax > 0) || !(q.ay > 0)) return [x, y, z]; var d = zf - z, u = Math.max(-1, Math.min(1, (x - q.cx) / q.ax)), w = Math.max(-1, Math.min(1, (d - q.cy) / q.ay));
+        return [x - q.kk * u * w * w, y, zf - (d - q.kk * w * u * u)]; };
+      var eg0 = featureEdges(geo, 30), P0 = eg0.attributes.position.array, lo = [], Lk = Math.max(W, Dd) / 48;
+      for (var li = 0; li + 5 < P0.length; li += 6) { var la = [P0[li], P0[li + 1], P0[li + 2]], lb = [P0[li + 3], P0[li + 4], P0[li + 5]], up = Math.max(la[1], lb[1]) - cy0 > KB.y0, nn = up ? Math.max(1, Math.ceil(Math.hypot(lb[0] - la[0], lb[1] - la[1], lb[2] - la[2]) / Lk)) : 1;
+        for (var lk = 0; lk < nn; lk++) { var q0 = kw.apply(null, [0, 1, 2].map(function(j){ return la[j] + (lb[j] - la[j]) * lk / nn; })), q1 = kw.apply(null, [0, 1, 2].map(function(j){ return la[j] + (lb[j] - la[j]) * (lk + 1) / nn; })); lo.push(q0[0], q0[1], q0[2], q1[0], q1[1], q1[2]); } }
+      var SS = eg0.userData.soft || []; for (var sj = 0; sj + 11 < SS.length; sj += 12) { var s0 = kw(SS[sj], SS[sj + 1], SS[sj + 2]), s1 = kw(SS[sj + 3], SS[sj + 4], SS[sj + 5]); SS[sj] = s0[0]; SS[sj + 2] = s0[2]; SS[sj + 3] = s1[0]; SS[sj + 5] = s1[2]; }
+      var egk = new THREE.BufferGeometry(); egk.setAttribute('position', new THREE.Float32BufferAttribute(lo, 3)); egk.userData.soft = SS;
+      // 区切るのは y0 より 上に かかる 三角だけ（下の 胴は そのまま・軽く）
+      var gn = geo.index ? geo.toNonIndexed() : geo, PA = gn.attributes.position.array, dn = [], up3 = [];
+      for (var ti = 0; ti + 8 < PA.length; ti += 9) { var hi3 = Math.max(PA[ti + 1], PA[ti + 4], PA[ti + 7]) - cy0 > KB.y0 + 1e-6, dst = hi3 ? up3 : dn; for (var tk = 0; tk < 9; tk++) dst.push(PA[ti + tk]); }
+      var mkG = function(a){ var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3)); g.computeVertexNormals(); return g; };
+      var gu = new TessellateModifier(Math.max(W, Dd) / 48, 40).modify(mkG(up3)), pk = gu.attributes.position;
+      for (var pi = 0; pi < pk.count; pi++) { var r3 = kw(pk.getX(pi), pk.getY(pi), pk.getZ(pi)); pk.setXYZ(pi, r3[0], r3[1], r3[2]); }
+      var ua = Array.from(pk.array).slice(0, pk.count * 3), gk = mkG(dn.concat(ua));
+      gk = creased(gk, 20); group.add(new THREE.Mesh(gk, mat)); group.add(new THREE.LineSegments(egk, lineMat)); return; }
     geo = creased(geo, 20);   // 20°：浅い 面取り（9×4.5＝27°）は 角に 見せる
     group.add(new THREE.Mesh(geo, mat)); group.add(new THREE.LineSegments(featureEdges(geo, 30), lineMat));
   }

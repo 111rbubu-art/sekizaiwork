@@ -2,7 +2,7 @@
 // 本人（2026-11-29）「UI は 図面の 形に（慣れて いる）」「図面画面を 3D 化 できないか」→ 加工図面の 画面の まま［2D 図面｜3D］で 切り替え。
 // 左の ボタン・下の コマンド欄・マウス（Fusion 風）は 2D と 同じ。手順（ops）は 部材の views.ops に 入る（zumen-occ.js の applyOps で 形に）
 //   押し出し／掘る：面を 押す → 形（円の 直径 か 四角 幅,高さ・中心＝押した 所）→ 深さ（T＝貫通）
-//   R／面取り：辺を 押す（もう 一度 押すと 外す）→ Enter → 大きさ
+//   R／面取り：辺を 押す（もう 一度 押すと 外す）→ Enter → 大きさ（面取りは 右の 欄で 同じ距離／2 つの距離／距離と角度・● を ドラッグ・v0.9.144）
 //   鏡像：選んだ 手順（無ければ 最後）を 左右（中心）か 前後（F）に もう 1 つ
 // 座標：手順の 数は CAD の 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0）。three は x＝x・y＝z＋y0・z＝zf−y
 import * as THREE from './lib/three-0.160.0/three.module.min.js';
@@ -95,6 +95,7 @@ export function create(ctx){
   }
   function drawSel(){
     clearOver(); if (st.face) { faceHi(st.face); if (st.sk) shapeHi(st.face, st.sk); if (st.skL) shapeHi(st.face, st.skL); } else if (st.pick) faceHi(st.pick);
+    if (st.cha) chaHandles();
     if (st.edges.length) { var E = edges(); st.edges.forEach(function(i){ if (E[i]) over.add(lineOf(E[i].P, 0xff6d00)); }); }
     if (st.hover != null && st.edges.indexOf(st.hover) < 0) { var E2 = edges(); if (E2[st.hover]) over.add(lineOf(E2[st.hover].P, 0xffb74d)); }
   }
@@ -127,7 +128,7 @@ export function create(ctx){
       st.phase = 'mirAxis'; var k = st.sel >= 0 && st.sel < L.length ? st.sel : L.length - 1; st.mirOf = k;
       ctx.prompt('鏡像（手順 ' + (k + 2) + ' を もう 1 つ）：Enter＝左右（中心で）／F＝前後（奥行の 中心で）'); }
   }
-  function end(msg){ st.cmd = null; st.phase = null; st.face = null; st.sk = null; st.skL = null; st.edges = []; st.buf = ''; ctx.buf(''); ctx.tool(null); drawSel(); ctx.prompt(msg || 'コマンド：'); }
+  function end(msg){ if (st.cha) chaRestore(); st.cmd = null; st.phase = null; st.face = null; st.sk = null; st.skL = null; st.edges = []; st.buf = ''; ctx.buf(''); ctx.tool(null); drawSel(); ctx.prompt(msg || 'コマンド：'); }
   function faceRef(f){
     // 面の 原点：面の 上で 原点に いちばん 近い 点（軸の 面は 0・D・H を 式で）。形の 中心は その 面の 横・縦
     var n = f.n, dd = dot(n, f.p), o3 = [n[0] * dd, n[1] * dd, n[2] * dd], m = ctx.getM(), F = frame(f), rel = [f.p[0] - o3[0], f.p[1] - o3[1], f.p[2] - o3[2]];
@@ -158,6 +159,11 @@ export function create(ctx){
     if (st.phase === 'ppDist') { var dd = t ? parseFloat(t) : (st.ppLast || 10); if (!isFinite(dd) || !dd) { ctx.prompt('距離を 打って ください（＋で 出す・−で 引っ込める）'); return true; } st.ppLast = dd;
       var opp = { t:'pp', pl:st.ref.pl, c:st.ppC, d:dd, nm:faceName(st.face.n) }, Lp = ops().slice(); Lp.push(opp);
       if (apply(Lp, NAME.pp + ' ' + (dd > 0 ? '出す ' : '引っ込める ') + Math.abs(dd) + ' を 手順 ' + (Lp.length + 1) + ' に 入れました（スペース で もう 一度）')) { st.cmd = null; st.phase = null; st.face = null; ctx.tool(null); drawSel(); } return true; }
+    if (st.phase === 'edges' && st.cmd === 'cha' && st.edges.length) { chaOpen(); return true; }
+    if (st.phase === 'chaDlg') { if (t) { var mc = t.replace(/[，、]/g, ',').replace(/[＜]/g, '<').replace(/^c/i, '').match(/^(\d+(?:\.\d+)?)(?:[,x×*](\d+(?:\.\d+)?)|<(\d+(?:\.\d+)?))?$/);
+        if (!mc) { ctx.prompt('面取り：10（同じ距離）・10,5（2 つの距離）・10<30（距離と角度）と 打って Enter'); return true; }
+        var c0 = st.cha; c0.r = +mc[1]; if (mc[2]) { c0.k = 'two'; c0.r2 = +mc[2]; } else if (mc[3]) { c0.k = 'ang'; c0.a = +mc[3]; } else c0.k = 'eq'; }
+      chaOk(); return true; }
     if (st.phase === 'edges') { if (!st.edges.length) { end(); return true; } st.phase = 'size'; ctx.prompt(NAME[st.cmd] + '：' + (st.cmd === 'fil' ? 'R の 大きさ' : '面取りの 大きさ（C）') + ' <' + (st.rLast || 10) + '>'); return true; }
     if (st.phase === 'size') { var r = t ? parseFloat(t.replace(/^[rc]/i, '')) : (st.rLast || 10); if (!(r > 0)) { ctx.prompt('数を 打って ください'); return true; } st.rLast = r;
       var E = edges(), op2 = { t:st.cmd, e:st.edges.map(function(i){ return { p:E[i].mid.map(r1v) }; }), r:r }, L2 = ops().slice(); L2.push(op2);
@@ -193,7 +199,7 @@ export function create(ctx){
   // キー：3D の 間は ここで 受ける（2D の コマンドに 渡さない）
   function key(e){
     var tg = e.target, ci = tg && tg.id === 'cmdIn'; if (tg && !ci && /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return false;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.shiftKey ? redo() : undo(); return true; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { if (st.cha) { end('*キャンセル*'); return true; } e.shiftKey ? redo() : undo(); return true; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { redo(); return true; }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     if (ci) st.buf = tg.value;
@@ -260,6 +266,63 @@ export function create(ctx){
     })();
   }
 
+  // ── 不均等の 面取り（Fusion の 面取りの 窓・v0.9.144）──
+  // 本人（2026-11-30）「均等では なく 不均等の 面取りも」「Fusion の 様な 操作」。辺を 選んで Enter → 右の 欄で 種類（同じ距離／2 つの距離／距離と角度）・
+  // 距離（● を ドラッグでも）→ すぐ 3D に 出る（下見）→ OK／Enter。距離 1（青）は 上の 面 → 正面 → 横の 順の 面、［⇄ 入れ替え］で もう 片方
+  function chaTxt(op){ return op.k === 'two' ? num(op.r) + '×' + num(op.r2) : op.k === 'ang' ? num(op.r) + '・' + num(op.a) + '°' : 'C' + num(op.r); }
+  function chaOp(){ var c = st.cha, op = { t:'cha', e:c.E, r:c.r }; if (c.k === 'two') { op.k = 'two'; op.r2 = c.r2; } else if (c.k === 'ang') { op.k = 'ang'; op.a = c.a; } if (c.fl && c.k !== 'eq') op.fl = true; return op; }
+  function chaOpen(){
+    var E = edges(), I = info(), mid = E[st.edges[0]] && E[st.edges[0]].mid;
+    st.cha = { k:st.chaK || 'eq', r:st.rLast || 10, r2:st.r2Last || 5, a:st.aLast || 30, fl:false, E:st.edges.map(function(i){ return { p:E[i].mid.map(r1v) }; }), base:ops().slice(), prev:snap(), err:'', H:null };
+    try { st.cha.H = I && mid && ctx.mod.chaDirs ? ctx.mod.chaDirs(I.shape, mid, false) : null; } catch (e) { st.cha.H = null; }
+    st.edges = []; st.hover = null; st.phase = 'chaDlg'; chaPrev(true); panel();
+    ctx.prompt('面取り：右の 欄で 種類・距離（● を ドラッグでも）→ Enter か OK。打っても よい：10・10,5・10<30');
+  }
+  function chaPrev(now){ var c = st.cha; if (!c) return; clearTimeout(st.chaT);
+    if (!now) { drawSel(); st.chaT = setTimeout(function(){ chaPrev(true); }, 250); return; }
+    var v = JSON.parse(JSON.stringify(c.prev)); v.ops = c.base.concat([chaOp()]); putV(v);
+    try { ctx.mod.occTry(ctx.refreshM()); c.err = ''; } catch (e) { c.err = String(e && e.message || e).replace(/^手順 \d+ が 作れない：/, ''); putV(JSON.parse(JSON.stringify(c.prev))); ctx.refreshM(); }
+    build(); var er = document.getElementById('e3chErr'); if (er) er.textContent = c.err ? '⚠ この 大きさでは 作れません（' + c.err + '）' : ''; }
+  function chaRestore(){ var c = st.cha; if (!c) return; clearTimeout(st.chaT); st.cha = null; st.chaDrag = null; putV(JSON.parse(JSON.stringify(c.prev))); ctx.refreshM(); build(); panel(); }
+  function chaOk(){ var c = st.cha; if (!c) return; if (c.err) { ctx.prompt('⚠ この 大きさでは 作れません。距離を 小さく するか［⇄ 入れ替え］'); return; } var op = chaOp(); st.chaK = c.k; st.rLast = c.r; st.r2Last = c.r2; st.aLast = c.a; chaRestore();
+    var L = c.base.concat([op]); apply(L, '面取り ' + chaTxt(op) + ' を 手順 ' + (L.length + 1) + ' に 入れました（スペース で もう 一度）');
+    st.cmd = null; st.phase = null; st.edges = []; ctx.tool(null); drawSel(); }
+  function chaDlg(){ var c = st.cha, row = function(l, k, v){ return '<div class="row"><label>' + l + '</label><input type="text" class="w e3chv" data-k="' + k + '" value="' + esc(v) + '"></div>'; };
+    return '<div class="e3cha"><div class="e3chh">面取り<small>辺 ' + c.E.length + ' 本</small></div><div class="e3seg">' +
+      [['eq', '同じ距離'], ['two', '2 つの距離'], ['ang', '距離と角度']].map(function(o){ return '<span data-k="' + o[0] + '"' + (c.k === o[0] ? ' class="on"' : '') + '>' + o[1] + '</span>'; }).join('') + '</div>' +
+      row('<span style="color:#1f6fd1">● ' + (c.k === 'two' ? '距離 1' : '距離') + '</span>', 'r', c.r) +
+      (c.k === 'two' ? row('<span style="color:#d1401f">● 距離 2</span>', 'r2', c.r2) : c.k === 'ang' ? row('<span style="color:#d1401f">角度（°）</span>', 'a', c.a) : '') +
+      (c.k !== 'eq' ? '<div class="row"><label></label><button class="b2 e3chf" title="距離 1 を 取る 面を 入れ替え">⇄ 入れ替え</button></div>' : '') +
+      '<div id="e3chErr" class="e3cherr">' + (c.err ? '⚠ この 大きさでは 作れません（' + esc(c.err) + '）' : '') + '</div>' +
+      '<div class="row e3chb"><button class="b2 e3cho">OK</button><button class="b2 e3chc">キャンセル</button></div></div>'; }
+  function chaWire(box){ var c = st.cha;
+    box.querySelectorAll('.e3seg span').forEach(function(sp){ sp.onclick = function(){ if (c.k === sp.dataset.k) return; c.k = sp.dataset.k; chaPrev(true); panel(); }; });
+    box.querySelectorAll('.e3chv').forEach(function(inp){ inp.oninput = function(){ var n = parseFloat(String(inp.value).replace(/[^\d.]/g, '')); if (!(n > 0)) return; c[inp.dataset.k] = n; chaPrev(false); };
+      inp.onkeydown = function(e){ e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); chaOk(); } else if (e.key === 'Escape') end('*キャンセル*'); }; });
+    var f = box.querySelector('.e3chf'); if (f) f.onclick = function(){ c.fl = !c.fl; chaPrev(true); };
+    box.querySelector('.e3cho').onclick = chaOk; box.querySelector('.e3chc').onclick = function(){ end('*キャンセル*'); }; }
+  function chaSync(){ document.querySelectorAll('#pn3dB .e3chv').forEach(function(inp){ var k = inp.dataset.k; if (document.activeElement !== inp) inp.value = r1(st.cha[k]); }); }
+  // ●：辺の まん中から 面に 沿って 距離の 所（青＝距離 1・赤＝距離 2／角度）
+  function chaLen(){ var c = st.cha; return [c.r, c.k === 'two' ? c.r2 : c.k === 'ang' ? c.r * Math.tan(c.a * Math.PI / 180) : c.r]; }
+  function chaGeo(){ var c = st.cha, h = c && c.H, I = info(); if (!h || !I) return null; var D = [c.fl && c.k !== 'eq' ? h.d2 : h.d1, c.fl && c.k !== 'eq' ? h.d1 : h.d2], L = chaLen();
+    return { I:I, m:h.m, D:D, P:[0, 1].map(function(i){ return [0, 1, 2].map(function(k){ return h.m[k] + D[i][k] * L[i]; }); }) }; }
+  function pxW(p){ var h = dom.getBoundingClientRect().height || 600; return p.distanceTo(cam.position) * 2 * Math.tan(cam.fov * Math.PI / 360) / h; }
+  function scr(q, I){ var r = dom.getBoundingClientRect(), v = toThree(q, I).project(cam); return [(v.x + 1) / 2 * r.width + r.left, (1 - v.y) / 2 * r.height + r.top]; }
+  function chaHandles(){ var g = chaGeo(); if (!g) return; var M = toThree(g.m, g.I);
+    [0x1f6fd1, 0xd1401f].forEach(function(col, i){ var Q = toThree(g.P[i], g.I), sp = new THREE.Mesh(new THREE.SphereGeometry(pxW(Q) * 6, 16, 12), new THREE.MeshBasicMaterial({ color:col, depthTest:false, transparent:true }));
+      over.add(lineOf([M, Q], col)); sp.position.copy(Q); sp.renderOrder = 12; over.add(sp); }); }
+  function chaHit(e){ var g = chaGeo(); if (!g) return -1; for (var i = 1; i >= 0; i--) { var s = scr(g.P[i], g.I); if (Math.hypot(e.clientX - s[0], e.clientY - s[1]) < 12) return i; } return -1; }
+  dom.addEventListener('pointerdown', function(e){ if (e.button !== 0 || !st.cha) return; var i = chaHit(e); if (i < 0) return; var g = chaGeo(), a = scr(g.m, g.I), b = scr([0, 1, 2].map(function(k){ return g.m[k] + g.D[i][k] * 10; }), g.I);
+    st.chaDrag = { i:i, u:[(b[0] - a[0]) / 10, (b[1] - a[1]) / 10], x:e.clientX, y:e.clientY, L:chaLen()[i], r:st.cha.r }; try { dom.setPointerCapture(e.pointerId); } catch (er) {} e.stopImmediatePropagation(); }, true);
+  dom.addEventListener('pointermove', function(e){ var d = st.chaDrag, c = st.cha;
+    if (!d) { if (c && !e.buttons) dom.style.cursor = chaHit(e) >= 0 ? 'grab' : ''; return; }
+    var uu = d.u[0] * d.u[0] + d.u[1] * d.u[1]; if (!(uu > 1e-9)) return; var L = d.L + ((e.clientX - d.x) * d.u[0] + (e.clientY - d.y) * d.u[1]) / uu;
+    L = Math.max(0.5, Math.round(L * 2) / 2);
+    if (d.i === 0 || c.k === 'eq') c.r = L;
+    else { if (c.k === 'two') c.r2 = L; else if (c.k === 'ang') c.a = Math.max(1, Math.min(89, Math.round(Math.atan2(L, c.r) * 180 / Math.PI * 2) / 2)); }
+    chaSync(); chaPrev(false); e.stopImmediatePropagation(); }, true);
+  dom.addEventListener('pointerup', function(e){ if (!st.chaDrag) return; st.chaDrag = null; down = null; try { dom.releasePointerCapture(e.pointerId); } catch (er) {} chaPrev(true); e.stopImmediatePropagation(); }, true);
+
   // ── 右の 手順の 一覧 ──
   function label(op){
     var sk = op.sk && op.sk[0], s = !sk ? '' : op.sk.length > 1 || sk.k === 'poly' ? 'スケッチ（' + op.sk.length + ' 個）' : sk.k === 'circ' ? '円 φ' + num(typeof sk.r === 'number' ? sk.r * 2 : sk.r + '×2') : sk.k === 'rect' ? '四角 ' + num(sk.w) + '×' + num(sk.h) : '形';
@@ -267,7 +330,7 @@ export function create(ctx){
     if (op.t === 'cut') return [NAME.cut + '：' + s, op.d === 'thru' ? '貫通' : '深 ' + num(op.d)];
     if (op.t === 'pp') { var dv = ev(op.d); return [NAME.pp + '：' + (op.nm || '面'), (dv < 0 ? '引っ込める ' : '出す ') + (typeof op.d === 'number' ? r1(Math.abs(op.d)) : op.d)]; }
     if (op.t === 'fil') return ['R ' + num(op.r), (op.e || []).length + ' 辺'];
-    if (op.t === 'cha') return ['面取り C' + num(op.r), (op.e || []).length + ' 辺'];
+    if (op.t === 'cha') return ['面取り ' + chaTxt(op), (op.e || []).length + ' 辺'];
     if (op.t === 'mir') return ['鏡像：前の 手順を ' + (op.n && op.n[1] ? '前後' : '左右') + 'に', ''];
     return [op.t, ''];
   }
@@ -278,10 +341,13 @@ export function create(ctx){
     if (sk && sk.k === 'rect') { f.push(['幅', 'w', sk.w]); f.push(['高さ', 'h', sk.h]); }
     if (sk && sk.c) { f.push(['中心 横', 'cu', sk.c[0]]); f.push(['中心 縦', 'cv', sk.c[1]]); }
     if (op.t === 'ext' || op.t === 'cut') f.push([op.t === 'ext' ? '高さ' : '深さ（T＝貫通）', 'dp', op.d === 'thru' ? 'T' : op.d]);
-    if (op.t === 'fil' || op.t === 'cha') f.push([op.t === 'fil' ? 'R' : 'C', 'r', op.r]);
+    if (op.t === 'fil') f.push(['R', 'r', op.r]);
+    if (op.t === 'cha') { f.push([op.k === 'two' ? '距離 1' : op.k === 'ang' ? '距離' : 'C', 'r', op.r]); if (op.k === 'two') f.push(['距離 2', 'r2', op.r2]); if (op.k === 'ang') f.push(['角度（°）', 'a', op.a]); }
     if (op.t === 'pp') f.push(['距離（＋出す・−引っ込める）', 'dp', op.d]);
     var h = '';
     if (op.sk && op.sk.length > 1 || sk && sk.k === 'poly') { f = f.filter(function(x){ return x[1] === 'dp'; }); h = '<div class="muted">形：' + op.sk.length + ' 個（スケッチ）</div>'; }   // スケッチの 形は 数で なく かき直しで
+    if (op.t === 'cha') h += '<div class="row"><label>種類</label><select class="e3fk" data-i="' + i + '">' + [['eq', '同じ距離'], ['two', '2 つの距離'], ['ang', '距離と角度']].map(function(o){ return '<option value="' + o[0] + '"' + ((op.k || 'eq') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      (op.k === 'two' || op.k === 'ang' ? ' <button class="b2 e3fl" data-i="' + i + '" title="距離 1 を 取る 面を 入れ替え">⇄ 入れ替え</button>' : '') + '</div>';
     if (op.sk) h += '<div class="row"><button class="b2 e3sk" data-i="' + i + '">✏ 形を かき直す（スケッチ）</button></div>';
     return h + f.map(function(x){ return '<div class="row"><label>' + x[0] + '</label><input type="text" class="w e3f" data-i="' + i + '" data-k="' + x[1] + '" value="' + esc(x[2]) + '"></div>'; }).join('');
   }
@@ -290,20 +356,24 @@ export function create(ctx){
     if (k !== 'dp' && (t === '' || !(/^[-+*\/().0-9WDH\s]+$/.test(t)))) { panel(); return; }
     if (k === 'd') sk.r = typeof n === 'number' ? n / 2 : '(' + t + ')/2';
     else if (k === 'w' || k === 'h') sk[k] = n; else if (k === 'cu') sk.c[0] = n; else if (k === 'cv') sk.c[1] = n;
-    else if (k === 'dp') op.d = /^t/i.test(t) ? 'thru' : n; else if (k === 'r') op.r = n;
+    else if (k === 'dp') op.d = /^t/i.test(t) ? 'thru' : n; else if (k === 'r') op.r = n; else if (k === 'r2') op.r2 = n; else if (k === 'a') op.a = n;
     apply(L, '手順 ' + (i + 2) + ' を 直しました');
   }
   function del(i){ var L = ops().slice(); L.splice(i, 1); if (apply(L, '手順 ' + (i + 2) + ' を 消しました（Ctrl+Z で 戻す）')) { st.sel = -1; panel(); } }
   function panel(){
-    var L = ops(), h = '<div class="e3st e3base"><span class="n">1</span>今の 形（図から）<small>' + r1(ctx.getM().W) + '×' + r1(ctx.getM().D) + '×' + r1(ctx.getM().H) + '</small></div>';
+    var L = st.cha ? st.cha.base : ops(), h = '<div class="e3st e3base"><span class="n">1</span>今の 形（図から）<small>' + r1(ctx.getM().W) + '×' + r1(ctx.getM().D) + '×' + r1(ctx.getM().H) + '</small></div>';
     L.forEach(function(op, i){ var lb = label(op); h += '<div class="e3st' + (i === st.sel ? ' sel' : '') + (op.off ? ' off' : '') + '" data-i="' + i + '"><span class="n">' + (i + 2) + '</span><span class="lb">' + esc(lb[0]) + '</span><small>' + esc(lb[1]) + '</small>' +
       '<button class="e3b" data-a="off" data-i="' + i + '" title="' + (op.off ? '使う' : '止める（形から 外す・消さない）') + '">' + (op.off ? '使う' : '止める') + '</button><button class="e3b" data-a="del" data-i="' + i + '" title="消す（Ctrl+Z で 戻す）">✕</button></div>';
       if (i === st.sel) h += '<div class="e3ed">' + fields(op, i) + '</div>'; });
     if (!L.length) h += '<div class="muted">左の［押し出し］［掘る］［R］［面取り］で 手順を 足します。数は あとで ここで 直せます</div>';
     h += '<div class="muted" style="margin-top:6px">押す＝数を 直す・［止める］＝形から 外す・✕＝消す・Ctrl+Z＝戻す。数は W・D・H の 式でも（例 W/2-40）</div>';
-    var box = ctx.panel(h); if (!box) return;
+    if (st.cha) h = chaDlg() + h;
+    var box = ctx.panel(h); if (!box) return; if (st.cha) chaWire(box);
     box.querySelectorAll('.e3st[data-i]').forEach(function(el){ el.onclick = function(e){ if (e.target.closest('.e3b')) return; var i = +el.dataset.i; st.sel = st.sel === i ? -1 : i; panel(); }; });
     box.querySelectorAll('.e3b').forEach(function(b){ b.onclick = function(){ var i = +b.dataset.i; if (b.dataset.a === 'del') del(i); else { var L2 = JSON.parse(JSON.stringify(ops())); L2[i].off = !L2[i].off; if (!L2[i].off) delete L2[i].off; apply(L2, '手順 ' + (i + 2) + ' を ' + (L2[i].off ? '止めました' : '使います')); } }; });
+    box.querySelectorAll('.e3fk').forEach(function(sl){ sl.onchange = function(){ var i = +sl.dataset.i, L = JSON.parse(JSON.stringify(ops())), op = L[i]; if (!op) return; var r = ev(op.r);
+      delete op.k; delete op.r2; delete op.a; delete op.fl; if (sl.value === 'two') { op.k = 'two'; op.r2 = r1(r / 2); } else if (sl.value === 'ang') { op.k = 'ang'; op.a = 30; } apply(L, '手順 ' + (i + 2) + ' の 面取りを 直しました'); }; });
+    box.querySelectorAll('.e3fl').forEach(function(b){ b.onclick = function(){ var i = +b.dataset.i, L = JSON.parse(JSON.stringify(ops())); if (!L[i]) return; if (L[i].fl) delete L[i].fl; else L[i].fl = true; apply(L, '手順 ' + (i + 2) + ' の 面取りの 向きを 入れ替えました'); }; });
     box.querySelectorAll('.e3sk').forEach(function(b){ b.onclick = function(){ var i = +b.dataset.i, op = ops()[i]; if (!op) return; end();
       sketchOf(op.pl, op.sk, '手順 ' + (i + 2) + ' の 形', function(loops){ if (!loops) { ctx.prompt('かき直しを やめました'); return; } if (!loops.length) { ctx.prompt('閉じた 形が 無かった ので 変えて いません'); return; }
         var L = JSON.parse(JSON.stringify(ops())); L[i].sk = loops; apply(L, '手順 ' + (i + 2) + ' の 形を かき直しました'); }); }; });

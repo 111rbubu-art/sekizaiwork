@@ -4,7 +4,7 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.141';
+import * as OCC from './zumen-occ.js?v=0.9.144';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
@@ -24,6 +24,7 @@ export function evalNum(x, W, Dd, H){ return OCC.evalNum(x, W, Dd, H); }
 export function occBuild(v, W, Dd, H){ return OCC.viewsShape(v, W, Dd, H); }
 export function faceSig(shape, k){ return OCC.faceSig(shape, k); }
 export function hasFace(shape, sg){ return OCC.hasFace(shape, sg); }
+export function chaDirs(shape, P, fl){ return OCC.chaDirs ? OCC.chaDirs(shape, P, fl) : null; }   // 不均等の 面取りの ●（v0.9.144）
 export function occShape(m){ var g = occGet(m); return g ? { shape:g.r.shape, fg:g.r.fg, y0:g.y0, zf:g.zf } : null; }
 export function occTry(m){ var c = m && m.comps && m.comps[0]; if (!c || c.type !== 'views') throw new Error('図から 作った 部材 だけ'); return OCC.viewsShape(c.views, m.W, m.D, m.H); }
 export function occHlr(m, view){

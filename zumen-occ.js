@@ -116,7 +116,7 @@ export function viewsShape(v, W, Dd, H){
 // 手順（ops・段階 3・v0.9.134）：views の 形の あとに 順に。座標は この ファイルの 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0）
 //   数は 数か W・D・H を 使った 式（"W/2-40"）。大きさを 変えると 式で 付いて いく
 //   { t:'ext'|'cut', pl:{ o:[x,y,z], x:[..], n:[..] }（面：o＝原点・x＝面の 横・n＝外向き）, sk:[ { k:'poly', pts:[[u,v]…] } | { k:'circ', c:[u,v], r } ], d:深さ | 'thru' }
-//   { t:'fil'|'cha', e:[ { p:[x,y,z] }（辺の まん中）… ], r }   { t:'mir', n:[1,0,0], o:[0,'D/2',0] }＝すぐ 前の 手順を 鏡で もう 1 つ（鏡の 面は o を 通る・既定 原点・n＝その 向き）。sk に { k:'rect', c:[u,v], w, h } も   off:true＝止めた 手順
+//   { t:'fil'|'cha', e:[ { p:[x,y,z] }（辺の まん中）… ], r }（cha は k:'two', r2｜k:'ang', a（度）・fl で 不均等・v0.9.144）   { t:'mir', n:[1,0,0], o:[0,'D/2',0] }＝すぐ 前の 手順を 鏡で もう 1 つ（鏡の 面は o を 通る・既定 原点・n＝その 向き）。sk に { k:'rect', c:[u,v], w, h } も   off:true＝止めた 手順
 export function evalNum(x, W, Dd, H){ if (typeof x === 'number') return x; var t = String(x).replace(/\s/g, '');
   if (!/^[-+*\/().0-9WDH]+$/.test(t)) throw new Error('式が 読めない：' + x); var r = Function('W', 'D', 'H', '"use strict";return (' + t + ');')(W, Dd, H); if (!isFinite(r)) throw new Error('式が 読めない：' + x); return r; }
 export function opDrawing(op, ev){ var dr = null; (op.sk || []).forEach(function(k){
@@ -127,9 +127,31 @@ function opTool(op, ev, W, Dd, H, mg){
   if (!(d > 0)) throw new Error('深さが 0'); var st = cut ? [o[0] + n[0] * mg, o[1] + n[1] * mg, o[2] + n[2] * mg] : o;   // 掘る：面の 少し 外から 内へ
   var pl = new R.Plane(st, op.pl.x, n), dir = cut ? [-n[0], -n[1], -n[2]] : n;
   return opDrawing(op, ev).sketchOnPlane(pl).extrude(cut ? d + mg : d, { extrusionDirection:dir }); }
-function edgeHit(P, r){
+function edgeHit(P, r, cf){
   return function(e){ var m = e.pointAt(0.5), x = m.x, y = m.y, z = m.z; try { m.delete && m.delete(); } catch (er) {}
-    for (var i = 0; i < P.length; i++) if (Math.hypot(P[i][0] - x, P[i][1] - y, P[i][2] - z) < 0.5) return r; return null; }; }
+    for (var i = 0; i < P.length; i++) if (Math.hypot(P[i][0] - x, P[i][1] - y, P[i][2] - z) < 0.5) return cf ? chaCfg(cf, e, r) : r; return null; }; }
+// 不均等の 面取り（Fusion の 2 つの 距離／距離と 角度・v0.9.144）：op = { t:'cha', e, r, k:'two', r2 }｜{ k:'ang', a（度）}｜fl:true＝向きを 入れ替え。
+//   距離 1（r）を 取る 面＝辺の 両側の 面の うち 上の 面 → 正面 → 横の 順（fl で もう 片方）。角度は その 面から
+function chaRank(n){ return 4 * n[2] - 2 * n[1]; }
+function chaSide(shape, e){
+  var m = e.pointAt(0.5), M = [m.x, m.y, m.z]; try { m.delete && m.delete(); } catch (er) {}
+  var t0 = e.tangentAt ? e.tangentAt(0.5) : null, T = t0 ? [t0.x, t0.y, t0.z] : null; try { t0 && t0.delete && t0.delete(); } catch (er) {}
+  var F = shape.faces.filter(function(f){ return f.edges.some(function(x){ return x.isSame(e); }); }).map(function(f){
+    var q = f.normalAt(new R.Vector(M)), n = [q.x, q.y, q.z], c = f.center, d = [c.x - M[0], c.y - M[1], c.z - M[2]];
+    if (T) { var k = d[0] * T[0] + d[1] * T[1] + d[2] * T[2]; d = [d[0] - T[0] * k, d[1] - T[1] * k, d[2] - T[2] * k]; }
+    var l = Math.hypot(d[0], d[1], d[2]) || 1; return { f:f, n:n, d:[d[0] / l, d[1] / l, d[2] / l] }; });
+  F.sort(function(a, b){ return chaRank(b.n) - chaRank(a.n); }); return { m:M, F:F }; }
+function chaCfg(op, e, r){
+  if (op.k !== 'two' && op.k !== 'ang') return r; var S = chaSide(CHA_S, e); if (S.F.length < 2) return r; var f = S.F[op.fl ? 1 : 0].f;
+  var sel = function(ff){ return ff.inList([f]); };
+  return op.k === 'two' ? { distances:[r, op.r2v], selectedFace:sel } : { distance:r, angle:op.av, selectedFace:sel }; }
+var CHA_S = null;
+// 画面の ● 用：辺（まん中 P）の 両側の 面の 向き（距離 1 の 面が 先・fl で 入れ替え）
+export function chaDirs(shape, P, fl){ var out = null;
+  shape.edges.some(function(e){ var m = e.pointAt(0.5), x = m.x, y = m.y, z = m.z; try { m.delete && m.delete(); } catch (er) {}
+    if (Math.hypot(P[0] - x, P[1] - y, P[2] - z) >= 0.5) return false; var S = chaSide(shape, e); if (S.F.length < 2) return false;
+    var a = S.F[fl ? 1 : 0], b = S.F[fl ? 0 : 1]; out = { m:S.m, d1:a.d, d2:b.d, n1:a.n, n2:b.n }; return true; });
+  return out; }
 function mirP(q, n, o){ var k = 2 * ((q[0] - o[0]) * n[0] + (q[1] - o[1]) * n[1] + (q[2] - o[2]) * n[2]) / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); return [q[0] - k * n[0], q[1] - k * n[1], q[2] - k * n[2]]; }
 // 面の 削除（段階 3・v0.9.135）：選んだ 面の しるし（種類・まん中・面積）と、別の 形に 同じ 面が あるか
 export function faceSig(shape, k){ var f = shape.faces[k]; if (!f) return null; var c = f.center; return { t:f.geomType, c:[c.x, c.y, c.z], a:R.measureArea(f) }; }
@@ -148,19 +170,22 @@ function ppTool(s, op, ev){ var pl = op.pl, o = pl.o.map(ev), n = pl.n, x = pl.x
   return { t:d > 0 ? 'ext' : 'cut', tool:t }; }
 export function applyOps(ops, s, base, W, Dd, H, mg){
   var ev = function(x){ return evalNum(x, W, Dd, H); }, last = null;
-  var run = function(t, tool, P, r){
+  var run = function(t, tool, P, r, cf){
     if (t === 'ext') { s = s.fuse(tool.clone()); base = base.fuse(tool); }
     else if (t === 'cut') s = s.cut(tool);
     else if (t === 'fil') s = s.fillet(edgeHit(P, r));
-    else if (t === 'cha') s = s.chamfer(edgeHit(P, r)); };
+    else if (t === 'cha') { CHA_S = s; try { s = s.chamfer(edgeHit(P, r, cf)); } finally { CHA_S = null; } } };
   ops.forEach(function(op, i){ if (!op || op.off) return; try {
     if (op.t === 'ext' || op.t === 'cut') { var tool = opTool(op, ev, W, Dd, H, mg); last = { t:op.t, tool:tool.clone() }; run(op.t, tool); }
-    else if (op.t === 'fil' || op.t === 'cha') { var P = (op.e || []).map(function(q){ return q.p.map(ev); }), r = ev(op.r); last = { t:op.t, P:P, r:r }; run(op.t, null, P, r); }
+    else if (op.t === 'fil' || op.t === 'cha') { var P = (op.e || []).map(function(q){ return q.p.map(ev); }), r = ev(op.r);
+      var cf = op.t === 'cha' && (op.k === 'two' || op.k === 'ang') ? { k:op.k, fl:!!op.fl, r2v:op.k === 'two' ? ev(op.r2) : 0, av:op.k === 'ang' ? ev(op.a) : 0 } : null;
+      if (cf && !(cf.k === 'two' ? cf.r2v > 0 : cf.av > 0 && cf.av < 90)) throw new Error(cf.k === 'two' ? '距離 2 が 0' : '角度は 0〜90°');
+      last = { t:op.t, P:P, r:r, cf:cf }; run(op.t, null, P, r, cf); }
     else if (op.t === 'pp') { var tl = ppTool(s, op, ev); last = { t:tl.t, tool:tl.tool.clone() }; run(tl.t, tl.tool); }   // 押し引き（v0.9.137）：面を そのまま 押し出す／引っ込める
     else if (op.t === 'mir') { if (!last) throw new Error('鏡で 写す 前の 手順が ない'); var n = op.n || [1, 0, 0], mo = (op.o || [0, 0, 0]).map(ev);   // 前の 手順の 道具（形）か 辺を 鏡で 写して もう 1 度
-      if (last.tool) run(last.t, last.tool.clone().mirror(n, mo)); else run(last.t, null, last.P.map(function(q){ return mirP(q, n, mo); }), last.r); last = null; }
+      if (last.tool) run(last.t, last.tool.clone().mirror(n, mo)); else run(last.t, null, last.P.map(function(q){ return mirP(q, n, mo); }), last.r, last.cf); last = null; }
     else throw new Error('知らない 手順 ' + op.t);
-  } catch (e) { var er = new Error('手順 ' + (i + 1) + ' が 作れない：' + (e && e.message || e)); er.op = i; throw er; } });
+  } catch (e) { var er = new Error('手順 ' + (i + 1) + ' が 作れない：' + (e && e.message || (/WebAssembly/.test(String(e)) ? 'CAD で 計算 できない 大きさ・形（面より 大きい など）' : e))); er.op = i; throw er; } });
   return { s:s, base:base };
 }
 // 弓形（bow・v0.9.131）：zumen-3d.js の bowZ・bowY と 同じ 曲げ。前の 面を 左右の 端ほど 奥へ（中心 0・端で rise、奥行 back より 奥は 後ろの 面へ 向けて 0 に）、

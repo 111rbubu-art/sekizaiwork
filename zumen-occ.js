@@ -134,6 +134,17 @@ function mirP(q, n, o){ var k = 2 * ((q[0] - o[0]) * n[0] + (q[1] - o[1]) * n[1]
 export function faceSig(shape, k){ var f = shape.faces[k]; if (!f) return null; var c = f.center; return { t:f.geomType, c:[c.x, c.y, c.z], a:R.measureArea(f) }; }
 export function hasFace(shape, sg){ return shape.faces.some(function(f){ if (f.geomType !== sg.t) return false; var c = f.center; if (Math.hypot(c.x - sg.c[0], c.y - sg.c[1], c.z - sg.c[2]) > 0.5) return false;
   return Math.abs(R.measureArea(f) - sg.a) <= Math.max(1, sg.a * 0.01); }); }
+// 押し引き（Fusion の 押し引き・v0.9.137）：op = { t:'pp', pl:{ o, x, n }, c:[u, v], d }。面の 平面 pl に 乗る 平らな 面の うち、
+//   面の 上の 点 o＋u·x＋v·(n×x) に いちばん 近い 面を その まま n の 向きに d だけ 押し出す（d＞0 は 足す・d＜0 は 中へ 削る）
+function ppTool(s, op, ev){ var pl = op.pl, o = pl.o.map(ev), n = pl.n, x = pl.x, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+  var c = op.c || [0, 0], cu = ev(c[0]), cv = ev(c[1]), P = [0, 1, 2].map(function(i){ return o[i] + x[i] * cu + y[i] * cv; }), d = ev(op.d);
+  if (!(Math.abs(d) > 1e-6)) throw new Error('距離が 0');
+  var best = null, bd = Infinity; s.faces.forEach(function(f){ if (f.geomType !== 'PLANE') return; var q = f.center, m = f.normalAt(q);
+    if (Math.abs(m.x * n[0] + m.y * n[1] + m.z * n[2]) < 0.999) return; if (Math.abs((q.x - o[0]) * n[0] + (q.y - o[1]) * n[1] + (q.z - o[2]) * n[2]) > 0.2) return;
+    var k = Math.hypot(q.x - P[0], q.y - P[1], q.z - P[2]); if (k < bd) { bd = k; best = f; } });
+  if (!best) throw new Error('押す 面が 見つからない');
+  var t = R.basicFaceExtrusion(best, new R.Vector([n[0] * d, n[1] * d, n[2] * d]));
+  return { t:d > 0 ? 'ext' : 'cut', tool:t }; }
 export function applyOps(ops, s, base, W, Dd, H, mg){
   var ev = function(x){ return evalNum(x, W, Dd, H); }, last = null;
   var run = function(t, tool, P, r){
@@ -144,6 +155,7 @@ export function applyOps(ops, s, base, W, Dd, H, mg){
   ops.forEach(function(op, i){ if (!op || op.off) return; try {
     if (op.t === 'ext' || op.t === 'cut') { var tool = opTool(op, ev, W, Dd, H, mg); last = { t:op.t, tool:tool.clone() }; run(op.t, tool); }
     else if (op.t === 'fil' || op.t === 'cha') { var P = (op.e || []).map(function(q){ return q.p.map(ev); }), r = ev(op.r); last = { t:op.t, P:P, r:r }; run(op.t, null, P, r); }
+    else if (op.t === 'pp') { var tl = ppTool(s, op, ev); last = { t:tl.t, tool:tl.tool.clone() }; run(tl.t, tl.tool); }   // 押し引き（v0.9.137）：面を そのまま 押し出す／引っ込める
     else if (op.t === 'mir') { if (!last) throw new Error('鏡で 写す 前の 手順が ない'); var n = op.n || [1, 0, 0], mo = (op.o || [0, 0, 0]).map(ev);   // 前の 手順の 道具（形）か 辺を 鏡で 写して もう 1 度
       if (last.tool) run(last.t, last.tool.clone().mirror(n, mo)); else run(last.t, null, last.P.map(function(q){ return mirP(q, n, mo); }), last.r); last = null; }
     else throw new Error('知らない 手順 ' + op.t);

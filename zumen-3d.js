@@ -4,7 +4,7 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.137';
+import * as OCC from './zumen-occ.js?v=0.9.138';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
@@ -376,8 +376,22 @@ export function partGroup(m, fine, mat, lineMat, occMat){
     var y0 = c.at.y, P = r.pos, N = r.nrm, pa = new Float32Array(P.length), na = new Float32Array(N.length);
     for (var i = 0; i < P.length; i += 3) { pa[i] = P[i]; pa[i + 1] = P[i + 2] + y0; pa[i + 2] = zf - P[i + 1]; na[i] = N[i]; na[i + 1] = N[i + 2]; na[i + 2] = -N[i + 1]; }
     var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pa, 3)); g.setAttribute('normal', new THREE.BufferAttribute(na, 3)); g.setIndex(Array.from(r.idx));
-    // 線：今の 部材は 外形が 細かい 点の 列（円も 多角形）なので CAD の 辺を そのまま 出すと 曲面が 筋だらけ → 前と 同じ 角度で 選ぶ（30° 以上）
-    var eg = featureEdges(g, 30);
+    // 線：CAD の 辺から 図と 同じ きまりで つなぎ目（同じ 曲面の 帯の 境目・R と R・円筒の つなぎ目）を 外す（v0.9.138。前は 三角の 角度で 選ぶ featureEdges で、
+    //   弓形の 天端・前・底の 帯の 境目ごとに 縦線が 出て いた：本人「やたら 縦線が 出てます」）。外した 境目の 上の 点は 両側の 面の 法線を ならして 帯を 見せない
+    var eg;
+    try {
+      if (!r.hard) r.hard = OCC.hardEdges(r.shape, 0.2);
+      var HL = r.hard.lines, la = new Float32Array(HL.length); for (var j = 0; j < HL.length; j += 3) { la[j] = HL[j]; la[j + 1] = HL[j + 2] + y0; la[j + 2] = zf - HL[j + 1]; }
+      eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(la, 3));
+      if (!r.smooth) { var on = r.hard.on, VG = {}, kk = function(i){ return Math.round(P[i] * 100) + ',' + Math.round(P[i + 1] * 100) + ',' + Math.round(P[i + 2] * 100); }, cosS = Math.cos(20 * Math.PI / 180);
+        for (var i2 = 0; i2 < P.length; i2 += 3) (VG[kk(i2)] = VG[kk(i2)] || []).push(i2);
+        r.smooth = [];   // [番号, nx, ny, nz]：CAD の 座標の 法線を ならした もの
+        Object.keys(VG).forEach(function(k){ var L = VG[k]; if (L.length < 2 || !on([P[L[0]], P[L[0] + 1], P[L[0] + 2]])) return;
+          L.forEach(function(a){ var s = [0, 0, 0]; L.forEach(function(b){ if (N[a] * N[b] + N[a + 1] * N[b + 1] + N[a + 2] * N[b + 2] >= cosS) { s[0] += N[b]; s[1] += N[b + 1]; s[2] += N[b + 2]; } });
+            var l = Math.hypot(s[0], s[1], s[2]); if (l > 1e-9) r.smooth.push(a, s[0] / l, s[1] / l, s[2] / l); }); }); }
+      for (var q2 = 0; q2 < r.smooth.length; q2 += 4) { var a2 = r.smooth[q2]; na[a2] = r.smooth[q2 + 1]; na[a2 + 1] = r.smooth[q2 + 3]; na[a2 + 2] = -r.smooth[q2 + 2]; }
+      g.setAttribute('normal', new THREE.BufferAttribute(na, 3));
+    } catch (e) { console.error(e); eg = featureEdges(g, 30); }   // 古い zumen-occ.js（hardEdges が 無い）などは 前の 決め方
     group.add(new THREE.Mesh(g, occMat)); group.add(new THREE.LineSegments(eg, lineMat)); group.userData.occ = (group.userData.occ || 0) + 1;
   }
   var BZ = m.BZ, D = m.D;

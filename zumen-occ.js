@@ -236,6 +236,23 @@ export function toMesh(shape, tol){
   var m = shape.mesh({ tolerance:tol || 0.2, angularTolerance:0.2 }), e = shape.meshEdges({ tolerance:tol || 0.2, angularTolerance:0.2 });
   return { pos:m.vertices, nrm:m.normals, idx:m.triangles, edges:e.lines, fg:m.faceGroups };   // fg：面ごとの 三角の 範囲（shape.faces と 同じ 順・3D で 面を 選ぶ）
 }
+// 3D の 画面の かどの 線（v0.9.138）：CAD の 辺 から、図（hlr）で 消す つなぎ目（softSegs の soft：同じ 曲面を 区切った 帯の 境目・円筒の つなぎ目・R と R）を 外す。
+//   本人（2026-11-30）「やたら 縦線が 出てます」＝弓形の 天端・前・底が 断面ごとの 帯（12 か所）に 分かれ、3D の 線（三角の 角度で 選ぶ featureEdges）が 帯の 境目ごとに 縦線を 出して いた。
+//   図と 同じ 決め方に して、同じ 曲面は 1 つの 面に 見せる。答え：{ lines:[x,y,z, x,y,z …]（線分の 組）, soft:[…]（外した 境目の 線分）, on(q)（点が 外した 境目の 上か：法線を ならす のに 使う） }
+export function hardEdges(shape, tol){
+  var e = shape.meshEdges({ tolerance:tol || 0.2, angularTolerance:0.2 }), Ls = e.lines, S = softSegs(shape).filter(function(sg){ return sg[3] === 'soft'; });
+  var cell = 4, G = {}, key = function(x, y, z){ return x + ',' + y + ',' + z; };
+  S.forEach(function(sg, i){ var a = sg[0], b = sg[1];
+    for (var x = Math.floor(Math.min(a[0], b[0]) / cell - 0.1); x <= Math.floor(Math.max(a[0], b[0]) / cell + 0.1); x++) for (var y = Math.floor(Math.min(a[1], b[1]) / cell - 0.1); y <= Math.floor(Math.max(a[1], b[1]) / cell + 0.1); y++) for (var z = Math.floor(Math.min(a[2], b[2]) / cell - 0.1); z <= Math.floor(Math.max(a[2], b[2]) / cell + 0.1); z++) (G[key(x, y, z)] = G[key(x, y, z)] || []).push(i); });
+  // 点 q が soft の 線分の 上か（曲線の 辺は 24 区切りの 弦 なので 少し ゆるく 0.3 mm）
+  var on = function(q){ var L = G[key(Math.floor(q[0] / cell), Math.floor(q[1] / cell), Math.floor(q[2] / cell))]; if (!L) return false;
+    return L.some(function(i){ var a = S[i][0], b = S[i][1], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], t = l2 > 1e-12 ? ((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1] + (q[2] - a[2]) * d[2]) / l2 : 0; t = Math.max(0, Math.min(1, t));
+      return Math.hypot(a[0] + d[0] * t - q[0], a[1] + d[1] * t - q[1], a[2] + d[2] * t - q[2]) < 0.3; }); };
+  var out = [], soft = [];
+  for (var i = 0; i + 5 < Ls.length; i += 6) { var a = [Ls[i], Ls[i + 1], Ls[i + 2]], b = [Ls[i + 3], Ls[i + 4], Ls[i + 5]], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    (on(m) ? soft : out).push(a[0], a[1], a[2], b[0], b[1], b[2]); }
+  return { lines:out, soft:soft, on:on };
+}
 export function compound(L){ return R.makeCompound(L); }
 export function box(a, b){ return R.makeBox(a, b); }
 export function volume(shape){ return R.measureVolume ? R.measureVolume(shape) : NaN; }

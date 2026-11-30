@@ -184,14 +184,23 @@ export function bowSide(out, bw, W, Dd, H, mg){ var P = clean(cutAt(cutAt(clean(
 export function bowTop(out, so, bw, W, Dd, H, mg){ var P = clean(cutAt(densX(clean(out), W / 24, Dd), 1, bw.bk));
   // 側面の 前の 線（高さ y で 前から いくら 奥か）に 沿って 天面の 形を 倒す（zumen-3d.js の leanTop と 同じ：前ほど 大きく、後ろは そのまま）
   var fAt = function(y){ if (!so) return 0; var d = Infinity, n = so.length; for (var i = 0; i < n; i++) { var a = so[i], b = so[(i + 1) % n]; if ((a[1] - y) * (b[1] - y) > 0 || a[1] === b[1]) continue; d = Math.min(d, a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])); } return isFinite(d) ? d : 0; };
-  var ys = []; (so || []).forEach(function(q){ ys.push(q[1]); });
+  // 天端が 弓形（arch）の とき 側面は 左右の 端ほど 上下に 縮む（bowSide の bw.y）→ 端の 前の 線は まん中より 寝る。
+  //   前は まん中の 傾きで 倒して いた ため、斜めの 所の 縦の 角の R が 上ほど 側面の 前の 面に 削られ 角に なって いた（v0.9.141 本人「モデルの 面取りが おかしい」洋型 竿石）
+  //   → 点ごとに その x で 曲げる 前の 高さ（bw.uy）に 戻して 前の 線を 見る。断面の 高さは 端（x＝±W/2）での 折れ目も 足す
+  //   天端の 前の R（側面の 前の 線の 上の 曲がり）より 上は 前の 直線を そのまま 延ばす（R に 沿って 倒すと 断面の あいだの 弦で 角に 段が できる）
+  var yT = -Infinity, sT = 0; (so || []).forEach(function(p, i){ var q = so[(i + 1) % so.length], dy = q[1] - p[1]; if (Math.abs(dy) < 1e-6 || Math.hypot(q[0] - p[0], dy) < 20) return;
+    var yt = Math.max(p[1], q[1]), s = (q[0] - p[0]) / dy, dt = p[0] + s * (yt - p[1]); if (Math.abs(fAt(yt - 0.01) - (dt - s * 0.01)) > 0.05) return; if (yt > yT) { yT = yt; sT = s; } });
+  var fLn = function(y){ return isFinite(yT) && y > yT ? fAt(yT) + sT * (y - yT) : fAt(y); };
+  var cy = function(y){ return Math.max(0.5, Math.min(H - 0.5, y)); }, fXY = function(x, y){ return fLn(cy(bw.uy(x, cy(y)))); }, a = W / 2;
+  var ys = []; (so || []).forEach(function(q){ ys.push(q[1]); var e = bw.y(a, q[1]); if (Math.abs(e - q[1]) > 0.5) ys.push(e); });
   ys = ys.filter(function(y){ return y > 0.5 && y < H - 0.5; }).sort(function(p, q){ return p - q; }).filter(function(y, i, A){ return !i || y - A[i - 1] > 4; });
-  ys = [-mg].concat(ys, [H + mg]); var fy = ys.map(function(y){ return fAt(Math.max(0.5, Math.min(H - 0.5, y))); }), lo = Math.min.apply(null, fy);
-  // 前の 線の 折れ目 だけ 残す（まっすぐ 続く 所の 断面は 要らない）
-  var keep = ys.map(function(y, i){ if (!i || i === ys.length - 1) return true; var t = (y - ys[i - 1]) / (ys[i + 1] - ys[i - 1]); return Math.abs(fy[i] - (fy[i - 1] + (fy[i + 1] - fy[i - 1]) * t)) > 0.3; });
-  ys = ys.filter(function(y, i){ return keep[i]; }); fy = fy.filter(function(y, i){ return keep[i]; });
-  var fq = function(i){ return function(q){ var d = q[1] + (fy[i] - lo) * Math.max(0, Math.min(1, 1 - q[1] / Dd)); return [q[0], bw.d(q[0], d)]; }; }, sec = function(i){ return P.map(fq(i)); };
-  if (fy.every(function(f){ return Math.abs(f - lo) < 0.3; })) return onXY(sec(0), -mg, H + 2 * mg);   // 倒れない（前が まっすぐ 立つ）＝弓形の 天面を 押し出す だけ（円弧は 円弧に）
+  ys = [-mg].concat(ys, [H + mg]); var fy = ys.map(function(y){ return fAt(cy(y)); }), lo = Math.min.apply(null, fy), fe = ys.map(function(y){ return fXY(a, y); });
+  // 前の 線の 折れ目 だけ 残す（まっすぐ 続く 所の 断面は 要らない）：まん中と 端の どちらかで 折れて いれば 残す
+  var bend = function(F, i){ var t = (ys[i] - ys[i - 1]) / (ys[i + 1] - ys[i - 1]); return Math.abs(F[i] - (F[i - 1] + (F[i + 1] - F[i - 1]) * t)) > 0.3; };
+  var keep = ys.map(function(y, i){ if (!i || i === ys.length - 1) return true; return bend(fy, i) || bend(fe, i); });
+  ys = ys.filter(function(y, i){ return keep[i]; }); fy = fy.filter(function(y, i){ return keep[i]; }); fe = fe.filter(function(y, i){ return keep[i]; });
+  var fq = function(i){ return function(q){ var d = q[1] + (fXY(q[0], ys[i]) - lo) * Math.max(0, Math.min(1, 1 - q[1] / Dd)); return [q[0], bw.d(q[0], d)]; }; }, sec = function(i){ return P.map(fq(i)); };
+  if (fy.concat(fe).every(function(f){ return Math.abs(f - lo) < 0.3; })) return onXY(sec(0), -mg, H + 2 * mg);   // 倒れない（前が まっすぐ 立つ）＝弓形の 天面を 押し出す だけ（円弧は 円弧に）
   var secs = ys.map(function(y, i){ return poly(sec(i), true, bowRuns(P, fq(i))).sketchOnPlane('XY', [0, 0, y]); });
   return secs[0].loftWith(secs.slice(1), { ruled:true }); }
 // 拝み（前の 面 d0 から 奥 depth へ 1/4 円で 高さ 0 へ 縮む 穴）：断面を 並べて つなぐ（loft）

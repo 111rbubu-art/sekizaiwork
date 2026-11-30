@@ -103,7 +103,7 @@ html.sef .skb{display:none}.kbox.sef{border:2px solid #e07a1f;background:#fff8ef
 <script src="buzai-lib.js?v=0.3.38"></script>
 <script src="zumen-hlr.js?v=0.9.22"></script>
 <script>
-var APP_VER = 'v0.3.41';
+var APP_VER = 'v0.3.42';
 // 部材マスター：部材ライブラリ（buzai/1）の 一覧・名前や 役目の 直し・複製・新しく・保存（版と 履歴）。
 // 形と 図面は 図面アプリ（zumen.html#pd）で 直し、ここへ 戻す。加工図面の 見本は zumen.html#km（この 部材 だけ）。
 // 部材は この 端末（kumitate.lib・組み立てと 同じ）と SharePoint（/業務アプリ/部材ライブラリ/部材/<id>.json、履歴/<id>_v<n>.json）
@@ -153,7 +153,7 @@ var DEL = lsGet('buzai.deleted') || {};
 function isDel(p){ return p && (p.status === 'deleted' || (DEL[p.id] != null && (p.version || 0) <= DEL[p.id])); }
 Object.keys(LIB).forEach(function(id){ if (isDel(LIB[id])) delete LIB[id]; });
 // ファイルから 読んだ セットの 部材で 手元を 置き換える（v0.3.22。手元の 版が 上でも 中身が ちがえば 版 +1 で 置き換え・見本図面が 無ければ 手元の ものを 残す）
-function partBody(p){ var d = {}; Object.keys(p || {}).forEach(function(k){ if (k.indexOf('__') !== 0 && ['version', 'savedAt', 'thumb', 'sources', 'tags', 'status'].indexOf(k) < 0) d[k] = p[k]; }); return JSON.stringify(d); }
+function partBody(p){ var d = {}; Object.keys(p || {}).forEach(function(k){ if (k.indexOf('__') !== 0 && ['version', 'savedAt', 'thumb', 'thumbSg', 'sources', 'tags', 'status'].indexOf(k) < 0) d[k] = p[k]; }); return JSON.stringify(d); }
 function libForce(p){ if (DEL[p.id] != null) { delete DEL[p.id]; lsSet('buzai.deleted', DEL); } mhIn(p); var o = LIB[p.id]; if (!o) { LIB[p.id] = p; return true; }
   var shapeNew = JSON.stringify(o.components) !== JSON.stringify(p.components);   // 形が 変わった ときは 前の 加工図面の 下書き（sketch）を 残さない（古い 形の 図から 反映すると 形が 戻る）
   Object.keys(o).forEach(function(k){ if (k.indexOf('__') !== 0 && k !== 'thumb' && !(shapeNew && k === 'sketch') && p[k] == null) p[k] = o[k]; });   // ファイルに 無い もの（見本図面・加工図面の 下書き など）は 手元の ものを 残す
@@ -178,11 +178,20 @@ function usedIn(id){ var out = []; SETS.forEach(function(S){ (S.slots || []).for
 function hasTpl(id){ var t = lsGet('zumen.kmTpl') || {}, p = LIB[id]; return !!(t[id] || (p && p.drawing && p.drawing.tpl)); }
 
 // ── サムネ（形から 作って 部材に 覚える。組み立てと 同じ）──
+// 3D の 手順（加工図面の［3D］で 足した 押し出し・押し引き など・views.ops）が ある 部材は CAD の しくみ（OpenCascade）で 作る（v0.3.42 本人「モデルを 変更して 2D 図面も 変わったのに サムネが 変わらない」）
+// サムネに 形の 印（thumbSg）を 付け、形が 変わったら 作り直す（前の サムネが 残って いても）
+var THS = {};
+function thHasOps(q){ return (q.components || []).some(function(c){ c = c && (c.shape || c); return c && c.type === 'views' && c.views && (c.views.ops || []).some(function(o){ return o && !o.off; }); }); }
+function thSig(q){ return kzSig({ c:q.components || null, p:q.params || null }); }
 function makeThumbs(ids){
-  var need = ids.filter(function(id){ return LIB[id] && !LIB[id].thumb && !THQ[id]; }); if (!need.length) return;
-  need.forEach(function(id){ THQ[id] = 1; });
+  var need = ids.filter(function(id){ var q = LIB[id]; if (!q || THQ[id] === 1) return false; var sg = thSig(q); return (!q.thumb || q.thumbSg !== sg) && THS[id] !== sg; }); if (!need.length) return;
+  need.forEach(function(id){ THQ[id] = 1; THS[id] = thSig(LIB[id]); });
+  var ops = need.some(function(id){ return thHasOps(LIB[id]); });
   (Z3 ? Promise.resolve(Z3) : import('./zumen-3d.js?v=' + APP_VER).then(function(m){ return Z3 = m; })).then(function(m){
-    need.forEach(function(id){ var q = LIB[id]; try { var g = m.partGeo(BZ.model(q, BZ.solve(q))); if (g && g.tris.length) q.thumb = kmThumbSvg(g, 120); } catch (e) {} THQ[id] = q.thumb ? 3 : 2; });
+    return (ops && !m.occOn() ? m.useOcc(true).catch(function(e){ console.error('3D の しくみを 読めません', e); }) : Promise.resolve()).then(function(){ return m; });
+  }).then(function(m){
+    need.forEach(function(id){ var q = LIB[id]; if (!q) return; var sg = thSig(q), oc = thHasOps(q) && m.occOn();
+      try { var g = m.partGeo(BZ.model(q, BZ.solve(q)), oc); if (g && g.tris.length) { q.thumb = kmThumbSvg(g, 120); q.thumbSg = sg; } } catch (e) { console.error(e); } THQ[id] = q.thumb ? 3 : 2; });
     libSave(); render();
   }).catch(function(){ need.forEach(function(id){ THQ[id] = 2; }); });
 }
@@ -665,7 +674,7 @@ function bmTake0(def){ var sig = JSON.stringify(def.components) + JSON.stringify
   if (sig === window.__lastSig && window.__lastP) { var lp = window.__lastP; if (!lp.__done) return lp;   // 保存中：同じ 結果を 待つ
     return lp.then(function(r){ if (r && r.err) { window.__lastSig = null; window.__lastP = null; return bmTake0(def); } return r && r.ok ? Object.assign({}, r, { same:1 }) : r; }); }
   window.__lastSig = sig; var p = LIB[def.id]; delete def.__master;
-  var n = Object.assign({}, p || {}, def); if (p) { touch(p); n.__base = p.__base; } n.__dirty = 1; delete n.thumb; THQ[def.id] = 0; n.version = p ? p.version || 0 : def.version || 0;
+  var n = Object.assign({}, p || {}, def); if (p) { touch(p); n.__base = p.__base; } n.__dirty = 1; delete n.thumb; delete n.thumbSg; THQ[def.id] = 0; n.version = p ? p.version || 0 : def.version || 0;
   LIB[def.id] = n; libSave(); CUR.sel = def.id; render();
   var pr = Promise.resolve().then(function(){ return savePart(n, true, true); }).then(function(r){ return r || { err:'保存が 止まりました' }; }, function(e){ return { err:(e && e.message) || String(e) }; });
   pr.then(function(){ pr.__done = 1; }); window.__lastP = pr; return pr; }
@@ -676,7 +685,7 @@ window.addEventListener('storage', function(e){
   if (e.key === 'kumitate.lib') { var L = lsGet('kumitate.lib') || {}; Object.keys(L).forEach(function(id){ if (isDel(L[id])) return; if (!LIB[id] || (!LIB[id].__dirty && BL.libTake(LIB[id], L[id]))) LIB[id] = L[id]; }); render(); }
 });
 // 加工図面（この 部材 だけ の 部品詳細図）を 図面アプリで
-function sheetInZumen(p){ var s = sizeOf(p) || [300, 300, 300], W = s[0], D = s[1], H = s[2], d = pure(p); delete d.thumb;
+function sheetInZumen(p){ var s = sizeOf(p) || [300, 300, 300], W = s[0], D = s[1], H = s[2], d = pure(p); delete d.thumb; delete d.thumbSg;
   var pay = { schema:'kmz/1', t:Date.now(), only:'detail', name:'', date:new Date().toISOString().slice(0, 10), site:{}, joint:{}, gl:null,
     parts:[{ k:'p1', key:'p1', name:p.name || p.id, grp:'part', setId:'part', setName:(p.name || p.id) + '（部材）', no:'1', stone:'', fin:p.finish || '', kakou:p.kakou || '', partId:p.id, basePart:p.id, mirror:false, role:roleOfP(p),
       w:W, d:D, h:H, box:{ x0:-W / 2, x1:W / 2, y0:0, y1:H, z0:-D / 2, z1:D / 2 }, shape:d }] };
@@ -699,7 +708,7 @@ function savePart(p, auto, quiet){
 }
 function savePart0(p, auto, quiet){
   if (p && p.__slim) { var m0 = '「' + (p.name || p.id) + '」は この 端末に 加工図面が 覚えて ありません（保存が いっぱいで 外しました）。SharePoint から 読み直せません でした。業務アプリ →［📐 図面］から 開き直して から 保存して ください'; if (!quiet) alert(m0); return Promise.resolve({ err:m0 }); }   // 加工図面の ない 写しで SP を 上書き しない（v0.3.36）
-  var d = pure(p), tpl = (lsGet('zumen.kmTpl') || {})[p.id]; delete d.thumb;
+  var d = pure(p), tpl = (lsGet('zumen.kmTpl') || {})[p.id]; delete d.thumb; delete d.thumbSg;
   if (tpl) { d.drawing = d.drawing || {}; d.drawing.tpl = tpl; }
   d.version = (p.version || 0) + 1; d.savedAt = new Date().toISOString(); var w = spHost();
   return mhOut(d).then(function(d2){ return savePart2(p, d, JSON.stringify(d2), w, auto, quiet); });
@@ -742,7 +751,7 @@ function loadHist(id){ var w = spHost(); if (!w) return;
 function openHist(id, v){ var w = spHost(), x = (HIST[id] || []).filter(function(q){ return q.v === v; })[0]; if (!w || !x) return;
   w.downloadJsonFromFolderPassFromTekkyo(PART_DIR + '/履歴', x.name).then(function(t){ var d = JSON.parse(t), p = LIB[id];
     if (!confirm('版 ' + v + ' の 中身に 戻します（保存すると 版 ' + ((p.version || 0) + 1) + ' に なります）')) return;
-    touch(p); mhIn(d); var n = Object.assign(d, { version:p.version || 0, __dirty:1, __base:p.__base }); delete n.thumb; THQ[id] = 0; LIB[id] = n; libSave(); render(); }); }
+    touch(p); mhIn(d); var n = Object.assign(d, { version:p.version || 0, __dirty:1, __base:p.__base }); delete n.thumb; delete n.thumbSg; THQ[id] = 0; LIB[id] = n; libSave(); render(); }); }
 // ── ファイル ──
 $('bFile').onclick = function(){ $('fOpen').click(); };
 var UPID = '';
@@ -753,7 +762,7 @@ function takeAi(j){ var p = LIB[UPID]; UPID = '';
   if (j.id !== p.id && !confirm('選んで いる 部材（' + (p.name || p.id) + '）と ちがう 部材の ファイル（' + (j.name || j.id) + '）です。この 部材に 取り込みますか')) return;
   if (!confirm('「' + (p.name || p.id) + '」を AI 編集データに 置き換えて 保存します（版 ' + (p.version || 0) + ' → ' + ((p.version || 0) + 1) + '）')) return;
   touch(p); mhIn(j); var n = Object.assign({}, j, { id:p.id, version:p.version || 0, __dirty:1, __base:p.__base }); if (!n.mihon && p.mihon && j.id === p.id) n.mihon = p.mihon; if (!n.kzu && p.kzu && j.id === p.id) n.kzu = p.kzu;   // ちがう 部材の ファイルでは 前の 見本図面を 残さない（v0.3.25・香皿に 拝石の 見本図面が 残った） if (!n.role) { n.role = p.role; n.category = p.category; }
-  delete n.thumb; delete n.savedAt; THQ[p.id] = 0; LIB[p.id] = n; libSave(); render(); savePart(n, true); }
+  delete n.thumb; delete n.thumbSg; delete n.savedAt; THQ[p.id] = 0; LIB[p.id] = n; libSave(); render(); savePart(n, true); }
 // ── セットの 部材が 無い（形なし・箱）とき、その 行から 部材マスターの 部材を 選んで 付ける（v0.3.17〜19）──
 // 部材の id＝セットが 指して いる id（無ければ セットの id＋枠の key）
 function msId(S, sl){ return (sl.part && sl.part.id) || (S.id + '_' + String(sl.key).replace(/_[LR]$/, '')); }

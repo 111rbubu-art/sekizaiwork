@@ -431,8 +431,9 @@ export function partGroup(m, fine, mat, lineMat, occMat){
 }
 
 // 図面化（組み立て → 加工図）用：部材の 形の 三角（平らな 配列 x,y,z…）と かどの 線（[[x,y,z],[x,y,z]] の 組）。原点＝底面の 中心、+z＝前
-export function partGeo(m){
-  var g = partGroup(m, true, new THREE.MeshBasicMaterial(), new THREE.LineBasicMaterial()), tris = [], edges = [], v = new THREE.Vector3();
+// occ＝3D の 手順（views.ops）を CAD の しくみで 作る（部材マスターの サムネ・v0.3.42）。しくみを 読んで いない ときは 前の まま
+export function partGeo(m, occ){
+  var mat = new THREE.MeshBasicMaterial(), g = partGroup(m, true, mat, new THREE.LineBasicMaterial(), occ ? mat : null), tris = [], edges = [], v = new THREE.Vector3();
   g.updateMatrixWorld(true);
   var soft = [], v2 = new THREE.Vector3();
   g.traverse(function(o){

@@ -91,7 +91,8 @@ export function viewsShape(v, W, Dd, H){
     // 重ねる 順で CAD の 計算が 空に なる ことが ある（竿：正面∩側面 が 空）→ 天面∩側面∩正面 から 試し、空なら 順を 変える
     var vol = function(x){ try { return R.measureVolume(x); } catch (er) { return 0; } }, ords = [[0, 1, 2], [2, 0, 1], [1, 0, 2], [2, 1, 0]], got = null;
     for (var oi = 0; oi < ords.length && !got; oi++) { var o = ords[oi].filter(function(k){ return k < L.length; }); try { var x = L[o[0]].clone(); for (var k = 1; k < o.length; k++) x = x.intersect(L[o[k]].clone()); if (vol(x) > 1) got = x; } catch (er) {} }
-    if (!got) throw unsup('弓形（bow）の 重ね'); s = got; }
+    if (!got) throw unsup('弓形（bow）の 重ね'); s = got;
+    if (!BW.plan) s = bowBalls(s, v, bw, W, Dd, H, mg); }
   else {
     if (v.side && v.side.out) s = s.intersect(onYZ(v.side.out, -W / 2 - mg, W + 2 * mg));
     if (v.top && v.top.out) s = s.intersect(onXY(v.top.out, -mg, H + 2 * mg));
@@ -240,6 +241,34 @@ function ballCorners(s, v, W, Dd, H, mg){
   return s;
 }
 
+// 弓形の 部材の 肩の 角（天端の 前後 と 縦の 角の 三つの R が 出会う 所）を 球で 丸める（v0.9.141 本人「こんな 形に して」＝球の 角）。
+//   弓形は 面が 曲がって 向きも 直角で ない ので ballCorners の 箱の 入れ替えは 段が できる → 角の 箱から 球（R＋少し）の 外だけ 削る（球より 内の 面は そのまま）
+//   球の 中心：左右＝側面から R・高さ＝正面図の 肩の R の 中心（正面図は 曲げた 形で 描いて ある）・前後＝側面図の 天端の R の 中心を 曲げた 所
+function arcsOf(out){ var P = clean(out), A = arcRuns(P), n = P.length, o = []; A.runs.forEach(function(r){ if (r[2] || r[1] - r[0] < 3) return; var a = P[r[0] % n], b = P[Math.floor((r[0] + r[1]) / 2) % n], c = P[r[1] % n], C = circ(a, b, c); if (C) o.push(C); }); return o; }
+function bowBalls(s, v, bw, W, Dd, H, mg){
+  var fO = v.front.out, sO = v.side && v.side.out, tO = v.top && v.top.out; if (!sO || !tO) return s;
+  var near = function(a, b, t){ return Math.abs(a - b) < (t || 0.3); }, fA = arcsOf(fO), sA = arcsOf(sO), tA = arcsOf(tO), e = 0.2;
+  [-1, 1].forEach(function(sx){
+    var cf = fA.filter(function(C){ return C.r > 0.5 && C.y > H / 2 && near(C.x, sx * (W / 2 - C.r)); })[0]; if (!cf) return;
+    var r = cf.r, xc = sx * (W / 2 - r);
+    [0, 1].forEach(function(bk){
+      var cs = sA.filter(function(C){ return near(C.r, r) && near(C.y, H - r, 0.5) && (bk ? near(C.x, Dd - r, 0.5) : C.x < Dd / 2); })[0];
+      var ct = tA.filter(function(C){ return near(C.r, r) && near(C.x, sx * (W / 2 - r)) && (bk ? C.y > Dd / 2 : C.y < Dd / 2); })[0];
+      if (!cs || !ct || r * 2 > Math.min(W, Dd, H)) return;
+      // 高さ：正面図の 肩の R と 側面の 天端の R（曲げで 少し 下がる）の ずれが 小さい（1.5 mm 以下）なら まん中に（どちらの R にも 溝を 作らない）。大きい とき（香炉）は 正面図の まま
+      var dz = bw.y(xc, cs.y) - cf.y, dc = bw.d(xc, cs.x), zc = cf.y + (Math.abs(dz) <= 1.5 ? dz / 2 : 0), R1 = r + e, L = 2 * r + mg, sy = bk ? 1 : -1, c = [xc, dc, zc], h = 0.5;
+      // 三つの R の 向き（曲げた 形で）：天端の 前／後ろの R（x に 沿う）・縦の R（上へ）・肩の R（奥行に 沿う）。それぞれの 向きに 直角な 面で 角の 所を 切り出す（向きが 直角で なくても 段が 出ない）
+      var zOf = function(x){ return bw.y(x, H) - r; }, t1 = [sx, bw.d(xc + sx * h, cs.x) - bw.d(xc - sx * h, cs.x), zOf(xc + sx * h) - zOf(xc - sx * h)];
+      var sl = function(y){ var best = bk ? -Infinity : Infinity, n = sO.length; for (var i = 0; i < n; i++) { var a = sO[i], b = sO[(i + 1) % n]; if ((a[1] - y) * (b[1] - y) > 0 || a[1] === b[1]) continue; var d = a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]); best = bk ? Math.max(best, d) : Math.min(best, d); } return best; };
+      var y1 = cs.y - 10, y2 = cs.y - 30, ds = isFinite(sl(y1)) && isFinite(sl(y2)) ? (sl(y1) - sl(y2)) / 20 : 0, k = bw.uy(xc, zc + 1) - bw.uy(xc, zc);   // 側面の 前／後ろの 線の 傾き（曲げで 上下に 縮む 分も）
+      var t2 = [0, ds * k, 1], t3 = [0, sy, 0];
+      var half = function(n){ var l = Math.hypot(n[0], n[1], n[2]), u = [n[0] / l, n[1] / l, n[2] / l], b0 = R.makeBox([0, -L, -L], [L, L, L]), ax = [0, -u[2], u[1]], al = Math.hypot(ax[0], ax[1], ax[2]), an = Math.acos(Math.max(-1, Math.min(1, u[0]))) * 180 / Math.PI;
+        if (al > 1e-9) b0 = b0.rotate(an, [0, 0, 0], ax); else if (u[0] < 0) b0 = b0.rotate(180, [0, 0, 0], [0, 0, 1]); return b0.translate(c); };
+      var ball = R.makeSphere(R1).translate(c);
+      try { var wedge = half(t1).intersect(half(t2)).intersect(half(t3)); s = s.cut(wedge.cut(ball)); } catch (er) {}
+    }); });
+  return s;
+}
 // three.js に 渡す 形：三角（位置・法線・番号）と かどの 線（B-rep の 辺）。tol＝面の 細かさ（mm）
 export function toMesh(shape, tol){
   var m = shape.mesh({ tolerance:tol || 0.2, angularTolerance:0.2 }), e = shape.meshEdges({ tolerance:tol || 0.2, angularTolerance:0.2 });

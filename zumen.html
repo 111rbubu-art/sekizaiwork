@@ -524,7 +524,7 @@ body.pdlist #pdList{display:block} body.pdlist .pdmain{display:none} body.pdlist
 <script src="buzai-lib.js?v=0.3.38"></script>
 <script src="zumen-km.js?v=0.9.146"></script>
 <script>
-var APP_VER = "v0.9.148";
+var APP_VER = "v0.9.150";
 document.getElementById('ver').textContent = APP_VER; document.getElementById('ver2').textContent = '石の 図面 ' + APP_VER;
 var PI = Math.PI;
 var ZAS = SK_TAB === 'kakou' ? 'zumen.autosave.kakou' : SK_TAB === 'mkakou' ? 'zumen.autosave.mkakou' : 'zumen.autosave';   // v0.9.79 マスターの 加工図面タブも 別の 鍵   // 自動保存の 鍵（枠の 加工図面タブは 図面タブと 分ける）
@@ -5325,9 +5325,48 @@ function sk3Loops(){
 document.getElementById('sk3ok').onclick = function(){ sk3Close(true); };
 document.getElementById('sk3no').onclick = function(){ sk3Close(false); };
 function d3OpsNow(){ var v = secViews(), o = JSON.stringify(v && v.ops || []); return v && v.rev ? o + '#' + v.rev : o; }   // rev＝3D の 面の 削除で 図の 穴を 消した 回数（v0.9.135）
+// 寸法が 3D に ついて 来る（v0.9.150 本人 OK の 案 A）：前の 手順 was と 今の 手順 now を くらべて、動いた 平らな 面（押し引きの 距離・押し出し／掘るの 深さ）を 出し、
+//   その 面が 線に 見える 図（正面・側面・平面…）で、面の 線の 上（0.6 mm 以内）かつ 面の 幅の 中に ある 寸法の 端を 同じ 距離 動かす。両端とも 動けば 寸法線の 位置も。
+//   🔒 の 寸法は 動かさず 数える。立体の 絵の 寸法は 毎回 作り直す ので ここでは 触らない。全体の 幅・奥行・高さは o3Dims（箱）
+function d3OpsParse(s){ try { return JSON.parse(String(s || '[]').split('#')[0]) || []; } catch (e) { return []; } }
+function d3Moves(was, now){ var A = d3OpsParse(was), B = d3OpsParse(now), m = PD.m, ev = function(x){ return PD.mod.evalNum(x, m.W, m.D, m.H); }, out = [];
+  var key = function(o){ return o && (o.t === 'pp' ? JSON.stringify(['pp', o.pl, o.c]) : o.t === 'ext' || o.t === 'cut' ? JSON.stringify([o.t, o.pl, o.sk]) : null); };
+  var eff = function(o){ return !o || o.off ? 0 : o.d === 'thru' ? null : ev(o.d); };
+  var mapOf = function(L){ var M = {}; L.forEach(function(o){ var k = key(o); if (k && !M[k]) M[k] = o; }); return M; }, MA = mapOf(A), MB = mapOf(B);
+  Object.keys(MA).concat(Object.keys(MB).filter(function(k){ return !MA[k]; })).forEach(function(k){ var a = MA[k], b = MB[k], o = a || b;
+    if (o.t !== 'pp' && (!a || !b)) return; var d0 = eff(a), d1 = eff(b); if (d0 == null || d1 == null || !isFinite(d0) || !isFinite(d1) || Math.abs(d1 - d0) < 1e-6) return;
+    var n = o.pl.n, x = o.pl.x, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]], p0 = o.pl.o.map(ev), c = p0[0] * n[0] + p0[1] * n[1] + p0[2] * n[2], cu = 0, cv = 0;
+    if (o.t === 'pp') { cu = ev((o.c || [0, 0])[0]); cv = ev((o.c || [0, 0])[1]); } else { var k0 = o.sk && o.sk[0]; if (k0 && k0.c) { cu = ev(k0.c[0]); cv = ev(k0.c[1]); } else if (k0 && k0.pts) { k0.pts.forEach(function(q){ cu += ev(q[0]) / k0.pts.length; cv += ev(q[1]) / k0.pts.length; }); } }
+    var sg = o.t === 'cut' ? -1 : 1, P = [0, 1, 2].map(function(i){ return p0[i] + x[i] * cu + y[i] * cv + n[i] * sg * d0; });
+    out.push({ n:n, c0:c + sg * d0, dl:sg * (d1 - d0), P:P }); });
+  return out; }
+function d3DimFollow(was, now){
+  if (!PD || !PD.mod || !PD.mod.planeFaceBox || !PD.mod.camOf) return null; var mv = d3Moves(was, now); if (!mv.length) return null;
+  var def = JSON.parse(JSON.stringify(PD.def)), vw = def.components[0].shape.views, A = d3OpsParse(was), sOld = null; if (A.length) vw.ops = A; else delete vw.ops;
+  try { sOld = PD.mod.occTry(BZ.model(def, BZ.solve(def))); } catch (e) { return null; }
+  var res = { n:0, lock:0 }, done = new Set(), I = D.info || {};
+  var views = {}; D.ents.forEach(function(e){ if (e.pv && SK_HV[e.pv] && !e.iso) views[e.pv] = 1; });
+  Object.keys(views).forEach(function(v){
+    var cam = PD.mod.camOf(SK_HV[v]), q = PD.mod.occHlr(PD.m, SK_HV[v]); if (!cam || !q) return;
+    var B = (I.o3b && I.o3b[v]) || skBox(D.ents.filter(function(e){ return e.pv === v && e.layer === '部材_外形' && !e.iso; })); if (!isFinite(B.x0)) return;
+    var mu = Infinity, mvv = Infinity; (q.box || q.vis).forEach(function(s){ [s.a, s.b].forEach(function(p){ mu = Math.min(mu, p[0]); mvv = Math.min(mvv, p[1]); }); });
+    var off = [B.x0 - mu, B.y0 - mvv], E = (I.o3e && I.o3e[v]) || B, dt = function(a, b){ return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    mv.forEach(function(m){ var n = m.n; if (Math.abs(dt(n, cam.d)) > 0.01) return; var n2 = [dt(n, cam.x), dt(n, cam.y)], t2 = [-n2[1], n2[0]];
+      var bx = PD.mod.planeFaceBox(sOld, n, m.c0, m.P); if (!bx) return; var t0 = Infinity, t1 = -Infinity;
+      [0, 1].forEach(function(i){ [0, 1].forEach(function(j){ [0, 1].forEach(function(k){ var c = [bx[i][0], bx[j][1], bx[k][2]], t = dt(c, cam.x) * t2[0] + dt(c, cam.y) * t2[1]; t0 = Math.min(t0, t); t1 = Math.max(t1, t); }); }); });
+      var on = function(p){ if (p.x < E.x0 - 2 || p.x > E.x1 + 2 || p.y < E.y0 - 2 || p.y > E.y1 + 2) return false; var u = p.x - off[0], w = p.y - off[1];
+        if (Math.abs(u * n2[0] + w * n2[1] - m.c0) > 0.6) return false; var t = u * t2[0] + w * t2[1]; return t < t0 - 0.6 || t > t1 + 0.6 ? false : t > t0 + 0.6 && t < t1 - 0.6 ? 2 : 1; };
+      // 面の 中＝動く。面の 端（まわりの 面との 角）は 前の 高さに 残る ことが 多い（面取りの 寸法 等）ので、もう 片方も 面の 上の とき（面の 幅の 寸法）だけ 動かす
+      D.dims.forEach(function(d){ if (d.iso || !d.a || !d.b || d.mode === 'dia' || d.mode === 'rad' || d.mode === 'hole' || done.has(d)) return; var oa = on(d.a), ob = on(d.b), ma = oa === 2 || oa && ob, mb = ob === 2 || ob && oa; if (!ma && !mb) return;
+        if (d.lock) { res.lock++; done.add(d); return; }
+        if (ma) { d.a.x += n2[0] * m.dl; d.a.y += n2[1] * m.dl; } if (mb) { d.b.x += n2[0] * m.dl; d.b.y += n2[1] * m.dl; }
+        if (ma && mb && d.off) { d.off.x += n2[0] * m.dl; d.off.y += n2[1] * m.dl; } done.add(d); res.n++; }); }); });
+  return res; }
 // 3D の 手順が 変わった：図の 線（各面・立体の 絵）を 3D から かき直す。寸法・書き込みは 残る。どの 手順で かいたかを D.info.d3ops に
-function d3Redraw(){ setMsg('3D の 形から 図の 線を かき直して います…'); pushUndo(); PD.m = BZ.model(PD.def, BZ.solve(PD.def)); var now = d3OpsNow();
-  var go = function(){ return skPrep(false).then(function(er){ if (er === 'err') return; if (!D.info) D.info = {}; D.info.d3ops = now; changed(); setMsg('3D の 形から 図の 線を かき直しました（寸法・書き込みは その まま・Ctrl+Z で 戻す）'); }); };
+function d3Redraw(){ setMsg('3D の 形から 図の 線を かき直して います…'); pushUndo(); PD.m = BZ.model(PD.def, BZ.solve(PD.def)); var now = d3OpsNow(), was = (D.info && D.info.d3ops) || '[]';
+  var go = function(){ var fw = null; try { fw = d3DimFollow(was, now); } catch (e) { console.error(e); }
+    return skPrep(false).then(function(er){ if (er === 'err') return; if (!D.info) D.info = {}; D.info.d3ops = now; changed();
+      setMsg('3D の 形から 図の 線を かき直しました（' + (fw && fw.n ? '動いた 面の 寸法 ' + fw.n + ' 本も 合わせました・' : '') + (fw && fw.lock ? '⚠ 🔒 の 寸法 ' + fw.lock + ' 本は 動かして いません・' : '') + 'Ctrl+Z で 戻す）'); }); };
   if (PD.mod && PD.mod.occOn && PD.mod.occOn()) return go();
   return (PD.mod ? Promise.resolve(PD.mod) : import('./zumen-3d.js?v=' + APP_VER).then(function(m){ return PD.mod = m; })).then(function(mod){ return mod.useOcc(true); }).then(go); }
 document.querySelectorAll('#d3sw span').forEach(function(sp){ sp.onclick = function(){ var v = sp.dataset.v; if (v === 's') { d3Split(true); return; } if (document.body.classList.contains('d3s')) { d3Split(false); if (v === '3') return; } d3Mode(v === '3'); }; });

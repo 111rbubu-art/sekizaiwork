@@ -147,6 +147,12 @@ function chaCfg(op, e, r){
   var sel = function(ff){ return ff.inList([f]); };
   return op.k === 'two' ? { distances:[r, op.r2v], selectedFace:sel } : { distance:r, angle:op.av, selectedFace:sel }; }
 var CHA_S = null;
+// 寸法が 3D に ついて 来る（v0.9.150）：法線 n・平面 n·p＝c に 乗る 平らな 面の うち、点 P に いちばん 近い 面の 箱（[[x0,y0,z0],[x1,y1,z1]]）
+export function planeFaceBox(shape, n, c, P){ var best = null, bd = Infinity;
+  shape.faces.forEach(function(f){ if (f.geomType !== 'PLANE') return; var q = f.center, m = f.normalAt(q); if (Math.abs(m.x * n[0] + m.y * n[1] + m.z * n[2]) < 0.999) return;
+    if (Math.abs(q.x * n[0] + q.y * n[1] + q.z * n[2] - c) > 0.2) return; var k = Math.hypot(q.x - P[0], q.y - P[1], q.z - P[2]); if (k < bd) { bd = k; best = f; } });
+  return best ? best.boundingBox.bounds : null; }
+export function camOf(view){ var c = CAMS[view]; if (!c) return null; var d = c[0], x = c[1]; return { d:d, x:x, y:[d[1] * x[2] - d[2] * x[1], d[2] * x[0] - d[0] * x[2], d[0] * x[1] - d[1] * x[0]] }; }
 // 画面の ● 用：辺（まん中 P）の 両側の 面の 向き（距離 1 の 面が 先・fl で 入れ替え）
 export function chaDirs(shape, P, fl){ var out = null;
   shape.edges.some(function(e){ var m = e.pointAt(0.5), x = m.x, y = m.y, z = m.z; try { m.delete && m.delete(); } catch (er) {}
@@ -186,6 +192,7 @@ export function applyOps(ops, s, base, W, Dd, H, mg){
     else if (op.t === 'pp') { var tl = ppTool(s, op, ev); last = { t:tl.t, tool:tl.tool.clone() }; run(tl.t, tl.tool); }   // 押し引き（v0.9.137）：面を そのまま 押し出す／引っ込める
     else if (op.t === 'mir') { if (!last) throw new Error('鏡で 写す 前の 手順が ない'); var n = op.n || [1, 0, 0], mo = (op.o || [0, 0, 0]).map(ev);   // 前の 手順の 道具（形）か 辺を 鏡で 写して もう 1 度
       if (last.tool) run(last.t, last.tool.clone().mirror(n, mo)); else run(last.t, null, last.P.map(function(q){ return mirP(q, n, mo); }), last.r, last.cf); last = null; }
+    else if (op.t === 'sk') {}   // スケッチ だけ（形は 変えない。押し出しの 元に 残す・v0.9.149）
     else throw new Error('知らない 手順 ' + op.t);
   } catch (e) { var er = new Error('手順 ' + (i + 1) + ' が 作れない：' + (e && e.message || (/WebAssembly/.test(String(e)) ? 'CAD で 計算 できない 大きさ・形（面より 大きい など）' : e))); er.op = i; throw er; } });
   return { s:s, base:base };

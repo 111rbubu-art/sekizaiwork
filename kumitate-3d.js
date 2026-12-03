@@ -280,9 +280,11 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     f[ax] = val;
     var cands = [];
     [0, 0.5, 1].forEach(function(u){ [0, 0.5, 1].forEach(function(v){ var g = [0, 0, 0]; g[ax] = val; g[oth[0]] = u; g[oth[1]] = v; var n = (u === 0.5) + (v === 0.5); cands.push({ f:g, snap:n === 0 ? 'corner' : n === 1 ? 'edge' : 'center' }); }); });
+    // 底面は 下から 見えない（地面の 上に 立つ）→ ほかの 面に 当てて いる ときも 底面の 中心を 候補に 入れる（v0.8.140 本人「底面の 点が 指定 できない」）
+    if (UNDER && fi !== 2) cands.push({ f:[0.5, 0, 0.5], snap:'center', face:'bottom' });
     var best = null, bd = 26;
     cands.forEach(function(c){ c.p = toWorld(F, c.f); var s2 = scr(c.p, rc), dist = Math.hypot(s2.x - mx, s2.y - my); if (dist < bd) { bd = dist; best = c; } });
-    var info = best ? { key:k, face:face, f:best.f, snap:best.snap, p:best.p } : { key:k, face:face, f:f, snap:'', p:toWorld(F, f) };
+    var info = best ? { key:k, face:best.face || face, f:best.f, snap:best.snap, p:best.p } : { key:k, face:face, f:f, snap:'', p:toWorld(F, f) };
     info.cands = cands; info.p = { x:info.p.x, y:info.p.y, z:info.p.z }; return info;
   }
   var hovT = 0;
@@ -293,6 +295,9 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     renderer.domElement.style.cursor = inf ? 'crosshair' : '';
     if (PM.onHover) PM.onHover(inf); dirty = true;
   });
+  // 下からも 見る（基点の 窓だけ）：地面と 格子を 消し、カメラを 下へ 回せる ように（v0.8.140）
+  var UNDER = false;
+  function underView(on){ UNDER = !!on; controls.maxPolarAngle = on ? Math.PI * 0.995 : Math.PI * 0.495; ground.visible = !on; grid.visible = !on; controls.update(); dirty = true; }
   function pickMode(opts){ PM = opts || null; clearG(hoverG); if (!PM) renderer.domElement.style.cursor = ''; dirty = true; }
   // 選んだ 支点の 印：[{p:{x,y,z}, color, ring}]
   function setMarks(list){ clearG(marks); (list || []).forEach(function(m){ marks.add(pts([m.p], m.color || '#e07a1f', m.ring ? 22 : 14, !!m.ring)); }); dirty = true; }
@@ -477,5 +482,5 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     ground.visible = mode !== 'off';
     gm.transparent = mode === 'half'; gm.opacity = mode === 'half' ? 0.35 : 1; gm.depthWrite = mode !== 'half'; gm.needsUpdate = true; dirty = true;
   }
-  return { update:update, setMode:setMode, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ renderer.render(scene, cam); return renderer.domElement.toDataURL('image/png'); }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
+  return { update:update, setMode:setMode, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, underView:underView, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ renderer.render(scene, cam); return renderer.domElement.toDataURL('image/png'); }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
 }

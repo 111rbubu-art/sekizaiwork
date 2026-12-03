@@ -2857,7 +2857,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v56.4";
+var APP_VER = "v56.5";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -5897,6 +5897,8 @@ function renderProps(){
       (rubFitOn() ? ' checked' : '') + '> 拓本と同じ字は 縦横を拓本に合わせる' +
       (g.inkSize.nichi && g.inkSize.nichi.n ? '（' + g.inkSize.nichi.n + ' 字：' +
         (g.inkSize.nichi.list || []).map(function(x){ return esc(x.c); }).join("・") + '）' : '') + '</label>' +
+      '<label class="chk" style="display:block;margin:0 0 4px 18px;font-size:12px;" title="拓本の枠は 墨より 少し 大きい ことが あります。一 のような 平たい字では その分が 縦に ふくらむので、枠の中の 墨の 端から 端で 合わせます"><input type="checkbox" id="pInkTight" style="width:auto;"' +
+      (rubInkTightOn() ? ' checked' : '') + '> （ためし）枠の中の 墨だけで 測る（一 など）</label>' +
       grpFitChips(g)) +
       '<details style="margin:2px 0 2px;"><summary style="cursor:pointer;font-size:12px;">🔍 大きさの内訳</summary>' + grpSizeTable(g) + '</details>';
   } else h += '<p class="hint" style="margin:2px 0 0;font-size:11px;">取得すると ＜拓本と同一文字＞ も ここに 出ます</p>';
@@ -6140,6 +6142,12 @@ function bindProps(){
   on("pInkNichi","change",function(e){
     S.rub.fitNichi = !!e.target.checked;
     var gg = S.groups[sel]; if (gg && gg.inkSize){ grpInkLive(gg.inkSize); grpNichiFit(gg); grpAmaPos(gg); }
+    renderAll(); persist();
+  });
+  on("pInkTight","change",function(e){
+    if (locked()){ e.target.checked = rubInkTightOn(); msg("ロック中は 変えられません。", true); return; }
+    S.rub.inkTight = !!e.target.checked;
+    (S.groups || []).forEach(function(gg){ if (gg && gg.inkSize){ grpInkLive(gg.inkSize); grpNichiFit(gg); grpAmaPos(gg); } });
     renderAll(); persist();
   });
   /* 字ごとの 入・切（v55.9） */
@@ -9861,6 +9869,43 @@ function grpFitChips(g){
     (nOv ? '<button type="button" class="mini" id="pFitOvClr" title="字ごとの 入・切 を やめて、全体の チェックの とおりに 戻します">全体に戻す</button>' : '') +
     '</div><p class="hint" style="margin:0 0 4px;font-size:11px;">青＝拓本に合わせる・白＝合わせない。押すと その字だけ 入・切（オレンジの 枠＝字ごとに 変えた 字）</p>';
 }
+/* ───── **（ためし）枠の中の 墨だけで 測る**（v56.5。本人「一の文字の高さだけ異常に高い…結果として、拓本の文字と同じ大きさになっていればいい」）─────
+   拓本と同じ字の 大きさは「拓本の枠 ÷ フォントの墨の比」。枠は 墨より 少し 大きい ことが あり（一 の 枠 4.0mm に 墨 約 3mm）、
+   一 のように フォントの墨の 縦が 全角の 0.17 しか ない 字では、その 1mm が 全角で 6mm に ふくらむ（縦に のびて 画が 太くなる）。
+   入れると（S.rub.inkTight。既定 切）、枠の中で 墨の 画素が ある 行・列の 端から 端を 測り、その 縦・横で 合わせる（枠より 大きくは しない）。
+   墨の しきい値は 枠の まわり（枠の 倍の 範囲）の 真ん中の 明るさと 枠の中の 墨の 明るさ（字が白なら 上から 5%）の 間。
+   墨が 枠の 幅（高さ）の 1 割 以上 ある 行（列）を 墨の 行と みる（石地の 粒は 落ちる）。字の 位置（grpSamePos）は 枠の まま */
+function rubInkTightOn(){ return !!(S.rub && S.rub.inkTight); }
+function rubTightInk(pk){
+  if (!RUB.data || !Array.isArray(pk) || pk.length < 4) return null;
+  var mp = mmPerPx(), mpx = mmPerPxX() || mp; if (!mp) return null;
+  var H = num(pk[0], 0) / mp, Wd = num(pk[1], 0) / mpx; if (!(H >= 3) || !(Wd >= 3)) return null;
+  var W = RUB.W, RH = RUB.H, d = RUB.data.data, inv = !!S.rub.invert;
+  var cl = function(v, m){ return Math.max(0, Math.min(m, Math.round(v))); };
+  var x0 = cl(num(pk[2], 0) - Wd / 2, W), x1 = cl(num(pk[2], 0) + Wd / 2, W), y0 = cl(pk[3], RH), y1 = cl(num(pk[3], 0) + H, RH);
+  var bw = x1 - x0, bh = y1 - y0; if (bw < 3 || bh < 3) return null;
+  var lum = function(x, y){ var p = (y * W + x) * 4; return d[p] * 0.299 + d[p+1] * 0.587 + d[p+2] * 0.114; };
+  var pct = function(a, q){ a.sort(function(u, v){ return u - v; }); return a[Math.min(a.length - 1, Math.floor(a.length * q))]; };
+  var X0 = cl(x0 - bw / 2, W), X1 = cl(x1 + bw / 2, W), Y0 = cl(y0 - bh / 2, RH), Y1 = cl(y1 + bh / 2, RH);
+  var st = Math.max(1, Math.floor(Math.sqrt((X1 - X0) * (Y1 - Y0) / 40000))), big = [], inn = [];
+  for (var y = Y0; y < Y1; y += st) for (var x = X0; x < X1; x += st) big.push(lum(x, y));
+  for (var y2 = y0; y2 < y1; y2 += st) for (var x2 = x0; x2 < x1; x2 += st) inn.push(lum(x2, y2));
+  var t = (pct(big, 0.5) + pct(inn, inv ? 0.95 : 0.05)) / 2;
+  var rows = new Array(bh).fill(0), cols = new Array(bw).fill(0);
+  for (var yy = 0; yy < bh; yy++) for (var xx = 0; xx < bw; xx++)
+    if (isInk(lum(x0 + xx, y0 + yy), t, inv)){ rows[yy]++; cols[xx]++; }
+  var ext = function(v, n){
+    var a = -1, b = -1; for (var k = 0; k < v.length; k++) if (v[k] >= n * 0.1){ if (a < 0) a = k; b = k; }
+    return a < 0 ? v.length : b - a + 1;
+  };
+  var th = ext(rows, bw) * mp, tw = ext(cols, bh) * mpx;
+  return [+Math.min(num(pk[0], 0), th).toFixed(2), +Math.min(num(pk[1], 0), tw).toFixed(2)];
+}
+/* 字ごとに 合わせる ときの 拓本の 縦・横（ためしが 入なら 枠の中の 墨。位置 [2]・[3] は 枠の まま） */
+function grpPerInk(K){
+  var per = K && K.chars; if (!Array.isArray(per) || !rubInkTightOn()) return per;
+  return per.map(function(pk){ var t = rubTightInk(pk); return t ? [t[0], t[1], pk[2], pk[3]] : pk; });
+}
 function grpNichiFit(g, F){
   var K = g && g.inkSize; if (!K) return 0;
   var chs = Array.from(String(g.text || ""));
@@ -9874,7 +9919,7 @@ function grpNichiFit(g, F){
   chs.forEach(function(c, i){ if (wantI[i]) wantC[c] = 1; });
   if (wantI.indexOf(true) < 0){ undo(); return 0; }
   F = F || FR(g.fontIdx); if (!F || !F.upem) return 0;
-  var src = Array.from(String(K.src || "")), per = Array.isArray(K.chars) && K.chars.length === src.length ? K.chars : null;
+  var src = Array.from(String(K.src || "")), per = Array.isArray(K.chars) && K.chars.length === src.length ? grpPerInk(K) : null;
   undo();
   if (!per) return 0;
   /* **★ 行（ガイドラインにする行）に ある 字は ★ 行の 字だけで 合わせる**（v56.3。本人「1行目をガイドラインにするという指定があるので、
@@ -10082,7 +10127,7 @@ function grpSizeTable(g){
   /* v44.5：拓本の枠（墨の大きさ）と、ガイドラインで実際に出る フォントの墨の大きさ を 並べて比べる（本人「拓本の枠の大きさと、フォントの大きさを比較すればわかりますか」）。
      フォントの墨 ＝ 入れた全角 × その字の墨の比。拓本と同じ字なら この 2 つが そろうはず。0.5mm 以上ちがえば 赤。 */
   var K = g.inkSize || {}, F = FR(g.fontIdx), chs = Array.from(String(g.text || ""));
-  var src = Array.from(String(K.src || "")), per = Array.isArray(K.chars) && K.chars.length === src.length ? K.chars : null;
+  var src = Array.from(String(K.src || "")), per = Array.isArray(K.chars) && K.chars.length === src.length ? grpPerInk(K) : null;
   var f1 = function(v){ return (+v).toFixed(1); };
   var rows = chs.map(function(c, i){
     var a = (g.adj || [])[i] || {}, how = "", rub = null, rh = 0, rw = 0;
@@ -10117,7 +10162,7 @@ function grpSizeTable(g){
   return '<div style="font-size:11px;line-height:1.5;margin-top:3px;">拓本の字「' + esc(K.src || "") + '」' +
     (K.liveAt ? '（' + new Date(K.liveAt).toLocaleTimeString("ja-JP") + ' に いまの枠で測り直し）' : '（作ったときの枠）') +
     '<table style="width:100%;border-collapse:collapse;margin-top:2px;"><tr style="color:var(--muted);"><td>字</td><td>決め方</td>' +
-    '<td>拓本の枠 mm<br>（縦×横）</td><td>フォントの墨 mm<br>（実際に出る）</td><td>入れた全角 mm</td></tr>' +
+    '<td>' + (rubInkTightOn() ? '拓本の枠の中の墨' : '拓本の枠') + ' mm<br>（縦×横）</td><td>フォントの墨 mm<br>（実際に出る）</td><td>入れた全角 mm</td></tr>' +
     rows + '</table><div style="color:var(--muted);">拓本と同じ字は「拓本の枠」と「フォントの墨」が そろうはずです（0.5mm 以上ちがうと 赤）。' +
     '字の下の絵：左＝拓本の枠の中（赤）、右＝ガイドラインのフォントの字（青＝墨の外形、赤点線＝拓本の枠の大きさ）。同じ縮尺です。' +
     '行の大きさ ' + f1(num(g.hMm, 0)) + '×' + f1(num(g.wMm, 0)) + ' mm（拓本の枠の平均 ' + f1(num(K.h, 0)) + '×' + f1(num(K.w, 0)) + '）</div></div>';

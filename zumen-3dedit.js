@@ -360,7 +360,7 @@ export function create(ctx){
   // 面を 押す＝その 面を そのまま 動かす（押し引き op t:'pp'）、スケッチの 形＝その 形だけ（t:'ext'／'cut'）。距離は 符号つき（＋出す・−掘る）、貫通は 掘る だけ
   function xOp(){ var x = st.x, d = x.thru ? 'thru' : r1(x.d);
     if (x.kind === 'face') return { t:'pp', pl:x.ref.pl, c:x.c, d:d, nm:x.nm };
-    var o = { t:x.thru || x.d < 0 ? 'cut' : 'ext', pl:x.ref.pl, sk:x.loops, d:x.thru ? 'thru' : r1(Math.abs(x.d)) }; if (x.sid) o.skRef = x.sid; return o; }
+    var o = { t:x.thru || x.d < 0 ? 'cut' : 'ext', pl:x.ref.pl, sk:x.loops, d:x.thru ? 'thru' : r1(Math.abs(x.d)) }; if (x.sid) o.skRef = x.sid; if (o.t === 'cut') o.id = 'x' + Date.now().toString(36); return o; }
   function xOpen(o){ var L0 = st.xLast || 10; st.x = Object.assign(o, { d:(st.xNeg ? -1 : 1) * L0, thru:false, base:ops().slice(), prev:snap(), err:'' });
     st.face = null; st.sk = null; st.skL = null; st.pick = null; st.phase = 'xDlg'; xPrev(true); panel();
     ctx.prompt('押し出し（' + o.nm + '）：矢印の ● を ドラッグ（外へ＝出す・中へ＝掘る）か 数を 打って Enter（＋40・−20・T＝貫通）'); }

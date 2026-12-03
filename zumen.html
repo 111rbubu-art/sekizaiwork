@@ -524,7 +524,7 @@ body.pdlist #pdList{display:block} body.pdlist .pdmain{display:none} body.pdlist
 <script src="buzai-lib.js?v=0.3.38"></script>
 <script src="zumen-km.js?v=0.9.146"></script>
 <script>
-var APP_VER = "v0.9.150";
+var APP_VER = "v0.9.151";
 document.getElementById('ver').textContent = APP_VER; document.getElementById('ver2').textContent = '石の 図面 ' + APP_VER;
 var PI = Math.PI;
 var ZAS = SK_TAB === 'kakou' ? 'zumen.autosave.kakou' : SK_TAB === 'mkakou' ? 'zumen.autosave.mkakou' : 'zumen.autosave';   // v0.9.79 マスターの 加工図面タブも 別の 鍵   // 自動保存の 鍵（枠の 加工図面タブは 図面タブと 分ける）
@@ -5362,11 +5362,63 @@ function d3DimFollow(was, now){
         if (ma) { d.a.x += n2[0] * m.dl; d.a.y += n2[1] * m.dl; } if (mb) { d.b.x += n2[0] * m.dl; d.b.y += n2[1] * m.dl; }
         if (ma && mb && d.off) { d.off.x += n2[0] * m.dl; d.off.y += n2[1] * m.dl; } done.add(d); res.n++; }); }); });
   return res; }
+// 3D で 掘った 穴に 寸法を 自動で（v0.9.151 本人 OK の 案 B）：掘る（cut）の スケッチの 形ごとに、穴が 丸く 見える 図（面が こちらを 向く 図）へ
+//   φ（四角は 幅×高さ）＋深さ（貫通）の 引出線と、外形の 近い 端からの 位置（真ん中に ある 向きは 中心線で わかるので 付けない）。
+//   寸法には a3（手順・形・役目）の 印。手順が 変われば 値を 合わせ（手で 動かした 位置は 残す）、手順を 消す／止めると 寸法も 消す。手で 消した 寸法は 出し直さない（D.info.a3made）
+function d3ViewMap(v){ var I = D.info || {}, cam = PD.mod.camOf(SK_HV[v]), q = PD.mod.occHlr(PD.m, SK_HV[v]); if (!cam || !q) return null;
+  var B = (I.o3b && I.o3b[v]) || skBox(D.ents.filter(function(e){ return e.pv === v && e.layer === '部材_外形' && !e.iso; })); if (!isFinite(B.x0)) return null;
+  var mu = Infinity, mvv = Infinity; (q.box || q.vis).forEach(function(s){ [s.a, s.b].forEach(function(p){ mu = Math.min(mu, p[0]); mvv = Math.min(mvv, p[1]); }); });
+  var dt = function(a, b){ return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+  return { cam:cam, E:(I.o3e && I.o3e[v]) || B, dt:dt, to:function(p3){ return P(dt(p3, cam.x) + B.x0 - mu, dt(p3, cam.y) + B.y0 - mvv); } }; }
+function d3HoleWant(){ var vw = secViews(), L = vw && vw.ops || [], m = PD.m, ev = function(x){ return PD.mod.evalNum(x, m.W, m.D, m.H); }, out = [], th = textH(), nc = 0;
+  var views = {}; D.ents.forEach(function(e){ if (e.pv && SK_HV[e.pv] && !e.iso) views[e.pv] = 1; }); var maps = {}; Object.keys(views).forEach(function(v){ try { maps[v] = d3ViewMap(v); } catch (e) {} });
+  L.forEach(function(o, oi){ if (!o || o.t !== 'cut') return; var key = o.id || ('c' + nc); nc++; if (o.off) return;
+    var n = o.pl.n, x = o.pl.x, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]], p0 = o.pl.o.map(ev);
+    var at = function(u, w){ return [0, 1, 2].map(function(i){ return p0[i] + x[i] * u + y[i] * w; }); }, dp = o.d === 'thru' ? '貫通' : '深 ' + (Math.round(ev(o.d) * 10) / 10);
+    var v = Object.keys(maps).filter(function(k){ var M = maps[k]; return M && M.dt(n, M.cam.d) > 0.99; })[0]; if (!v) return; var M = maps[v], E = M.E;
+    (o.sk || []).forEach(function(k0, ki){ if (k0.hole) return; var tg = key + '|' + ki + '|', c3, r = 0, w = 0, h = 0, kind;
+      if (k0.k === 'circ') { kind = 'circle'; c3 = at(ev(k0.c[0]), ev(k0.c[1])); r = ev(k0.r); }
+      else { var pts = k0.k === 'rect' ? (function(){ var cu = ev(k0.c[0]), cv = ev(k0.c[1]), a = ev(k0.w) / 2, b = ev(k0.h) / 2; return [[cu - a, cv - b], [cu + a, cv + b]]; })() : k0.pts.map(function(q){ return [ev(q[0]), ev(q[1])]; });
+        var Q = pts.map(function(q){ return M.to(at(q[0], q[1])); }), x0 = Math.min.apply(null, Q.map(function(q){ return q.x; })), x1 = Math.max.apply(null, Q.map(function(q){ return q.x; })), y0 = Math.min.apply(null, Q.map(function(q){ return q.y; })), y1 = Math.max.apply(null, Q.map(function(q){ return q.y; }));
+        kind = 'rect'; w = x1 - x0; h = y1 - y0; c3 = null; var cc = P((x0 + x1) / 2, (y0 + y1) / 2); }
+      var c = c3 ? M.to(c3) : cc, cr = kind === 'circle' ? r : Math.max(w, h) / 2;
+      out.push({ tg:tg + 'd', v:v, d:holeDimMake({ kind:kind, c:c, r:r, w:w, h:h, depth:null }, P(c.x + cr + th * 4, c.y + cr + th * 4)), sfx:dp });
+      var mx = (E.x0 + E.x1) / 2, my = (E.y0 + E.y1) / 2, X = [], Y = [];
+      // 位置の 寸法線は その 側の 今の 寸法・書き込みの 外へ（重ならない ように）
+      D.dims.forEach(function(d){ if (d.pv !== v || d.iso || d.a3 || !d.off) return; [d.a, d.b, d.off].forEach(function(q){ if (q) { X.push(q.x); Y.push(q.y); } }); });
+      D.ents.forEach(function(e){ if (e.t === 'text' && e.pv === v && !e.iso && e.p) { X.push(e.p.x); Y.push(e.p.y); } });
+      var side = function(A, lo, hi, up){ var b = up ? hi : lo; A.forEach(function(t){ if (up ? t > b && t < hi + th * 12 : t < b && t > lo - th * 12) b = t; }); return up ? b + th * 2.5 : b - th * 2.5; };
+      // ほかの 図・題（平面図（上）など）に かかる 側なら 反対の 側へ
+      var busy = function(hz, t){ var g = th * 1.5; return D.ents.concat(D.dims).some(function(e){ if (e.iso || e.frame || e.a3) return false; if (e.pv === v && e.t !== 'text') return false; var Q = e.a && e.b ? [e.a, e.b] : entPts(e);
+        return Q.some(function(q){ return hz ? Math.abs(q.y - t) < g && q.x > E.x0 - g && q.x < E.x1 + g : Math.abs(q.x - t) < g && q.y > E.y0 - g && q.y < E.y1 + g; }); }); };
+      if (Math.abs(c.x - mx) > 0.5) { var ex = c.x < mx ? E.x0 : E.x1, ly = side(Y, E.y0, E.y1, c.y > my); if (busy(true, ly)) ly = side(Y, E.y0, E.y1, !(c.y > my)); out.push({ tg:tg + 'x', v:v, d:{ a:P(ex, c.y), b:P(c.x, c.y), off:P((ex + c.x) / 2, ly), mode:'h', fmt:null, text:null } }); }
+      if (Math.abs(c.y - my) > 0.5) { var ey = c.y < my ? E.y0 : E.y1, lx = side(X, E.x0, E.x1, c.x > mx); if (busy(false, lx)) lx = side(X, E.x0, E.x1, !(c.x > mx)); out.push({ tg:tg + 'y', v:v, d:{ a:P(c.x, ey), b:P(c.x, c.y), off:P(lx, (ey + c.y) / 2), mode:'v', fmt:null, text:null } }); } }); });
+  return out; }
+function d3HoleDims(){ if (!PD || !PD.mod || !PD.mod.camOf || !PD.saveMain) return null; var W; try { W = d3HoleWant(); } catch (e) { console.error(e); return null; }
+  if (!D.info) D.info = {}; var made = D.info.a3made || [], has = {}, res = { add:0, upd:0, del:0, lock:0 }, want = {};
+  D.dims.forEach(function(d){ if (d.a3) has[d.a3] = d; });
+  W.forEach(function(w){ want[w.tg] = 1; var d = has[w.tg], nd = w.d;
+    if (nd.mode === 'dia') nd.text = 'φ<> ' + w.sfx; else if (nd.mode === 'hole') nd.text = '<> ' + w.sfx;
+    if (!d) { if (made.indexOf(w.tg) >= 0) return; nd.id = SEQ++; nd.layer = '寸法'; layerOf('寸法'); nd.pv = w.v; nd.a3 = w.tg; nd.a3t = nd.text; D.dims.push(nd); made.push(w.tg); res.add++; return; }
+    if (d.lock) { res.lock++; return; }
+    var txt = function(){ if (d.text === d.a3t) d.text = nd.text; d.a3t = nd.text; };
+    if (d.mode === 'dia' && nd.mode === 'dia') { var c0 = P((d.a.x + d.b.x) / 2, (d.a.y + d.b.y) / 2), r0 = dist(d.a, d.b) / 2, u = r0 > 1e-9 ? P((d.b.x - c0.x) / r0, (d.b.y - c0.y) / r0) : P(1, 0), Lw = Math.abs(d.tx || 0) || r0 * 0.5;
+      var c1 = P((nd.a.x + nd.b.x) / 2, (nd.a.y + nd.b.y) / 2), r1 = dist(nd.a, nd.b) / 2, wp = P(c1.x + u.x * Lw, c1.y + u.y * Lw);
+      if (dist(c0, c1) < 1e-6 && Math.abs(r0 - r1) < 1e-6 && d.a3t === nd.text) return; d.a = nd.a; d.b = nd.b; dimDiaTo(d, wp); txt(); res.upd++; return; }
+    if (d.mode === 'hole' && nd.mode === 'hole') { var dl = sub(nd.a, d.a); if (Math.hypot(dl.x, dl.y) < 1e-6 && d.hw === nd.hw && d.hh === nd.hh && d.a3t === nd.text) return;
+      var op = d.off ? addp(d.off, dl) : nd.off; d.a = nd.a; d.b = nd.b; d.hw = nd.hw; d.hh = nd.hh; dimHoleTo(d, op); txt(); res.upd++; return; }
+    if (d.mode === nd.mode && (d.mode === 'h' || d.mode === 'v')) { if (dist(d.a, nd.a) < 1e-6 && dist(d.b, nd.b) < 1e-6) return;
+      var k = d.mode === 'h' ? 'x' : 'y', sh = ((nd.a[k] + nd.b[k]) - (d.a[k] + d.b[k])) / 2; d.a = nd.a; d.b = nd.b; if (d.off) d.off[k] += sh; res.upd++; } });
+  // 手順が 無く なった・止めた・形が 減った 寸法は 消す
+  var gone = D.dims.filter(function(d){ return d.a3 && !want[d.a3]; }); if (gone.length) { D.dims = D.dims.filter(function(d){ return !(d.a3 && !want[d.a3]); }); res.del = gone.length; }
+  D.info.a3made = made.filter(function(t){ return want[t]; });
+  return res; }
 // 3D の 手順が 変わった：図の 線（各面・立体の 絵）を 3D から かき直す。寸法・書き込みは 残る。どの 手順で かいたかを D.info.d3ops に
 function d3Redraw(){ setMsg('3D の 形から 図の 線を かき直して います…'); pushUndo(); PD.m = BZ.model(PD.def, BZ.solve(PD.def)); var now = d3OpsNow(), was = (D.info && D.info.d3ops) || '[]';
   var go = function(){ var fw = null; try { fw = d3DimFollow(was, now); } catch (e) { console.error(e); }
-    return skPrep(false).then(function(er){ if (er === 'err') return; if (!D.info) D.info = {}; D.info.d3ops = now; changed();
-      setMsg('3D の 形から 図の 線を かき直しました（' + (fw && fw.n ? '動いた 面の 寸法 ' + fw.n + ' 本も 合わせました・' : '') + (fw && fw.lock ? '⚠ 🔒 の 寸法 ' + fw.lock + ' 本は 動かして いません・' : '') + 'Ctrl+Z で 戻す）'); }); };
+    return skPrep(false).then(function(er){ if (er === 'err') return; if (!D.info) D.info = {}; D.info.d3ops = now; var hd = null; try { hd = d3HoleDims(); } catch (e) { console.error(e); } if (hd && (hd.add || hd.upd || hd.del)) redraw(); changed();
+      var lk = (fw && fw.lock || 0) + (hd && hd.lock || 0);
+      setMsg('3D の 形から 図の 線を かき直しました（' + (fw && fw.n ? '動いた 面の 寸法 ' + fw.n + ' 本も 合わせました・' : '') + (hd && hd.add ? '掘った 穴に 寸法 ' + hd.add + ' 本を 付けました・' : '') + (hd && hd.upd ? '穴の 寸法 ' + hd.upd + ' 本を 合わせました・' : '') + (hd && hd.del ? '消した 穴の 寸法 ' + hd.del + ' 本を 外しました・' : '') + (lk ? '⚠ 🔒 の 寸法 ' + lk + ' 本は 動かして いません・' : '') + 'Ctrl+Z で 戻す）'); }); };
   if (PD.mod && PD.mod.occOn && PD.mod.occOn()) return go();
   return (PD.mod ? Promise.resolve(PD.mod) : import('./zumen-3d.js?v=' + APP_VER).then(function(m){ return PD.mod = m; })).then(function(mod){ return mod.useOcc(true); }).then(go); }
 document.querySelectorAll('#d3sw span').forEach(function(sp){ sp.onclick = function(){ var v = sp.dataset.v; if (v === 's') { d3Split(true); return; } if (document.body.classList.contains('d3s')) { d3Split(false); if (v === '3') return; } d3Mode(v === '3'); }; });

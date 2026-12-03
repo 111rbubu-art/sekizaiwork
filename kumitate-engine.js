@@ -213,7 +213,18 @@ var KM = (function(){
         if (A.grp === 'fence' || !p0 || !A.setAt || !Bp.setAt || !p0[ks[i]] || !p0[ks[j]]) continue;
         var a0 = p0[ks[i]], b0 = p0[ks[j]], sa = A.setAt, sb = Bp.setAt;
         var o0 = Math.min(sa.x + a0.w, sb.x + b0.w) - Math.max(sa.x, sb.x) > th && Math.min(sa.y + a0.h, sb.y + b0.h) - Math.max(sa.y, sb.y) > th && Math.min(sa.z + a0.d, sb.z + b0.d) - Math.max(sa.z, sb.z) > th;
-        if (o0) continue;   // 図面で 重なって いた（差し込み）
+        if (o0) {   // 図面で 重なって いた（差し込み）：図面より 深く 入った 分だけ 干渉（v0.8.144 本人「切出水鉢が 他の 石と 干渉しても エラーが でない」）
+          var cx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), cy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0), cz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
+          if (!(cx > th && cy > th && cz > th)) continue;
+          var E = {}, M = { x:'w', y:'h', z:'d' }, S0 = { x:'x', y:'y', z:'z' }, cur = { x:cx, y:cy, z:cz };
+          ['x', 'y', 'z'].forEach(function(ax){ var f = M[ax], s1 = sa[S0[ax]], s2 = sb[S0[ax]];
+            var e0 = Math.min(s1 + a0[f], s2 + b0[f]) - Math.max(s1, s2), k = Math.max((a[ax + '1'] - a[ax + '0']) / (a0[f] || 1), (b[ax + '1'] - b[ax + '0']) / (b0[f] || 1), 1);
+            E[ax] = Math.max(0, cur[ax] - e0 * k); });   // 大きさを 変えた ぶんは 図面の 重なりも 伸びた と みる
+          var big = ['x', 'z', 'y'].filter(function(ax){ return E[ax] > th; }).sort(function(u, v){ return E[v] - E[u]; })[0];
+          if (big) list.push({ a:ks[i], b:ks[j], nameA:A.name, nameB:Bp.name, ins:1, A:big, ex:Math.round(E[big] * 10) / 10,
+            ox:Math.round(big === 'x' ? E.x : cx), oy:Math.round(big === 'y' ? E.y : cy), oz:Math.round(big === 'z' ? E.z : cz) });
+          continue;
+        }
       }
       var ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0), oz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
       if (ox > th && oy > th && oz > th) list.push({ a:ks[i], b:ks[j], nameA:parts[ks[i]].name, nameB:parts[ks[j]].name, ox:Math.round(ox), oy:Math.round(oy), oz:Math.round(oz) });
@@ -265,7 +276,7 @@ var KM = (function(){
       var o = pos(k, p); boxes[k] = { x0:o.ox, y0:r1(o.oy - dy), z0:o.oz, x1:o.ox + q.w, y1:r1(o.oy + q.h - dy), z1:o.oz + q.d };   // 外柵が 埋まる ぶん 下げる（GL＝0）
     });
     var jerr = jointCheck(data, st, p, ng);
-    return { parts:p, boxes:boxes, hits:interferences(p, boxes, 1, p0), errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr };
+    return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr };
   }
 
   // ── 石塔の セットの 石の 手で 変えた 大きさ・位置（st.over・この お墓の 形・st.osh）を 拝石の きまりより 先に 入れる ──
@@ -774,7 +785,7 @@ var KM = (function(){
       res.free[fr.key] = fr;
     });
     anchorHoles(res);
-    res.hits = interferences(res.parts, res.boxes);
+    res.hits = interferences(res.parts, res.boxes, 1, res.p0);   // セットの 中の 組も 見る（p0 が 無いと 同じ セットの 組を ぜんぶ 飛ばして いた。v0.8.144）
     return res;
   }
   // ── 向き（2026-11-24 本人「L 金具を 回して 角に 置けるように」）：roll＝前から 見て 90° ずつ（裏返す＝2）、tilt＝横に 倒す 90° ずつ（前へ）、そのあと rot（上から）

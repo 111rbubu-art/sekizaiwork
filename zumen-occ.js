@@ -186,10 +186,17 @@ function ppTool(s, op, ev){ var pl = op.pl, o = pl.o.map(ev), n = pl.n, x = pl.x
   if (!best) throw new Error('押す 面が 見つからない');
   var t = R.basicFaceExtrusion(best, new R.Vector([n[0] * d, n[1] * d, n[2] * d]));
   return { t:d > 0 ? 'ext' : 'cut', tool:t }; }
+// 押し引きで 外へ 出す とき 外形（base：掘る 前の 形）に 足す 形は、外形の 同じ 面（欠き・穴の 無い 面）から 押し出す（v0.9.165）。
+//   本人「（切出水鉢）欠きの 上に 横線が 入るはず」：両脇の 面（欠きで 切れた 面）を そのまま 外形に 足すと 外形にも 欠きが でき、3D の 欠きの 辺が「外形の 辺」と 見られて 隠れ線から 落ちて いた
+//   外形に その 面が 無い（欠きの 中の 壁 など）・押す 点が 面の 外 なら null（前と 同じ 形を 足す）
+function ppBase(base, op, ev){ try { var b = ppTool(base, op, ev); if (b.t !== 'ext') return null;
+    var pl = op.pl, o = pl.o.map(ev), n = pl.n, x = pl.x, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]], c = op.c || [0, 0], cu = ev(c[0]), cv = ev(c[1]), P = [0, 1, 2].map(function(i){ return o[i] + x[i] * cu + y[i] * cv; });
+    var bb = b.tool.boundingBox.bounds; for (var i = 0; i < 3; i++) if (P[i] < bb[0][i] - 0.5 || P[i] > bb[1][i] + 0.5) return null;
+    return b.tool; } catch (e) { return null; } }
 export function applyOps(ops, s, base, W, Dd, H, mg){
   var ev = function(x){ return evalNum(x, W, Dd, H); }, last = null;
-  var run = function(t, tool, P, r, cf){
-    if (t === 'ext') { s = s.fuse(tool.clone()); base = base.fuse(tool); }
+  var run = function(t, tool, P, r, cf, btool){
+    if (t === 'ext') { s = s.fuse(tool.clone()); base = base.fuse(btool || tool); }
     else if (t === 'cut') s = s.cut(tool);
     else if (t === 'fil') s = s.fillet(edgeHit(P, r));
     else if (t === 'cha') { CHA_S = s; try { s = s.chamfer(edgeHit(P, r, cf)); } finally { CHA_S = null; } } };
@@ -199,9 +206,9 @@ export function applyOps(ops, s, base, W, Dd, H, mg){
       var cf = op.t === 'cha' && (op.k === 'two' || op.k === 'ang') ? { k:op.k, fl:!!op.fl, r2v:op.k === 'two' ? ev(op.r2) : 0, av:op.k === 'ang' ? ev(op.a) : 0 } : null;
       if (cf && !(cf.k === 'two' ? cf.r2v > 0 : cf.av > 0 && cf.av < 90)) throw new Error(cf.k === 'two' ? '距離 2 が 0' : '角度は 0〜90°');
       last = { t:op.t, P:P, r:r, cf:cf }; run(op.t, null, P, r, cf); }
-    else if (op.t === 'pp') { var tl = ppTool(s, op, ev); last = { t:tl.t, tool:tl.tool.clone() }; run(tl.t, tl.tool); }   // 押し引き（v0.9.137）：面を そのまま 押し出す／引っ込める
+    else if (op.t === 'pp') { var tl = ppTool(s, op, ev), bt = tl.t === 'ext' ? ppBase(base, op, ev) : null; last = { t:tl.t, tool:tl.tool.clone(), btool:bt ? bt.clone() : null }; run(tl.t, tl.tool, null, null, null, bt); }   // 押し引き（v0.9.137）：面を そのまま 押し出す／引っ込める
     else if (op.t === 'mir') { if (!last) throw new Error('鏡で 写す 前の 手順が ない'); var n = op.n || [1, 0, 0], mo = (op.o || [0, 0, 0]).map(ev);   // 前の 手順の 道具（形）か 辺を 鏡で 写して もう 1 度
-      if (last.tool) run(last.t, last.tool.clone().mirror(n, mo)); else run(last.t, null, last.P.map(function(q){ return mirP(q, n, mo); }), last.r, last.cf); last = null; }
+      if (last.tool) run(last.t, last.tool.clone().mirror(n, mo), null, null, null, last.btool ? last.btool.clone().mirror(n, mo) : null); else run(last.t, null, last.P.map(function(q){ return mirP(q, n, mo); }), last.r, last.cf); last = null; }
     else if (op.t === 'sk') {}   // スケッチ だけ（形は 変えない。押し出しの 元に 残す・v0.9.149）
     else throw new Error('知らない 手順 ' + op.t);
   } catch (e) { var er = new Error('手順 ' + (i + 1) + ' が 作れない：' + (e && e.message || (/WebAssembly/.test(String(e)) ? 'CAD で 計算 できない 大きさ・形（面より 大きい など）' : e))); er.op = i; throw er; } });

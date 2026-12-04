@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>拓本修正（v0.17）</title>
+<title>拓本修正（v0.18）</title>
 <style>
 :root{--bg:#f4f4f2;--fg:#222;--line:#d6d6d2;--acc:#1b4f8a;--acc2:#e8f0fa;--ok:#1d7a3a}
 *{box-sizing:border-box}
@@ -81,7 +81,7 @@ input[type=number]{width:70px}
 </head>
 <body>
 <header>
-  <b>拓本修正</b><span class="sm">v0.17</span><span id="spBadge" class="sm" style="display:none;margin-left:12px"></span>
+  <b>拓本修正</b><span class="sm">v0.18</span><span id="spBadge" class="sm" style="display:none;margin-left:12px"></span>
 </header>
 <main>
   <div id="side">
@@ -104,6 +104,7 @@ input[type=number]{width:70px}
         <div class="row"><button data-n="0,-1,0">↑</button><button data-n="0,1,0">↓</button><button data-n="-1,0,0">←</button><button data-n="1,0,0">→</button><button data-n="0,0,-0.05">↺</button><button data-n="0,0,0.05">↻</button></div>
         <button id="bCommit" class="pri" style="display:none">この 位置で つなぐ</button>
         <button id="bAutoPos" class="sub" style="display:none">↩ 自動の 位置に 戻す</button>
+        <button id="bRedSeam" class="sub">赤い 線で つなぎ目を 合わせる</button>
         <div id="checkHelp" class="hint" style="display:none">1 枚目＝<b style="color:#d00">赤</b>、2 枚目＝<b style="color:#06c">青</b>。合って いる 所は <b>黒</b>、ずれて いる 所は 赤と 青が 並びます。</div>
       </div>
     </div></div>
@@ -314,7 +315,9 @@ function updResult(){const el=$('result');const vis=(view==='after'||view==='bot
   else{el.style.left=((view==='both'?r.width/2:0)+8)+'px';el.style.top='36px';}
   let h='';
   if(ST){const g=ST.ncc>0.6?['よく 合って います','#1a7a3a']:ST.ncc>0.35?['まあまあ（目で 確かめて）','#b36b00']:['合って いない かも（矢印で 直す）','#c00'];
-    h+=`<div class="rr"><span>重なりの 合い具合</span><b>${ST.ncc.toFixed(2)}</b></div><div style="color:${g[1]};font-weight:600;text-align:right">${g[0]}</div>`;}
+    h+=`<div class="rr"><span>重なりの 合い具合</span><b>${ST.ncc.toFixed(2)}</b></div><div style="color:${g[1]};font-weight:600;text-align:right">${g[0]}</div>`;
+    if(ST.seamErr!=null&&view!=='check'){const e=ST.seamErr,c=e<4?'#1a7a3a':e<8?'#b36b00':'#c00';
+      h+=`<div class="rr"><span>つなぎ目の 赤い 線の ずれ</span><b style="color:${c}">${e.toFixed(1)} px</b></div>`+(e>=4?`<div style="color:${c};font-weight:600;text-align:right">つなぎ目が ずれて います</div><button class="sub" onclick="redSeamRun()" style="margin:2px 0 4px">赤い 線で つなぎ目を 合わせる</button>`:'');}}
   if(ST)h+=''+(view==='check'?'<div class="sm">（まだ つないで いません）</div>':'');
   if(outCanvas&&view!=='check'){h+=`<div class="rr"><span>直した 後の 曲がり 最大</span><b>${lastWorst!=null?lastWorst.toFixed(1):'-'} px</b></div>`+(lastMaxd!=null?`<div class="rr"><span>動かした 量 最大</span><b>${lastMaxd.toFixed(0)} px</b></div>`:'');
     h+='<div class="rh">線 '+lines.length+' 本</div>'+lines.map((L,i)=>L.dev!=null?`<div class="rr"><span>${i+1}. ${{red:'赤',edge:'紙の端',hand:'手'}[L.kind]}・${angName(L)}</span><b>${L.dev.toFixed(0)} → ${L.dev2.toFixed(1)} px</b></div>`:'').join('');}
@@ -800,10 +803,47 @@ function getGray(c){const d=c.getContext('2d').getImageData(0,0,c.width,c.height
 function bilG(G,x,y){if(x<0||y<0||x>G.w-1.001||y>G.h-1.001)return NaN;const x0=x|0,y0=y|0,u=x-x0,v=y-y0,i=y0*G.w+x0;return (G.a[i]*(1-u)+G.a[i+1]*u)*(1-v)+(G.a[i+G.w]*(1-u)+G.a[i+G.w+1]*u)*v;}
 function bToA(S,xb,yb){const cx=S.B.width/2,cy=S.B.height/2,t=S.th*Math.PI/180,c=Math.cos(t),s=Math.sin(t),x=xb-cx,y=yb-cy;return [c*x-s*y+cx+S.dx,s*x+c*y+cy+S.dy];}
 function aToB(S,xa,ya){const cx=S.B.width/2,cy=S.B.height/2,t=-S.th*Math.PI/180,c=Math.cos(t),s=Math.sin(t),x=xa-cx-S.dx,y=ya-cy-S.dy;return [c*x-s*y+cx,s*x+c*y+cy];}
+/* ---------- 赤い 線で つなぎ目を 合わせる（v0.18） ----------
+   重なりの 中で 2 枚目の 赤い 線が 1 枚目の 赤い 線に 重なる よう、2 枚目の 横・傾き（と 縦 少し）を 微調整する。
+   1 枚目の 赤を 1/2 に して 距離の 地図（chamfer）を 作り、2 枚目の 赤の 点からの 平均の 距離を 小さく する */
+function redPts(c,step){const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,o=[];
+  for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=2){const i=(y*w+x)*4,r=d[i],g=d[i+1],b=d[i+2];if(r>120&&r-g>45&&r-b>45)o.push([x,y]);}return o;}
+function redDT(S){if(S.RDT)return S.RDT;const A=S.A,k=2,w=Math.ceil(A.width/k),h=Math.ceil(A.height/k),D=new Float32Array(w*h).fill(1e4);
+  for(const p of redPts(A,2))D[(p[1]/k|0)*w+(p[0]/k|0)]=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;let v=D[i];if(x)v=Math.min(v,D[i-1]+1);if(y)v=Math.min(v,D[i-w]+1);if(x&&y)v=Math.min(v,D[i-w-1]+1.414);if(y&&x<w-1)v=Math.min(v,D[i-w+1]+1.414);D[i]=v;}
+  for(let y=h-1;y>=0;y--)for(let x=w-1;x>=0;x--){const i=y*w+x;let v=D[i];if(x<w-1)v=Math.min(v,D[i+1]+1);if(y<h-1)v=Math.min(v,D[i+w]+1);if(x<w-1&&y<h-1)v=Math.min(v,D[i+w+1]+1.414);if(y<h-1&&x)v=Math.min(v,D[i+w-1]+1.414);D[i]=v;}
+  return S.RDT={D,w,h,k,n:0};}
+// 重なりに 入る 2 枚目の 赤の 点と 1 枚目の 赤との 平均の 距離（px）。cap で 遠い 点を 切る
+function redScore(S,pts,cap){const T=S.RDT,A=S.A;let sum=0,n=0;
+  for(const p of pts){const q=bToA(S,p[0],p[1]);if(q[0]<0||q[1]<0||q[0]>=A.width||q[1]>=A.height)continue;
+    const v=T.D[(q[1]/T.k|0)*T.w+(q[0]/T.k|0)]*T.k;sum+=Math.min(v,cap);n++;}
+  return n<50?{d:NaN,n}:{d:sum/n,n};}
+function redSeamFit(S,apply){
+  const B=S.B;let pts=S.RPB||(S.RPB=redPts(B,3));
+  if(pts.length<80)return null;
+  redDT(S);
+  // 重なりに 入る 点だけ・多すぎれば 間引く
+  pts=pts.filter(p=>{const q=bToA(S,p[0],p[1]);return q[0]>=-60&&q[1]>=-60&&q[0]<S.A.width+60&&q[1]<S.A.height+60;});
+  if(pts.length<80)return null;if(pts.length>4000){const st=pts.length/4000;pts=pts.filter((p,i)=>(i%Math.ceil(st))===0);}
+  const before=redScore(S,pts,15);if(isNaN(before.d))return null;
+  const o={dx:S.dx,dy:S.dy,th:S.th};let best={...o,d:redScore(S,pts,30).d};
+  const tryAt=(dx,dy,th)=>{const T={...S,dx,dy,th};const r=redScore(T,pts,30);if(!isNaN(r.d)&&r.d<best.d)best={dx,dy,th,d:r.d};};
+  for(let ddx=-50;ddx<=50;ddx+=2)for(let dth=-0.6;dth<=0.601;dth+=0.1)tryAt(o.dx+ddx,o.dy,o.th+dth);
+  for(let it=0;it<3;it++){const c={...best};const sx=[1,0.5,0.25][it],st=[0.04,0.02,0.01][it];
+    for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++)tryAt(c.dx+a*sx,c.dy,c.th+b*st);}
+  const after=redScore({...S,...best},pts,15);
+  // 縦は 赤い 縦線では 決まらない ので 画像の 合わせの まま。墨の 合い具合が 大きく 落ちる ときは 使わない
+  let ncc2=null;if(S.GA&&S.pts)ncc2=nccAt({...S,...best},S.GA,S.GB,S.pts).r;
+  const ok=after.d<before.d-0.5&&after.d<6&&(ncc2==null||ncc2>S.ncc-0.08||before.d>5);
+  if(apply&&ok){S.dx=best.dx;S.dy=best.dy;S.th=best.th;if(ncc2!=null)S.ncc=ncc2;}
+  return {before:before.d,after:after.d,ok,moved:[best.dx-o.dx,best.dy-o.dy,best.th-o.th]};}
+// いまの 位置での つなぎ目の 赤い 線の ずれ（平均 px）
+function redSeamErr(S){if(!S||!S.A)return null;let pts=S.RPB||(S.RPB=redPts(S.B,3));if(pts.length<80)return null;redDT(S);
+  if(pts.length>4000){const st=Math.ceil(pts.length/4000);pts=pts.filter((p,i)=>i%st===0);}const r=redScore(S,pts,15);return isNaN(r.d)?null:r.d;}
 function nccAt(S,GA,GB,pts){let sa=0,sb=0,saa=0,sbb=0,sab=0,n=0;
   for(const p of pts){const q=aToB(S,p[0],p[1]),vb=bilG(GB,q[0],q[1]);if(isNaN(vb))continue;const va=p[2];sa+=va;sb+=vb;saa+=va*va;sbb+=vb*vb;sab+=va*vb;n++;}
   if(n<200)return {r:-1,n};const ca=saa-sa*sa/n,cb=sbb-sb*sb/n;return {r:(sab-sa*sb/n)/Math.sqrt(ca*cb+1e-9),n};}
-function refineStitch(S){
+function refineStitch(S,st0,sa0){
   const GA=getGray(S.A),GB=getGray(S.B);S.GA=GA;S.GB=GB;
   // 重なりの 中で 模様の 強い 点を 選ぶ
   const cand=[];
@@ -811,7 +851,7 @@ function refineStitch(S){
     const i=y*GA.w+x,g=Math.abs(GA.a[i+1]-GA.a[i-1])+Math.abs(GA.a[i+GA.w]-GA.a[i-GA.w]);if(g>30)cand.push([x,y,GA.a[i],g]);}
   cand.sort((p,q)=>q[3]-p[3]);const pts=[];const step=Math.max(1,Math.floor(cand.length/6000));for(let i=0;i<cand.length&&pts.length<6000;i+=step)pts.push(cand[i]);
   S.pts=pts;
-  let cur=nccAt(S,GA,GB,pts).r,st=Math.max(4,2/((512-8)/(S.A.height+S.B.height))),sa=0.25;
+  let cur=nccAt(S,GA,GB,pts).r,st=st0||Math.max(4,2/((512-8)/(S.A.height+S.B.height))),sa=sa0||0.25;
   for(let it=0;it<200&&(st>0.25||sa>0.01);it++){
     let moved=false;
     for(const [ddx,ddy,dth] of [[st,0,0],[-st,0,0],[0,st,0],[0,-st,0],[0,0,sa],[0,0,-sa]]){
@@ -846,7 +886,7 @@ function composeStitch(){
   $('bSeam').style.display='';draw();
   $('stitchBox').style.display='';
   const ok=S.ncc>0.6?'よく 合って います':S.ncc>0.35?'まあまあ（目で 確かめて）':'合って いない かも（矢印で 直す）';
-  $('stitchStat').innerHTML='';leaveCheck();
+  $('stitchStat').innerHTML='';leaveCheck();S.seamErr=redSeamErr(S);
   msg('2 枚を つなぎました'+(S.time?'（'+S.time.toFixed(1)+' 秒）':''));
 }
 document.querySelectorAll('#stitchBox button[data-n]').forEach(b=>b.onclick=e=>{const [x,y,t]=b.dataset.n.split(',').map(Number);nudge(x,y,t,e.shiftKey?10:1);});
@@ -870,6 +910,14 @@ function enterCheck(){
 }
 function leaveCheck(){$('bCheck').classList.remove('on');$('bCommit').style.display='none';$('checkHelp').style.display='none';}
 $('bCheck').onclick=()=>{if(view==='check'){leaveCheck();setView('before');showStitchStat();}else enterCheck();};
+function redSeamRun(){if(!ST)return;leaveCheck();view='before';msg('赤い 線で つなぎ目を 合わせて います…');
+  setTimeout(()=>{const r=redSeamFit(ST,true);if(!r){msg('重なりに 赤い 線が 見つかりません');draw();return;}
+    if(!r.ok){msg('赤い 線では これ 以上 合わせられません（ずれ '+r.before.toFixed(1)+' px）');draw();return;}
+    // 赤い 線で 近くまで 寄せた あと、墨の 模様で 細かく 合わせる（赤い 線より 細かく 合う）
+    const keep={dx:ST.dx,dy:ST.dy,th:ST.th,ncc:ST.ncc};refineStitch(ST,2,0.03);
+    if((redSeamErr(ST)||0)>4)Object.assign(ST,keep);
+    ST.time=0;composeStitch();fit();autoFix();},30);}
+$('bRedSeam').onclick=redSeamRun;
 $('bAutoPos').onclick=()=>{if(!ST||!ST.auto)return;Object.assign(ST,ST.auto);leaveCheck();view='before';ST.time=0;msg('自動の 位置で つなぎ直し中…');setTimeout(()=>{composeStitch();fit();autoFix();},20);};
 $('bCommit').onclick=()=>{leaveCheck();view='before';ST.time=0;msg('つなぎ直し中…');setTimeout(()=>{composeStitch();autoFix();},20);};
 function drawCheck(){
@@ -947,7 +995,7 @@ $('bJoin').onclick=()=>{if(!PEND)return;cv.style.cursor='';$('bJoin').classList.
   ORIG={imgs:PEND.imgs,qs:PEND.qs.map(q=>q.slice())};const cs=PEND.imgs.map((c,i)=>trimCanvas(c,PEND.qs[i]));PEND=null;$('trimBox').style.display='none';
   if(cs.length===1){setImage(cs[0]);trimmed=!!ORIG.qs[0].length;autoFix();return;}
   view='before';msg('2 枚の 重なりを 探して います…');
-  setTimeout(()=>{const t0=performance.now();ST=stitchAuto(cs[0],cs[1]);ST.auto={dx:ST.dx,dy:ST.dy,th:ST.th,ncc:ST.ncc};ST.time=(performance.now()-t0)/1000;composeStitch();autoFix();},30);};
+  setTimeout(()=>{const t0=performance.now();ST=stitchAuto(cs[0],cs[1]);ST.img0={dx:ST.dx,dy:ST.dy,th:ST.th};const rf=redSeamFit(ST,true);ST.redFit=rf;ST.auto={dx:ST.dx,dy:ST.dy,th:ST.th,ncc:ST.ncc};ST.time=(performance.now()-t0)/1000;composeStitch();autoFix();},30);};
 // 赤い 線を 拾って 曲がりを 直す（無ければ 知らせる）→ 直した後を 並べて 見せる
 function autoFix(){openStep(2);setTimeout(()=>{findRed();
   if(lines.some(L=>L.kind==='red'))setTimeout(()=>$('bFix').onclick(),20);

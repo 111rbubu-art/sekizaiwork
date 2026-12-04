@@ -197,6 +197,49 @@ var KM = (function(){
     return next;
   }
 
+  // ── 形どうしの 重なり（v0.8.146 本人「水鉢が 干渉しているのに 干渉なしと 出る」）──
+  //   図面で 箱が 重なる 組（切り欠きに 差し込む 所）は、箱では なく 部材の 形（正面・側面・平面の 外形の 重なり＝views）で 重なりを 見る。
+  //   形が 切り欠きに 収まって いれば 0。前の「図面より 深く 入った 分」は、セットの 図面 その ものが 重なって いると 見逃した
+  //   （図面の 位置を 📌 セットに 入れる と、重なった まま 図面に なる）。形が 読めない 部材（回した・部品が 2 つ 以上 など）は 前の やり方
+  var SOL = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function pip(P, x, y){ var c = false; for (var i = 0, j = P.length - 1; i < P.length; j = i++) { var a = P[i], b = P[j];
+      if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+  function solidOf(p, b){
+    if (!p || !b || !p.shape || typeof BZ === 'undefined' || +p.rot || +p.tilt || +p.roll) return null;
+    var c = SOL && SOL.get(p.shape), W = b.x1 - b.x0, H = b.y1 - b.y0, D = b.z1 - b.z0;
+    if (!c || c.W !== W || c.H !== H || c.D !== D) {
+      var v = null;
+      try { var m = BZ.model(p.shape, BZ.solve(p.shape)), cs = m.comps || [];
+        if (cs.length === 1 && cs[0].type === 'views' && cs[0].views && !cs[0].mirror && !(+cs[0].at.y) && !(+cs[0].at.front)) {
+          var vv = cs[0].views, kx = W / (m.W || W), ky = H / (m.H || H), kz = D / (m.D || D);
+          var sc = function(P, fa, fb){ return P && P.length > 2 ? P.map(function(q){ return [q[0] * fa, q[1] * fb]; }) : null; };
+          v = { F:sc(vv.front && vv.front.out, kx, ky), S:vv.side && sc(vv.side.out, kz, ky), T:vv.top && sc(vv.top.out, kx, kz),
+            // 欠き（削り）：平面で 見た 形を 高さ y0〜y1（水鉢の 両脇 後ろの 欠き など）・横で 見た 形を 左右 x0〜x1
+            TC:(vv.top && vv.top.cuts || []).map(function(h){ return { P:sc(h.pts, kx, kz), a:h.y0 * ky, b:h.y1 * ky }; }).filter(function(h){ return h.P; }),
+            SC:(vv.side && vv.side.cuts || []).map(function(h){ return { P:sc(h.pts, kz, ky), a:h.x0 * kx, b:h.x1 * kx }; }).filter(function(h){ return h.P; }) };
+          if (!v.F) v = null; } } catch (e) { v = null; }
+      c = { W:W, H:H, D:D, v:v }; if (SOL) SOL.set(p.shape, c);
+    }
+    if (!c.v) return null; var V = c.v, cx = (b.x0 + b.x1) / 2;
+    return function(x, y, z){ var lx = x - cx, ly = y - b.y0, lz = b.z1 - z;   // 部材の 中：x＝中心 0、y＝下 0、z＝前 0 から 奥へ
+      if (!(pip(V.F, lx, ly) && (!V.S || pip(V.S, lz, ly)) && (!V.T || pip(V.T, lx, lz)))) return false;
+      for (var i = 0; i < V.TC.length; i++) { var t = V.TC[i]; if (ly >= t.a && ly <= t.b && pip(t.P, lx, lz)) return false; }
+      for (var j = 0; j < V.SC.length; j++) { var u = V.SC[j]; if (lx >= u.a && lx <= u.b && pip(u.P, lz, ly)) return false; }
+      return true; };
+  }
+  // 2 つの 形の 重なる 所の 大きさ（横・高さ・奥行 mm）。形が 読めなければ null、重ならなければ 0
+  function shapeOver(pa, a, pb, b){
+    var fa = solidOf(pa, a), fb = solidOf(pb, b); if (!fa || !fb) return null;
+    var R = { x0:Math.max(a.x0, b.x0), x1:Math.min(a.x1, b.x1), y0:Math.max(a.y0, b.y0), y1:Math.min(a.y1, b.y1), z0:Math.max(a.z0, b.z0), z1:Math.min(a.z1, b.z1) };
+    var N = 24, st = {}, lo = { x:Infinity, y:Infinity, z:Infinity }, hi = { x:-Infinity, y:-Infinity, z:-Infinity }, any = false;
+    ['x', 'y', 'z'].forEach(function(ax){ st[ax] = Math.max((R[ax + '1'] - R[ax + '0']) / N, 0.5); });
+    for (var x = R.x0 + st.x / 2; x < R.x1; x += st.x) for (var z = R.z0 + st.z / 2; z < R.z1; z += st.z) for (var y = R.y0 + st.y / 2; y < R.y1; y += st.y) {
+      if (!fa(x, y, z) || !fb(x, y, z)) continue; any = true;
+      if (x < lo.x) lo.x = x; if (x > hi.x) hi.x = x; if (y < lo.y) lo.y = y; if (y > hi.y) hi.y = y; if (z < lo.z) lo.z = z; if (z > hi.z) hi.z = z; }
+    if (!any) return { x:0, y:0, z:0 };
+    return { x:hi.x - lo.x + st.x, y:hi.y - lo.y + st.y, z:hi.z - lo.z + st.z };
+  }
+
   // ── 干渉（箱の 重なり。つないだ 2 つは 見ない）──
   // p0＝セットの 図面の 大きさ（compute の はじめ）。同じ セットの 中は 図面で 重なって いた 組（切り欠きに 差し込む 所）だけ 見ない。
   //   大きさを 変えて 新しく 重なった 組は 干渉（v0.8.28 本人「大きさを 変更し、石が 干渉しても アラートが 出ない」）。外柵の セットは jointCheck が 見る
@@ -214,6 +257,10 @@ var KM = (function(){
         var a0 = p0[ks[i]], b0 = p0[ks[j]], sa = A.setAt, sb = Bp.setAt;
         var o0 = Math.min(sa.x + a0.w, sb.x + b0.w) - Math.max(sa.x, sb.x) > th && Math.min(sa.y + a0.h, sb.y + b0.h) - Math.max(sa.y, sb.y) > th && Math.min(sa.z + a0.d, sb.z + b0.d) - Math.max(sa.z, sb.z) > th;
         if (o0) {   // 図面で 重なって いた（差し込み）：図面より 深く 入った 分だけ 干渉（v0.8.144 本人「切出水鉢が 他の 石と 干渉しても エラーが でない」）
+          var so = shapeOver(A, a, Bp, b);   // 形が 読める 組は 形どうしの 重なりで 見る（v0.8.146）
+          if (so) { if (so.x > th && so.y > th && so.z > th) { var sA = so.x <= so.z ? 'x' : 'z', sx = Math.round(so[sA] * 10) / 10;
+              list.push({ a:ks[i], b:ks[j], nameA:A.name, nameB:Bp.name, ins:1, sh:1, A:sA, ex:sx, ox:Math.round(so.x), oy:Math.round(so.y), oz:Math.round(so.z) }); }
+            continue; }
           var cx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), cy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0), cz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
           if (!(cx > th && cy > th && cz > th)) continue;
           var E = {}, M = { x:'w', y:'h', z:'d' }, S0 = { x:'x', y:'y', z:'z' }, cur = { x:cx, y:cy, z:cz };
@@ -1040,6 +1087,6 @@ var KM = (function(){
   }
 
   return { SHAKU:SHAKU, sai:sai, shapeSize:shapeSize, glOf:glOf, fixJoints:fixJoints, evalExpr:evalExpr, formula:formula, KINDS:KINDS, variants:variants, gather:gather, pos:pos,
-    applyDim:applyDim, applyPos:applyPos, addSets:addSets, normFit:normFit, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
+    applyDim:applyDim, applyPos:applyPos, addSets:addSets, normFit:normFit, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
 })();
 if (typeof module !== 'undefined') module.exports = KM;

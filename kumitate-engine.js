@@ -204,6 +204,30 @@ var KM = (function(){
   var SOL = typeof WeakMap === 'function' ? new WeakMap() : null;
   function pip(P, x, y){ var c = false; for (var i = 0, j = P.length - 1; i < P.length; j = i++) { var a = P[i], b = P[j];
       if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+  // 3D の 手順（views.ops：押し出し ext・掘る cut・押し引き pp）も 形に 入れる（v0.8.147 本人「芝台との 干渉が でない」＝水鉢の 下の 面を 3D で 30 下へ 押し引き して いた）。
+  //   座標は 手順の 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0・部材の W・D・H の 式）。押し引きの 面は「すぐ 内が 石・すぐ 外が 空」の 所（同じ 平面の 面は ぜんぶ）。
+  //   丸める（fil）・面取り（cha）・鏡（mir）は 見ない（少し 多めに 重なりが 出る 側）
+  function opNum(x, W, D, H){ if (typeof x === 'number') return x; var t = String(x).replace(/\s/g, '').replace(/W/g, '(' + W + ')').replace(/D/g, '(' + D + ')').replace(/H/g, '(' + H + ')');
+    var v = BZ.evalExpr(t); return typeof v === 'number' ? v : (v && typeof v.value === 'number' ? v.value : NaN); }
+  function axisN(n){ var k = -1; for (var i = 0; i < 3; i++) if (Math.abs(n[i]) > 0.999) k = i; return k; }
+  function skIn(sk, u, v){ var hit = false; (sk || []).forEach(function(k){ var r = false;
+      if (k.k === 'circ') r = (u - k.c[0]) * (u - k.c[0]) + (v - k.c[1]) * (v - k.c[1]) <= k.r * k.r;
+      else if (k.k === 'rect') r = Math.abs(u - k.c[0]) <= k.w / 2 && Math.abs(v - k.c[1]) <= k.h / 2;
+      else if (k.pts) r = pip(k.pts, u, v);
+      if (r) hit = !k.hole; }); return hit; }
+  function opsOf(vv, W, D, H){
+    var out = [], ev = function(x){ return opNum(x, W, D, H); };
+    (vv.ops || []).forEach(function(op){ if (!op || op.off || !op.pl || ['ext', 'cut', 'pp'].indexOf(op.t) < 0) return;
+      try { var n = op.pl.n, x = op.pl.x || [1, 0, 0], ax = axisN(n); if (ax < 0) return;
+        var o = op.pl.o.map(ev), y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+        var d = op.d === 'thru' ? W + D + H + 20 : ev(op.d); if (!isFinite(d) || !d || o.some(function(q){ return !isFinite(q); })) return;
+        if (op.t === 'pp' && op.d === 'thru') d = -d;
+        var sk = op.t === 'pp' ? null : (op.sk || []).map(function(k){ var q = { k:k.k, hole:!!k.hole };
+          if (k.k === 'circ') { q.c = [ev(k.c[0]), ev(k.c[1])]; q.r = ev(k.r); } else if (k.k === 'rect') { q.c = [ev(k.c[0]), ev(k.c[1])]; q.w = ev(k.w); q.h = ev(k.h); }
+          else q.pts = (k.pts || []).map(function(p){ return [ev(p[0]), ev(p[1])]; }); return q; });
+        out.push({ t:op.t, o:o, n:n, x:x, y:y, d:d, sk:sk, ax:ax }); } catch (e) {} });
+    return out;
+  }
   function solidOf(p, b){
     if (!p || !b || !p.shape || typeof BZ === 'undefined' || +p.rot || +p.tilt || +p.roll) return null;
     var c = SOL && SOL.get(p.shape), W = b.x1 - b.x0, H = b.y1 - b.y0, D = b.z1 - b.z0;
@@ -211,25 +235,42 @@ var KM = (function(){
       var v = null;
       try { var m = BZ.model(p.shape, BZ.solve(p.shape)), cs = m.comps || [];
         if (cs.length === 1 && cs[0].type === 'views' && cs[0].views && !cs[0].mirror && !(+cs[0].at.y) && !(+cs[0].at.front)) {
-          var vv = cs[0].views, kx = W / (m.W || W), ky = H / (m.H || H), kz = D / (m.D || D);
-          var sc = function(P, fa, fb){ return P && P.length > 2 ? P.map(function(q){ return [q[0] * fa, q[1] * fb]; }) : null; };
-          v = { F:sc(vv.front && vv.front.out, kx, ky), S:vv.side && sc(vv.side.out, kz, ky), T:vv.top && sc(vv.top.out, kx, kz),
+          var vv = cs[0].views, mW = m.W || W, mH = m.H || H, mD = m.D || D, ok = function(P){ return P && P.length > 2 ? P : null; };
+          v = { k:[W / mW, H / mH, D / mD], F:ok(vv.front && vv.front.out), S:vv.side && ok(vv.side.out), T:vv.top && ok(vv.top.out),
             // 欠き（削り）：平面で 見た 形を 高さ y0〜y1（水鉢の 両脇 後ろの 欠き など）・横で 見た 形を 左右 x0〜x1
-            TC:(vv.top && vv.top.cuts || []).map(function(h){ return { P:sc(h.pts, kx, kz), a:h.y0 * ky, b:h.y1 * ky }; }).filter(function(h){ return h.P; }),
-            SC:(vv.side && vv.side.cuts || []).map(function(h){ return { P:sc(h.pts, kz, ky), a:h.x0 * kx, b:h.x1 * kx }; }).filter(function(h){ return h.P; }) };
-          if (!v.F) v = null; } } catch (e) { v = null; }
+            TC:(vv.top && vv.top.cuts || []).filter(function(h){ return ok(h.pts); }), SC:(vv.side && vv.side.cuts || []).filter(function(h){ return ok(h.pts); }),
+            ops:opsOf(vv, mW, mD, mH), lo:[-mW / 2, 0, 0], hi:[mW / 2, mD, mH] };
+          if (!v.F) v = null;
+          else v.ops.forEach(function(q){ if (!(q.d > 0) || q.t === 'cut') return; var e = q.o[q.ax] + q.n[q.ax] * q.d;   // 外へ 出た 分 だけ 箱を 広げる
+            if (q.n[q.ax] > 0) v.hi[q.ax] = Math.max(v.hi[q.ax], e); else v.lo[q.ax] = Math.min(v.lo[q.ax], e); });
+        } } catch (e) { v = null; }
       c = { W:W, H:H, D:D, v:v }; if (SOL) SOL.set(p.shape, c);
     }
-    if (!c.v) return null; var V = c.v, cx = (b.x0 + b.x1) / 2;
-    return function(x, y, z){ var lx = x - cx, ly = y - b.y0, lz = b.z1 - z;   // 部材の 中：x＝中心 0、y＝下 0、z＝前 0 から 奥へ
-      if (!(pip(V.F, lx, ly) && (!V.S || pip(V.S, lz, ly)) && (!V.T || pip(V.T, lx, lz)))) return false;
-      for (var i = 0; i < V.TC.length; i++) { var t = V.TC[i]; if (ly >= t.a && ly <= t.b && pip(t.P, lx, lz)) return false; }
-      for (var j = 0; j < V.SC.length; j++) { var u = V.SC[j]; if (lx >= u.a && lx <= u.b && pip(u.P, lz, ly)) return false; }
-      return true; };
+    if (!c.v) return null; var V = c.v, cx = (b.x0 + b.x1) / 2, K = V.k;
+    function f0(P){ var x = P[0], d = P[1], h = P[2];
+      if (!(pip(V.F, x, h) && (!V.S || pip(V.S, d, h)) && (!V.T || pip(V.T, x, d)))) return false;
+      for (var i = 0; i < V.TC.length; i++) { var t = V.TC[i]; if (h >= t.y0 && h <= t.y1 && pip(t.pts, x, d)) return false; }
+      for (var j = 0; j < V.SC.length; j++) { var u = V.SC[j]; if (x >= u.x0 && x <= u.x1 && pip(u.pts, d, h)) return false; }
+      return true; }
+    function fk(i, P){
+      if (i === 0) return f0(P); var q = V.ops[i - 1], r = [P[0] - q.o[0], P[1] - q.o[1], P[2] - q.o[2]], t = r[0] * q.n[0] + r[1] * q.n[1] + r[2] * q.n[2];
+      if (q.t === 'pp') { var in1 = q.d > 0 ? t > 0 && t <= q.d : t >= q.d && t < 0;
+        if (in1) { var Q0 = [P[0] - q.n[0] * (t + 0.5), P[1] - q.n[1] * (t + 0.5), P[2] - q.n[2] * (t + 0.5)], Q1 = [P[0] - q.n[0] * (t - 0.5), P[1] - q.n[1] * (t - 0.5), P[2] - q.n[2] * (t - 0.5)];
+          if (fk(i - 1, Q0) && !fk(i - 1, Q1)) return q.d > 0; } }
+      else { var u = r[0] * q.x[0] + r[1] * q.x[1] + r[2] * q.x[2], w = r[0] * q.y[0] + r[1] * q.y[1] + r[2] * q.y[2];
+        if ((q.t === 'ext' ? t >= 0 && t <= q.d : t <= 0.5 && t >= -q.d) && skIn(q.sk, u, w)) return q.t === 'ext'; }
+      return fk(i - 1, P); }
+    var N = V.ops.length;
+    var fn = function(x, y, z){ return fk(N, [(x - cx) / K[0], (b.z1 - z) / K[2], (y - b.y0) / K[1]]); };   // 部材の 中：x＝中心 0、奥行＝前 0 から 奥へ、高さ＝下 0
+    fn.box = { x0:cx + V.lo[0] * K[0], x1:cx + V.hi[0] * K[0], y0:b.y0 + V.lo[2] * K[1], y1:b.y0 + V.hi[2] * K[1], z0:b.z1 - V.hi[1] * K[2], z1:b.z1 - V.lo[1] * K[2] };
+    return fn;
   }
+  function zoneOf(a, b){ return { x0:Math.max(a.x0, b.x0), x1:Math.min(a.x1, b.x1), y0:Math.max(a.y0, b.y0), y1:Math.min(a.y1, b.y1), z0:Math.max(a.z0, b.z0), z1:Math.min(a.z1, b.z1) }; }
+  // 3D の 手順で 外へ 出た 分を 入れた 箱（無ければ 元の 箱）
+  function solidBox(p, b){ var f = solidOf(p, b); return f && f.box ? f.box : b; }
   // 2 つの 形の 重なる 所の 大きさ（横・高さ・奥行 mm）。形が 読めなければ null、重ならなければ 0
   function shapeOver(pa, a, pb, b){
-    var fa = solidOf(pa, a), fb = solidOf(pb, b); if (!fa || !fb) return null;
+    var fa = solidOf(pa, a), fb = solidOf(pb, b); if (!fa || !fb) return null; a = fa.box || a; b = fb.box || b;
     var R = { x0:Math.max(a.x0, b.x0), x1:Math.min(a.x1, b.x1), y0:Math.max(a.y0, b.y0), y1:Math.min(a.y1, b.y1), z0:Math.max(a.z0, b.z0), z1:Math.min(a.z1, b.z1) };
     var N = 24, st = {}, lo = { x:Infinity, y:Infinity, z:Infinity }, hi = { x:-Infinity, y:-Infinity, z:-Infinity }, any = false;
     ['x', 'y', 'z'].forEach(function(ax){ st[ax] = Math.max((R[ax + '1'] - R[ax + '0']) / N, 0.5); });
@@ -259,7 +300,7 @@ var KM = (function(){
         if (o0) {   // 図面で 重なって いた（差し込み）：図面より 深く 入った 分だけ 干渉（v0.8.144 本人「切出水鉢が 他の 石と 干渉しても エラーが でない」）
           var so = shapeOver(A, a, Bp, b);   // 形が 読める 組は 形どうしの 重なりで 見る（v0.8.146）
           if (so) { if (so.x > th && so.y > th && so.z > th) { var sA = so.x <= so.z ? 'x' : 'z', sx = Math.round(so[sA] * 10) / 10;
-              list.push({ a:ks[i], b:ks[j], nameA:A.name, nameB:Bp.name, ins:1, sh:1, A:sA, ex:sx, ox:Math.round(so.x), oy:Math.round(so.y), oz:Math.round(so.z) }); }
+              list.push({ a:ks[i], b:ks[j], nameA:A.name, nameB:Bp.name, ins:1, sh:1, A:sA, ex:sx, ox:Math.round(so.x), oy:Math.round(so.y), oz:Math.round(so.z), zone:zoneOf(solidBox(A, a), solidBox(Bp, b)) }); }
             continue; }
           var cx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), cy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0), cz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
           if (!(cx > th && cy > th && cz > th)) continue;
@@ -273,8 +314,14 @@ var KM = (function(){
           continue;
         }
       }
-      var ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0), oz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
-      if (ox > th && oy > th && oz > th) list.push({ a:ks[i], b:ks[j], nameA:parts[ks[i]].name, nameB:parts[ks[j]].name, ox:Math.round(ox), oy:Math.round(oy), oz:Math.round(oz) });
+      // 3D の 手順で 箱の 外へ 出た 部材（押し引き・押し出し）は、出た 分を 入れた 箱で 見て、形が 読めれば 形どうしで（v0.8.147）
+      var ea = solidBox(A, a), eb = solidBox(Bp, b);
+      var ox = Math.min(ea.x1, eb.x1) - Math.max(ea.x0, eb.x0), oy = Math.min(ea.y1, eb.y1) - Math.max(ea.y0, eb.y0), oz = Math.min(ea.z1, eb.z1) - Math.max(ea.z0, eb.z0);
+      if (!(ox > th && oy > th && oz > th)) continue;
+      var grow = ea !== a || eb !== b;
+      if (grow) { var s2 = shapeOver(A, a, Bp, b); if (s2) { if (!(s2.x > th && s2.y > th && s2.z > th)) continue; ox = s2.x; oy = s2.y; oz = s2.z; } }
+      var hh = { a:ks[i], b:ks[j], nameA:parts[ks[i]].name, nameB:parts[ks[j]].name, ox:Math.round(ox), oy:Math.round(oy), oz:Math.round(oz) };
+      if (grow) hh.zone = zoneOf(ea, eb); list.push(hh);
     }
     return list;
   }
@@ -1087,6 +1134,6 @@ var KM = (function(){
   }
 
   return { SHAKU:SHAKU, sai:sai, shapeSize:shapeSize, glOf:glOf, fixJoints:fixJoints, evalExpr:evalExpr, formula:formula, KINDS:KINDS, variants:variants, gather:gather, pos:pos,
-    applyDim:applyDim, applyPos:applyPos, addSets:addSets, normFit:normFit, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
+    applyDim:applyDim, applyPos:applyPos, addSets:addSets, normFit:normFit, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
 })();
 if (typeof module !== 'undefined') module.exports = KM;

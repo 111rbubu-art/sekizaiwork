@@ -8277,7 +8277,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.688';
+var APP_VERSION = 'v1.9.689';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -16344,6 +16344,7 @@ function renderNokPhotoList(d, cat) {
     return;
   }
   var subPath = folderPass + '/' + _nokCatSubPath(cat);
+  _clipView.nok = { cat: cat, path: subPath };
   getToken().then(function(resp) {
     var encoded = subPath.split('/').map(encodeURIComponent).join('/');
     var url = 'https://graph.microsoft.com/v1.0/drives/' + DRIVE_ID + '/root:' + encoded +
@@ -17388,6 +17389,7 @@ function renderHakaSpecPhotoList(d, cat) {
     return;
   }
   var subPath = folderPass + '/' + _hakaSpecCatSubPath(cat);
+  _clipView.spec = { cat: cat, path: subPath };
   getToken().then(function(resp) {
     var token = resp.accessToken;
     var encoded = subPath.split('/').map(encodeURIComponent).join('/');
@@ -28510,39 +28512,88 @@ function _showAttachmentItemMenu(e, listTitle, itemId, fileName, isImg, relPathE
   }, 0);
 }
 
+/* ───── **コピー・切り取りの 貼り付けを 画面の 下の 帯で**（v1.9.689。本人「納骨や工事関連のファイルメニューでスマホの場合、コピーや切り取りが出来ない」）─────
+   前は 貼り付けの 帯が 📁 フォルダーの 一覧の いちばん上（スマホでは 見えない 所）にしか 出ず、写真・図面／写真・資料 の 表示では
+   貼る 所が 無かった（「📁 フォルダーで 貼り付けできます」の お知らせだけ）。
+   コピー／切り取りを 選ぶと 画面の 下に 帯を 出しつづけ、［📌 ここに貼り付け］で いま 見ている 場所
+   （📁 フォルダーの 今の フォルダー → 写真・図面 の 区分 → 写真・資料 の 区分）へ 貼る。同じ フォルダーに コピーすると 名前に 番号を 付ける。 */
+var _clipView = { spec: null, nok: null };
+function _clipShown(id) { var el = document.getElementById(id); return !!(el && el.offsetParent !== null); }
+function _clipPasteTarget() {
+  if (_clipShown('folder-explorer') && _folderCurrentPath)
+    return { path: _folderCurrentPath, after: function () { loadFolderExplorer(_folderCurrentPath, null, false); } };
+  if (_clipShown('haka-spec-photo-area') && _clipView.spec) {
+    var sc = _clipView.spec.cat;
+    return { path: _clipView.spec.path, after: function () { if (currentItem) renderHakaSpecPhotoList(currentItem, sc); } };
+  }
+  if (_clipShown('nok-photo-area') && _clipView.nok) {
+    var nc = _clipView.nok.cat;
+    return { path: _clipView.nok.path, after: function () { if (currentItem) renderNokPhotoList(currentItem, nc); } };
+  }
+  return null;
+}
+function _clipBarRender() {
+  var bar = document.getElementById('folder-clip-bar');
+  if (!_folderClipboard) {
+    if (bar) bar.remove();
+    if (_clipBarRender._t) { clearInterval(_clipBarRender._t); _clipBarRender._t = null; }
+    return;
+  }
+  var cb = _folderClipboard;
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'folder-clip-bar';
+    bar.style.cssText = 'position:fixed;left:8px;bottom:calc(12px + env(safe-area-inset-bottom, 0px));z-index:9995;max-width:min(560px, calc(100vw - 84px));box-sizing:border-box;' +
+      'background:#fffae0;border:1px solid #e0c000;border-radius:10px;box-shadow:0 3px 14px rgba(0,0,0,.25);padding:7px 8px 7px 12px;' +
+      'display:flex;align-items:center;gap:8px;font-size:12px;font-family:inherit';
+    bar.innerHTML = '<div style="flex:1;min-width:0;line-height:1.35">' +
+        '<div class="fcb-src" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#7a6000;font-weight:600"></div>' +
+        '<div class="fcb-dst" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#888;font-size:11px"></div>' +
+      '</div>' +
+      '<button type="button" class="fcb-paste" style="flex-shrink:0;padding:8px 12px;background:#1a6a1a;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;font-family:inherit;font-weight:600;touch-action:manipulation">📌 ここに貼り付け</button>' +
+      '<button type="button" class="fcb-clear" title="やめる" style="flex-shrink:0;padding:8px 10px;background:#fff;border:1px solid #ccc;border-radius:6px;font-size:12px;cursor:pointer;font-family:inherit;touch-action:manipulation">✕</button>';
+    bar.querySelector('.fcb-paste').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var t = _clipPasteTarget();
+      if (!t) { showSaveToast(false, '貼り付ける 場所（📁 フォルダー・写真の 区分）を 開いてください'); return; }
+      _folderPaste(t.path, t.after);
+    });
+    bar.querySelector('.fcb-clear').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      _folderClipboard = null; _clipBarRender();
+    });
+    document.body.appendChild(bar);
+  }
+  bar.querySelector('.fcb-src').textContent = (cb.mode === 'copy' ? '📋 コピー：' : '✂️ 切り取り：') + cb.item.name;
+  var upd = function () {
+    var b = document.getElementById('folder-clip-bar'); if (!b) return;
+    var t = _clipPasteTarget();
+    var src = _folderClipboard ? _folderClipboard.item.path.replace(/\/[^\/]*$/, '') : '';
+    b.querySelector('.fcb-dst').textContent = t ? ('貼り付け先：' + t.path.replace(/^.*\//, '') + (t.path === src ? '（同じ フォルダー）' : '')) : '貼り付ける 場所を 開いてください';
+    var pb = b.querySelector('.fcb-paste'); pb.style.opacity = t ? '1' : '.5';
+  };
+  upd();
+  if (!_clipBarRender._t) _clipBarRender._t = setInterval(upd, 700);
+}
+
 function _folderSetClipboard(mode, item, currentPath, noReload) {
   _folderClipboard = { mode: mode, item: { id: item.id, name: item.name, path: currentPath + '/' + item.name } };
   _hideFolderMenu();
-  showSaveToast(true, (mode === 'copy' ? '📋 コピー' : '✂️ 切り取り') + '：' + item.name + (noReload ? '（📁 フォルダーで 貼り付けできます）' : ''));
-  if (!noReload) loadFolderExplorer(currentPath, null, false);
+  showSaveToast(true, (mode === 'copy' ? '📋 コピー' : '✂️ 切り取り') + '：' + item.name + '（下の 帯で 貼り付け）');
+  _clipBarRender();
 }
 
+/* 前は 一覧の 上に 帯を 出していた。いまは 画面の 下の 帯（_clipBarRender）1 つ */
 function _renderFolderPasteBar(el, destPath) {
-  if (!_folderClipboard) return;
-  var cb = _folderClipboard;
-  var bar = document.createElement('div');
-  bar.style.cssText = 'background:#fffae0;border:1px solid #e0c000;border-radius:6px;padding:5px 10px;margin-bottom:8px;display:flex;align-items:center;gap:8px;font-size:12px';
-  var label = document.createElement('span');
-  label.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#7a6000';
-  label.textContent = (cb.mode === 'copy' ? '📋 コピー元：' : '✂️ 切り取り元：') + cb.item.name;
-  bar.appendChild(label);
-  var pasteBtn = document.createElement('button');
-  pasteBtn.textContent = '📌 貼り付け';
-  pasteBtn.style.cssText = 'flex-shrink:0;padding:4px 12px;background:#1a6a1a;color:#fff;border:none;border-radius:5px;font-size:12px;cursor:pointer;font-family:inherit;font-weight:600';
-  pasteBtn.addEventListener('click', function() { _folderPaste(destPath); });
-  bar.appendChild(pasteBtn);
-  var clearBtn = document.createElement('button');
-  clearBtn.textContent = '✕';
-  clearBtn.title = 'キャンセル';
-  clearBtn.style.cssText = 'flex-shrink:0;padding:4px 8px;background:#fff;border:1px solid #ccc;border-radius:5px;font-size:12px;cursor:pointer;font-family:inherit';
-  clearBtn.addEventListener('click', function() { _folderClipboard = null; loadFolderExplorer(destPath, null, false); });
-  bar.appendChild(clearBtn);
-  el.appendChild(bar);
+  if (_folderClipboard) _clipBarRender();
 }
 
-function _folderPaste(destPath) {
+function _folderPaste(destPath, after) {
   if (!_folderClipboard) return;
   var cb = _folderClipboard;
+  var reloadDest = after || function () { loadFolderExplorer(destPath, null, false); };
+  var srcDir = cb.item.path.replace(/\/[^\/]*$/, '');
+  if (cb.mode === 'cut' && srcDir === destPath) { showSaveToast(false, '同じ フォルダーには 移せません'); return; }
   var srcItem = cb.item;
   showSaveToast(null, (cb.mode === 'copy' ? 'コピー' : '移動') + '中...');
   if (cb.mode === 'copy') {
@@ -28555,7 +28606,7 @@ function _folderPaste(destPath) {
         if (!r.ok) throw new Error('コピー先フォルダー取得失敗 (' + r.status + ')');
         return r.json();
       }).then(function(destFolder) {
-        return fetch('https://graph.microsoft.com/v1.0/drives/' + DRIVE_ID + '/items/' + srcItem.id + '/copy', {
+        return fetch('https://graph.microsoft.com/v1.0/drives/' + DRIVE_ID + '/items/' + srcItem.id + '/copy?@microsoft.graph.conflictBehavior=rename', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
           body: JSON.stringify({ parentReference: { driveId: DRIVE_ID, id: destFolder.id } })
@@ -28564,7 +28615,7 @@ function _folderPaste(destPath) {
     }).then(function(r) {
       if (r.ok || r.status === 202) {
         showSaveToast(true, 'コピーしました');
-        setTimeout(function() { loadFolderExplorer(destPath, null, false); }, 1800);
+        setTimeout(reloadDest, 1800);
       } else {
         return r.json().then(function(e){ throw new Error(e.error ? e.error.message : r.status); });
       }
@@ -28588,9 +28639,9 @@ function _folderPaste(destPath) {
       });
     }).then(function(r) {
       if (r.ok) {
-        _folderClipboard = null;
+        _folderClipboard = null; _clipBarRender();
         showSaveToast(true, '移動しました');
-        loadFolderExplorer(destPath, null, false);
+        reloadDest();
       } else {
         return r.json().then(function(e){ throw new Error(e.error ? e.error.message : r.status); });
       }

@@ -901,7 +901,7 @@ var KM = (function(){
     Object.keys(p).forEach(function(k){ var q = p[k]; if (!q || q.visible === false || q.grp !== 'fence' || kanaQ(q)) return;
       var L = Math.max(q.w, q.d); if (L > mx + 0.5) ng.push(q.name + '：長さ ' + r1(L) + ' は 上限 ' + mx + ' を ' + r1(L - mx) + ' mm 超える（割り方を 決めて ください）'); });
   }
-  // ── 石塔設置枠（2026-12-05 本人）＝外柵の 内側：左右は 腰石横の 内の 面、奥は 腰石後の 前の 面、前は 階段（腰石前）の 後ろの 面。
+  // ── 石塔設置枠（2026-12-05 本人）＝外柵の 内側：左右は 腰石横の 内の 面、奥は 腰石後の 前の 面、前は 中仕切の 後ろ＋かかり 30（無ければ 階段・腰石前の 後ろの 面）。
   // 塔婆立が 無い 墓所は 腰石後の 後ろの 端まで（ext）。座標は 箱（boxes：+z が 前）
   function wakuOf(data, st, p, boxes){
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence]; if (!f || !f.set) return null;
@@ -913,7 +913,8 @@ var KM = (function(){
     var all = ks.map(function(k){ return boxes[k]; }), X0 = Math.min.apply(null, all.map(function(b){ return b.x0; })), X1 = Math.max.apply(null, all.map(function(b){ return b.x1; })), Z1 = Math.max.apply(null, all.map(function(b){ return b.z1; }));
     var L = sd.filter(function(k){ var b = boxes[k]; return (b.x0 + b.x1) / 2 < (X0 + X1) / 2; }), R = sd.filter(function(k){ var b = boxes[k]; return (b.x0 + b.x1) / 2 >= (X0 + X1) / 2; });
     var x0 = L.length ? Math.max.apply(null, L.map(function(k){ return boxes[k].x1; })) : X0, x1 = R.length ? Math.min.apply(null, R.map(function(k){ return boxes[k].x0; })) : X1;
-    var z1 = fr.length ? Math.min.apply(null, fr.map(function(k){ return boxes[k].z0; })) : Z1, y = Math.max.apply(null, bk.map(function(k){ return boxes[k].y1; }));
+    // 前＝中仕切（階段の 2 段目）が あれば その 後ろの 面＋拝石の かかり 30（2026-12-05 本人「中仕切の 石 全体では なく、拝石が かかる 30 mm 部分のみ」）。無ければ 階段（腰石前）の 後ろの 面
+    var nk = nm(/^中仕切/), z1 = nk.length ? Math.min.apply(null, nk.map(function(k){ return boxes[k].z0; })) + jointOf(st).kakari : fr.length ? Math.min.apply(null, fr.map(function(k){ return boxes[k].z0; })) : Z1, y = Math.max.apply(null, bk.map(function(k){ return boxes[k].y1; }));
     var toba = Object.keys(p).some(function(k){ return p[k].visible !== false && boxes[k] && tobaQ(p[k]); });
     return { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0), y:r1(y), toba:toba, ext:toba ? null : { z0:r1(zb), D:r1(z1 - zb) } };
   }

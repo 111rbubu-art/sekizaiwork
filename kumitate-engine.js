@@ -334,7 +334,7 @@ var KM = (function(){
     Object.keys(p).forEach(function(k){ p0[k] = { w:p[k].w, d:p[k].d, h:p[k].h }; });   // きまりで 大きさが 変わったかを 見る ため（v0.8.25）
     stretchSets(data, st, p, notes);
     var ff = fitFence(data, st, p, ng);
-    var chg = []; fenceManual(data, st, p); var kdy = karotoRule(data, st, p, chg); jointFence(data, st, p, chg);
+    var chg = []; towerFit(data, st, p, chg); fenceManual(data, st, p); var kdy = karotoRule(data, st, p, chg); jointFence(data, st, p, chg);
     fitHitNg(ff, p, ng);
     placeOnSet(data, st, p, ff, kdy);
     var early = preTower(st, p);
@@ -804,6 +804,50 @@ var KM = (function(){
     return { id:fs.id, W:c.W, D:c.D, H:c.H, dW:dW, dD:dD, dH:dH, hitP:hitP };
   }
 
+  // ── 外柵の ない 石塔の セットを 敷地に 合わせる（v0.8.148 本人「自動計算は 敷地と 接して いる 部材を 対象に。ここでは 芝台」）──
+  // st.tfit[セットの id] = { W, D }（［▶ 自動で 設計する］が 入れる）。セットの 図面の 座標（左・前・下）で 決める：
+  //  ① 敷地に 接する 石＝地面に 置く 石で、セットの 外の 輪郭（左・右・前・後）に 接する もの（芝台前・横・後、拝石）
+  //  ② 接する 石は 向き（左右・前後）ごとに：両側が 輪郭か 接する 石に つながる＝輪郭の 中で 並ぶ 石。真ん中を またげば 伸ばす（芝台前・後の 幅、芝台横の 奥行）、
+  //     またがなければ その 側に ついて 動く（右の 芝台横・芝台後）。片側だけ つながる＝その 側に ついて 動く、どちらも なし＝真ん中に ついて 動く（拝石の 左右）
+  //  ③ 接しない 石（中台・上台・竿・水鉢・香炉 …）は 大きさを 変えない。触れ合う もの どうしを ひと まとまりに し、下で 支える 接する 石が 1 つなら その 石に、
+  //     いくつも なら 真ん中に ついて 動く（香炉は 拝石に、中台・水鉢 などは 真ん中に）
+  function towerFit(data, st, p, chg){
+    var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence]; if (f && f.set) return null;   // 外柵の セットが ある ときは 外柵（fitFence）が 合わせる
+    var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set; if (!ts || !ts.size) return null;
+    var c = st.tfit && st.tfit[ts.id]; if (!c || !(c.W > 0) || !(c.D > 0)) return null;
+    var S = { x:ts.size.W, z:ts.size.D }, dl = { x:r1(c.W - S.x), z:r1(c.D - S.z) }; if (!dl.x && !dl.z) return null;
+    var B = {}, ring = {}, ks = [];
+    Object.keys(v.parts || {}).forEach(function(k){ var q = p[k], o = v.parts[k]; if (!q || !q.setAt) return; var a = q.setAt;
+      B[k] = { x0:a.x, x1:a.x + o.w, y0:a.y || 0, y1:(a.y || 0) + o.h, z0:a.z, z1:a.z + o.d }; ks.push(k);
+      if (B[k].y0 <= 1 && !kanaQ(q) && (a.x <= 1 || B[k].x1 >= S.x - 1 || a.z <= 1 || B[k].z1 >= S.z - 1)) ring[k] = 1; });
+    function ov(a, b, X){ return Math.min(a[X + '1'], b[X + '1']) - Math.max(a[X + '0'], b[X + '0']); }
+    var mv = {};   // 鍵 → { x:{ s:ずれ, g:伸び }, z:{…} }
+    Object.keys(ring).forEach(function(k){ var b = B[k], m = mv[k] = {};
+      ['x', 'z'].forEach(function(A){ var O = A === 'x' ? 'z' : 'x', D = dl[A], lo = b[A + '0'] <= 1, hi = b[A + '1'] >= S[A] - 1;
+        Object.keys(ring).forEach(function(j){ if (j === k || ov(b, B[j], O) <= 1) return;
+          var gl = b[A + '0'] - B[j][A + '1'], gh = B[j][A + '0'] - b[A + '1'];
+          if (gl >= -1 && gl <= 30) lo = true; if (gh >= -1 && gh <= 30) hi = true; });
+        var mid = S[A] / 2, cen = (b[A + '0'] + b[A + '1']) / 2;
+        if (lo && hi) m[A] = b[A + '0'] < mid - 1 && b[A + '1'] > mid + 1 ? { s:0, g:D } : { s:cen < mid ? 0 : D, g:0 };
+        else m[A] = { s:lo ? 0 : hi ? D : D / 2, g:0 }; }); });
+    // 接しない 石の まとまり（触れ合う・積む＝30 mm 以内）
+    var rest = ks.filter(function(k){ return !ring[k]; }), grp = {}, gid = 0;
+    function near(a, b){ var X = ['x', 'y', 'z'], g = X.map(function(A){ return -ov(a, b, A); }); return g.filter(function(x){ return x > 30; }).length === 0 && g.filter(function(x){ return x > -1; }).length <= 1; }
+    rest.forEach(function(k){ if (grp[k] != null) return; var st2 = [k]; grp[k] = ++gid;
+      while (st2.length) { var a = st2.pop(); rest.forEach(function(j){ if (grp[j] == null && near(B[a], B[j])) { grp[j] = gid; st2.push(j); } }); } });
+    var gm = {};
+    for (var g = 1; g <= gid; g++) { var sup = {};
+      rest.forEach(function(k){ if (grp[k] !== g) return; Object.keys(ring).forEach(function(j){ if (Math.abs(B[k].y0 - B[j].y1) <= 1 && ov(B[k], B[j], 'x') > 1 && ov(B[k], B[j], 'z') > 1) sup[j] = 1; }); });
+      var sl = Object.keys(sup);
+      gm[g] = sl.length === 1 ? { x:{ s:mv[sl[0]].x.s + mv[sl[0]].x.g / 2, g:0 }, z:{ s:mv[sl[0]].z.s + mv[sl[0]].z.g / 2, g:0 } } : { x:{ s:dl.x / 2, g:0 }, z:{ s:dl.z / 2, g:0 } }; }
+    rest.forEach(function(k){ mv[k] = gm[grp[k]]; });
+    var out = { W:c.W, D:c.D, dW:dl.x, dD:dl.z, parts:[] };
+    ks.forEach(function(k){ var q = p[k], b = B[k], m = mv[k]; if (!m) return;
+      var w = r1(q.w + m.x.g), d = r1(q.d + m.z.g), x = b.x0 + m.x.s, z = b.z0 + m.z.s;
+      if (m.x.g || m.z.g) { out.parts.push(k); chg.push(q.name + ' ' + [m.x.g ? '幅 ' + q.w + ' → ' + w : '', m.z.g ? '奥行 ' + q.d + ' → ' + d : ''].filter(Boolean).join('・') + '（敷地に 接する）'); }
+      p[k] = Object.assign({}, q, { w:w, d:d, offX:r1(x - c.W / 2), offZ:r1(c.D / 2 - (z + d)) }); });
+    return out;
+  }
   // 外柵を 合わせて ぶつかった 組（fitFence の hitP）を、手で 動かした 位置（st.mv・st.over）と 目地の きまりの あとで 見直す。
   // まだ ぶつかって いる 組だけ ✕。前は 手で 動かす 前の 位置で 見て いて、敷石を 10 寄せて 目地 6 に しても「横 4 mm ぶつかる」と 出た（v0.8.90）
   function fitHitNg(ff, p, ng){
@@ -1088,6 +1132,11 @@ var KM = (function(){
         if (dW < 0 || dD0 < 0) say(2, '敷地が 足りない：' + (dW < 0 ? '間口 ' + (-dW) + ' mm ' : '') + (dD0 < 0 ? '奥行 ' + (-dD0) + ' mm' : '') + '（外柵 ' + fs.size.W + '×' + fs.size.D + '）');
         else if (dW > 0 || dD0 > 0) say(1, '敷地が 余る：' + (dW > 0 ? '間口 ' + dW + ' mm ' : '') + (dD0 > 0 ? '奥行 ' + dD0 + ' mm' : '') + '（この 外柵は 伸びない）');
       }
+      // 外柵の セットが ない 石塔の セット：敷地に 接する 部材（芝台）を 敷地の 大きさに（v0.8.148）
+      if (!fs && ts && ts.size && tk !== 'none') {
+        s2.tfit = clone(st.tfit || {}); s2.tfit[ts.id] = { W:s2.site.W, D:s2.site.D };
+        if (s2.site.W !== ts.size.W || s2.site.D !== ts.size.D) changes.push('石塔 ' + ts.size.W + '×' + ts.size.D + ' → ' + s2.site.W + '×' + s2.site.D + '（敷地に 接する 部材の 大きさを 変え、ほかは 真ん中に ついて 動く）');
+      }
       // 石塔の 奥行：外柵の 置き場所（後ろ z・前の 限り front）に 入るか。入らなければ 伸び縮みの ある セットだけ 縮める（伸ばしは しない）
       var sd = ts && ts.stretch && ts.stretch.depth;
       if (pl && ts && ts.size && pl.front != null) {
@@ -1120,7 +1169,7 @@ var KM = (function(){
       if (ft && ff) { var ov = Math.max(ff.x0 - ft.x0, ft.x1 - ff.x1, ff.z0 - ft.z0, ft.z1 - ff.z1);
         if (ov > 0.5) say(2, '石塔が 外柵の 外へ ' + r1(ov) + ' mm はみ出す'); }
       var sg = saiGroups(res);
-      out.push({ tower:tk, fence:fk, label:(f.label || fk) + ' ＋ ' + (t.label || tk || '石塔 なし'), lv:lv, notes:notes, changes:changes, fit:fs && fs.fit ? s2.fit[fs.id] : null, fenceId:fs && fs.fit ? fs.id : '', adj:s2.site.adj || 0, sai:sg.tower + sg.fence, hits:res.hits.length, cur:tk === st.sel.tower && fk === st.sel.fence });
+      out.push({ tower:tk, fence:fk, label:(f.label || fk) + ' ＋ ' + (t.label || tk || '石塔 なし'), lv:lv, notes:notes, changes:changes, fit:fs && fs.fit ? s2.fit[fs.id] : null, fenceId:fs && fs.fit ? fs.id : '', tfit:s2.tfit && ts ? s2.tfit[ts.id] || null : null, towerId:ts ? ts.id : '', adj:s2.site.adj || 0, sai:sg.tower + sg.fence, hits:res.hits.length, cur:tk === st.sel.tower && fk === st.sel.fence });
     }); });
     out.sort(function(a, b){ return a.lv - b.lv || (b.cur ? 1 : 0) - (a.cur ? 1 : 0) || a.sai - b.sai; });
     return out;

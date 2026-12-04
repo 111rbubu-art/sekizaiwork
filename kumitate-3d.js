@@ -29,6 +29,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   var jMeshes = [], JM = null;   // 砂利の 板（押して 外す ため）
   var meshes = [], ancMeshes = [], alive = true, fitted = false, last = null, viewName = '3d';
   var badMat = new THREE.MeshBasicMaterial({ color:0xd92020, transparent:true, opacity:0.32, depthWrite:false, side:THREE.DoubleSide }), badLine = new THREE.LineBasicMaterial({ color:0xb42020 });
+  var jmMat = new THREE.MeshBasicMaterial({ color:0x06b6d4, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide }), jmLine = new THREE.LineBasicMaterial({ color:0x0e7490 }), jmWMat = new THREE.MeshBasicMaterial({ color:0xf59e0b, transparent:true, opacity:0.4, depthWrite:false, side:THREE.DoubleSide }), jmWLine = new THREE.LineBasicMaterial({ color:0xb45309 });
   var lineMat = new THREE.LineBasicMaterial({ color:0x1a1a1a }), darkLine = new THREE.LineBasicMaterial({ color:0x9aa0a8 }), selMat = new THREE.LineBasicMaterial({ color:0xe07a1f }), selDash = new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:14, gapSize:10 }), hitMat = new THREE.LineBasicMaterial({ color:0xd92020 });
 
   function size(){ var w = box.clientWidth || 300, h = box.clientHeight || 300; renderer.setSize(w, h, false); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px'; cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
@@ -36,7 +37,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
 
   // 線のみ の 線の 色：ソリッドの 色の まま。明るい 色（黄・既製品の 灰 など）は 白い 地で 見える ように 少し 濃く
   function colLine(c){ var q = c.getHSL({}), cc = c.clone(); if (q.l > 0.5) cc.setHSL(q.h, q.s, 0.5); return new THREE.LineBasicMaterial({ color:cc }); }
-  function clear(){ wtMap = new WeakMap(); var keep = [lineMat, darkLine, selMat, selDash, hitMat, badMat, badLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) c.material.dispose(); }); } meshes = []; jMeshes = []; ancMeshes = []; }
+  function clear(){ wtMap = new WeakMap(); var keep = [lineMat, darkLine, selMat, selDash, hitMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) c.material.dispose(); }); } meshes = []; jMeshes = []; ancMeshes = []; }
 
   // 形の ある 部材の 立体（CSG・面の ならし・かどの 線）は 重いので、形が 同じ 間は 作り直さない。
   // 選ぶ・敷地を 打つ などで update が 来ても、形の 中身（JSON）が 同じなら 前に 作った 形を 写して 色と 線だけ 付け直す
@@ -182,14 +183,23 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     }
     if (site && site.W > 20 && site.D > 20) {
       // 設置寸法 ちょうどに 描く（v0.8.77 本人「青の 線が 敷地では？ 部材が はみ出て 見える」。前は 各辺 10 mm 内側＝W−20・D−20 で、外柵の 外の 面が 線より 外に 見えて いた）
-      var ol = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(site.W, site.D)), new THREE.LineBasicMaterial({ color:0x3355aa }));
+      var ol = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(site.W, site.D)), new THREE.LineBasicMaterial({ color:0x1f1f1f }));
       ol.rotation.x = -Math.PI / 2; ol.position.y = 2; ol.renderOrder = 2; group.add(ol);
+      // 敷地を 目立たせる（v0.8.148 本人「敷地の 範囲を 目立つ ように」）：中を 薄い 青で 塗り、外側に 太い 帯（石の 外なので 隠れない）、前に「敷地 W × D」の 札
+      // 色は 部材の グループの 12 色と 重ならない ように 黒と 黄の しま（工事の 区画の 印）
+      var sf = new THREE.Mesh(new THREE.PlaneGeometry(site.W, site.D), new THREE.MeshBasicMaterial({ color:0xfde047, transparent:true, opacity:0.22, depthWrite:false }));
+      sf.rotation.x = -Math.PI / 2; sf.position.y = 0.5; sf.renderOrder = 1; group.add(sf);
+      var bw = Math.max(25, Math.min(60, Math.max(site.W, site.D) / 40)), bm = new THREE.MeshBasicMaterial({ map:stripeTex() });
+      [[0, site.D / 2 + bw / 2, site.W + bw * 2, bw], [0, -site.D / 2 - bw / 2, site.W + bw * 2, bw], [site.W / 2 + bw / 2, 0, bw, site.D], [-site.W / 2 - bw / 2, 0, bw, site.D]].forEach(function(q){
+        var bm2 = bm.clone(); bm2.map = bm.map.clone(); bm2.map.needsUpdate = true; bm2.map.repeat.set(Math.max(q[2], q[3]) / (bw * 2), 1); if (q[3] > q[2]) bm2.map.rotation = Math.PI / 2;
+        var bd = new THREE.Mesh(new THREE.PlaneGeometry(q[2], q[3]), bm2); bd.rotation.x = -Math.PI / 2; bd.position.set(q[0], 1.5, q[1]); bd.renderOrder = 2; group.add(bd); });
+      var sl = textSprite('敷地 ' + Math.round(site.W) + ' × ' + Math.round(site.D), '#1f1f1f', '#fde047'); sl.center.set(0.5, 1); sl.position.set(0, 2, site.D / 2 + bw * 1.6); group.add(sl);
     }
     // 合わない 所（拝石が 中仕切に かかる 長さ・開口部 など）：赤い 半透明の 箱と 文字（v0.8.23）
     (r.zones || []).forEach(function(z){
       var w = Math.max(2, z.x1 - z.x0), h = Math.max(2, z.y1 - z.y0), d = Math.max(2, z.z1 - z.z0), g = new THREE.BoxGeometry(w, h, d);
-      var m = new THREE.Mesh(g, badMat); m.position.set(z.x0 + w / 2, z.y0 + h / 2, z.z0 + d / 2); m.renderOrder = 5; group.add(m);
-      var e = new THREE.LineSegments(new THREE.EdgesGeometry(g), badLine); e.position.copy(m.position); group.add(e);
+      var m = new THREE.Mesh(g, z.jm ? (z.jm === 2 ? jmWMat : jmMat) : badMat); m.position.set(z.x0 + w / 2, z.y0 + h / 2, z.z0 + d / 2); m.renderOrder = 5; group.add(m);   // 目地（z.jm）は 水色・違う 目地は 橙の 半透明（v0.8.148）
+      var e = new THREE.LineSegments(new THREE.EdgesGeometry(g), z.jm ? (z.jm === 2 ? jmWLine : jmLine) : badLine); e.position.copy(m.position); group.add(e);
       if (z.label) { var sp = textSprite(z.label); sp.position.set(z.x0 + w / 2, z.y1 + 30, z.z0 + d / 2); group.add(sp); }
     });
     // 作り直した 部材の 位置を すぐ 当たり判定に 効かせる（次の 描画を 待たない）。ダブルクリックの 1 回目で 作り直すと、2 回目が 古い 位置（原点）で 当たって ちがう 部材に なって いた（2026-11-11）
@@ -392,6 +402,12 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   controls.addEventListener('change', function(){ dirty = true; });
   (function loop(){ if (!alive) return; requestAnimationFrame(loop); if (controls.update()) dirty = true; if (dirty) { if (LT.follow) placeLight(); dirty = false; renderer.render(scene, cam); if (tags.length) tagsPlace(); } })();
   // 3D の 中の 文字（赤い 札）。画面の 大きさで 一定
+  // 敷地の 帯の しま（黒と 黄・斜め）
+  var STRIPE = null;
+  function stripeTex(){ if (STRIPE) return STRIPE; var c = document.createElement('canvas'); c.width = 64; c.height = 32; var x = c.getContext('2d');
+    x.fillStyle = '#fde047'; x.fillRect(0, 0, 64, 32); x.fillStyle = '#1f1f1f';
+    [-32, 0, 32, 64].forEach(function(o){ x.beginPath(); x.moveTo(o, 32); x.lineTo(o + 16, 32); x.lineTo(o + 32, 0); x.lineTo(o + 16, 0); x.closePath(); x.fill(); });
+    STRIPE = new THREE.CanvasTexture(c); STRIPE.wrapS = STRIPE.wrapT = THREE.RepeatWrapping; STRIPE.colorSpace = THREE.SRGBColorSpace; STRIPE.center.set(0.5, 0.5); return STRIPE; }
   function textSprite(txt, bg, fg){
     var c = document.createElement('canvas'), x = c.getContext('2d'), fs = 30; x.font = 'bold ' + fs + 'px sans-serif';
     var tw = Math.ceil(x.measureText(txt).width) + 28; c.width = tw; c.height = fs + 22; x = c.getContext('2d'); x.font = 'bold ' + fs + 'px sans-serif';

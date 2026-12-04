@@ -162,6 +162,8 @@ export function chaDirs(shape, P, fl){ var out = null;
 function mirP(q, n, o){ var k = 2 * ((q[0] - o[0]) * n[0] + (q[1] - o[1]) * n[1] + (q[2] - o[2]) * n[2]) / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); return [q[0] - k * n[0], q[1] - k * n[1], q[2] - k * n[2]]; }
 // 面の 削除（段階 3・v0.9.135）：選んだ 面の しるし（種類・まん中・面積）と、別の 形に 同じ 面が あるか
 export function faceSig(shape, k){ var f = shape.faces[k]; if (!f) return null; var c = f.center; return { t:f.geomType, c:[c.x, c.y, c.z], a:R.measureArea(f) }; }
+// 中に 閉じた すき間（殻が 2 つ 以上）：面の 削除で 穴を 埋めた のに あとの 手順の 掘りが 中に 残る のを 見分ける（v0.9.157）
+export function shellN(shape){ var oc = R.getOC(), ex = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE), n = 0; try { while (ex.More()) { n++; ex.Next(); } } finally { try { ex.delete(); } catch (e) {} } return n; }
 export function hasFace(shape, sg){ return shape.faces.some(function(f){ if (f.geomType !== sg.t) return false; var c = f.center; if (Math.hypot(c.x - sg.c[0], c.y - sg.c[1], c.z - sg.c[2]) > 0.5) return false;
   return Math.abs(R.measureArea(f) - sg.a) <= Math.max(1, sg.a * 0.01); }); }
 // 押し引き（Fusion の 押し引き・v0.9.137）：op = { t:'pp', pl:{ o, x, n }, c:[u, v], d }。面の 平面 pl に 乗る 平らな 面の うち、

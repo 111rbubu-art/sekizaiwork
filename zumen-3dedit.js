@@ -216,6 +216,7 @@ export function create(ctx){
     if (ci) st.buf = tg.value;
     if (e.key === 'Escape') { if (ci) tg.blur(); st.pick = null; end('*キャンセル*'); return true; }
     if (e.key === 'Enter' || (e.key === ' ' && !(st.phase === 'shape' && /,$/.test(st.buf)))) { if (ci) { tg.value = ''; tg.blur(); } enter(); return true; }
+    if (e.key === 'Delete' && ci && !tg.value && !st.cmd && st.pick) { delFace(); return true; }   // v0.9.157：コマンド欄に 文字が 入って いない ときは Delete＝面の 削除（前は コマンド欄に 字を 打つ 所が 先に 取って いた）
     if (ci) return false;   // コマンド欄で 打って いる 文字は そのまま
     if (e.key === 'Backspace') { st.buf = st.buf.slice(0, -1); ctx.buf(st.buf); return true; }
     if ((e.key === 'Delete' || e.key === 'Backspace' && !st.buf) && !st.cmd && st.pick) { delFace(); return true; }
@@ -289,13 +290,24 @@ export function create(ctx){
     var m = ctx.getM(), sv = m.comps[0].views, C = [], i = 0; try { C = heals(sv, I.shape.faces[k], pk.n || faceN(I.shape.faces[k])); } catch (e) { C = []; } C = C.concat(cands()); ctx.prompt('面を 作った ものを 探して います…（' + C.length + ' 個）');
     (function next(){
       if (i >= C.length) { ctx.prompt('この 面は 元の 形（外形）の 面なので 消せません。外形は 2D の 図で 直して［🧊 2D 図面から 3D モデルを 作る］'); return; }
-      var cd = C[i++], gone = false; try { gone = !ctx.mod.hasFace(ctx.mod.occBuild(cd.k === 'heal' ? healed(sv, cd) : without(sv, cd), m.W, m.D, m.H), sg); } catch (e) { gone = false; }
+      var cd = C[i++], gone = false, w = null, drop = [];
+      try { w = cd.k === 'heal' ? healed(sv, cd) : without(sv, cd);
+        // v0.9.157：外した ために 作れなく なった あとの 手順（穴を 消すと その 穴の 底を 押し引きした 手順 など）は 一緒に 外す（本人「円筒を 削除 できない」：
+        //   コピーした 部材の 穴＝図の 穴＋3D で 深く した 手順 → 前は 作れない ので 候補から 落ち「元の 形の 面」と 出て いた）
+        for (var g = 0; g < 8; g++) { try { gone = !ctx.mod.hasFace(ctx.mod.occBuild(w, m.W, m.D, m.H), sg); break; }
+          catch (e) { var oi = e && e.op; if (cd.k === 'heal' || typeof oi !== 'number' || !w.ops || !w.ops[oi]) { gone = false; break; }
+            drop.push(label(w.ops[oi])[0]); w.ops.splice(oi, oi + 1 < w.ops.length && w.ops[oi + 1].t === 'mir' ? 2 : 1); } }
+        // 埋めた 穴の 中に あとの 手順（鏡像で 写した 押し引き など）の 掘りが 閉じた すき間で 残る ときは、すき間が 無く なる 手順を 1 つ 外す
+        if (gone && cd.k !== 'heal' && ctx.mod.shellN && w.ops && w.ops.length) { var sn0 = ctx.mod.shellN(I.shape), sh = ctx.mod.occBuild(w, m.W, m.D, m.H);
+          if (ctx.mod.shellN(sh) > sn0) { var fx = false; for (var j = w.ops.length - 1; j >= 0 && !fx; j--) { var o2 = w.ops[j]; if (!o2 || o2.off || o2.t === 'sk') continue;
+              var w3 = JSON.parse(JSON.stringify(w)); w3.ops.splice(j, 1); try { var s3 = ctx.mod.occBuild(w3, m.W, m.D, m.H); if (ctx.mod.shellN(s3) <= sn0 && !ctx.mod.hasFace(s3, sg)) { drop.push(label(o2)[0]); w = w3; fx = true; } } catch (e) {} }
+            if (!fx) gone = false; } } } catch (e) { gone = false; }
       if (!gone) { setTimeout(next, 0); return; }
       if (cd.k === 'heal') { applyV(function(v){ cd.fn(v); v.rev = (v.rev || 0) + 1; }, '面を 消しました＝' + cd.nm + 'を 両どなりの 辺を 伸ばして 角に しました（Ctrl+Z で 戻す）'); return; }
       var lp = cd.k !== 'v' ? '手順 ' + (cd.i + 2) + '（' + label(ops()[cd.i])[0] + '）' : '';
       var lb = cd.k === 'op' ? lp : cd.k === 'opk' ? lp + ' の 形 1 つ' : cd.k === 'ope' ? lp + ' の 辺 1 本' : cd.k === 'opm' ? lp + ' の 鏡像の 元の 側' : '図の ' + cd.nm;
-      applyV(function(v){ var w = without(v, cd); Object.keys(v).forEach(function(x){ delete v[x]; }); Object.keys(w).forEach(function(x){ v[x] = w[x]; }); if (cd.k === 'v') v.rev = (v.rev || 0) + 1; },
-        '面を 消しました＝' + lb + ' を 消しました（Ctrl+Z で 戻す）');
+      var W2 = JSON.stringify(w); applyV(function(v){ var w2 = JSON.parse(W2); Object.keys(v).forEach(function(x){ delete v[x]; }); Object.keys(w2).forEach(function(x){ v[x] = w2[x]; }); if (cd.k === 'v') v.rev = (v.rev || 0) + 1; },
+        '面を 消しました＝' + lb + ' を 消しました' + (drop.length ? '（それで 作れなく なった 手順も 外しました：' + drop.join('・') + '）' : '') + '（Ctrl+Z で 戻す）');
     })();
   }
 

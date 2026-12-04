@@ -4,7 +4,7 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.150';
+import * as OCC from './zumen-occ.js?v=0.9.157';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
@@ -24,6 +24,7 @@ export function evalNum(x, W, Dd, H){ return OCC.evalNum(x, W, Dd, H); }
 export function occBuild(v, W, Dd, H){ return OCC.viewsShape(v, W, Dd, H); }
 export function faceSig(shape, k){ return OCC.faceSig(shape, k); }
 export function hasFace(shape, sg){ return OCC.hasFace(shape, sg); }
+export function shellN(shape){ return OCC.shellN ? OCC.shellN(shape) : 1; }   // 中の すき間（v0.9.157）
 export function planeFaceBox(shape, n, c, P){ return OCC.planeFaceBox ? OCC.planeFaceBox(shape, n, c, P) : null; }   // 寸法が 3D に ついて 来る（v0.9.150）
 export function camOf(view){ return OCC.camOf ? OCC.camOf(view) : null; }
 export function chaDirs(shape, P, fl){ return OCC.chaDirs ? OCC.chaDirs(shape, P, fl) : null; }   // 不均等の 面取りの ●（v0.9.144）

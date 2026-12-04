@@ -362,7 +362,7 @@ var KM = (function(){
     // 大きさを 変更で 引いた 面の ぶん 位置を ずらす（st.osh = { 鍵:{ x, z } }。右だけ・前だけ 伸ばす ため。v0.8.28）
     Object.keys(st.osh || {}).forEach(function(k){ var o = st.osh[k], q = p[k]; if (!q || !o || early[k]) return;
       p[k] = Object.assign({}, q, { offX:r1((q.offX || 0) + (+o.x || 0)), offY:r1((q.offY || 0) + (+o.y || 0)), offZ:r1((q.offZ || 0) + (+o.z || 0)) }); });   // y＝点で 移動の 高さ（v0.8.67）
-    splitLong(st, p, chg);
+    splitLong(st, p, ng);
     syncShapes(p, st);
     p = applyPos(data.knowhow || [], p, data.anchors || {}, site, data, st.sel, errs);
     var boxes = {};
@@ -893,23 +893,13 @@ var KM = (function(){
       ng.push(P.name + ' と ' + Q.name + ' が ぶつかる（' + (ox <= oz ? '横 ' + r1(ox) : '奥行 ' + r1(oz)) + ' mm。位置を 調整）'); });
   }
 
-  // ── 1 本の 石の 長さに 上限（墓所ごと st.site.maxLen。2026-12-04 本人「超えたら 2 本に 割る」）──
-  // 外柵の 石で 幅か 奥行が 上限を 超える ものを 長い 向きで 割る（真ん中・継ぎ目は 目地 横）。割った 2 本目からは 鍵＋'_s2' …、名前に（1/2）
-  function splitLong(st, p, chg){
+  // ── 1 本の 石の 長さに 上限（墓所ごと st.site.maxLen）──
+  // 2026-12-05 本人「今の 部材を 縮めて 2 個に すると 階段の 面取りや 合わせ面の 磨きの 指示が おかしく なるので 違う。細かい ルールが ある」
+  // → 割り方の ルールを 聞く まで 割らない。上限を 超える 外柵の 石は ✕ と 何 mm だけ（v0.8.150）
+  function splitLong(st, p, ng){
     var mx = +((st.site || {}).maxLen); if (!(mx > 0)) return;
-    var jt = jointOf(st).h;
-    Object.keys(p).forEach(function(k){ var q = p[k]; if (!q || q.visible === false || q.grp !== 'fence' || kanaQ(q) || q.rot || q.tilt || q.roll) return;
-      var A = q.w >= q.d ? 'w' : 'd', L = q[A]; if (!(L > mx + 0.5)) return;
-      var n = Math.ceil((L + jt) / (mx + jt)), net = L - jt * (n - 1), base = Math.floor(net / n), rem = r1(net - base * n), at = A === 'w' ? (q.offX || 0) : (q.offZ || 0), sz = [];
-      for (var i = 0; i < n; i++) sz.push(base + (i < Math.floor(rem) ? 1 : 0));   // 1 mm 単位（余りの mm は 前の 石から 1 ずつ）
-      sz[0] = r1(sz[0] + net - sz.reduce(function(a, b){ return a + b; }, 0));   // 小数の 残りは 1 本目に
-      chg.push(q.name + ' ' + L + ' → ' + n + ' 本（' + sz.join('＋') + '・目地 ' + jt + '。長さの 上限 ' + mx + '）');
-      sz.forEach(function(len, i){ var nk = i ? k + '_s' + (i + 1) : k, o = Object.assign({}, q);
-        o[A] = len; o.name = q.name + '（' + (i + 1) + '/' + n + '）'; o.split = { of:k, i:i, n:n };
-        if (A === 'w') o.offX = r1(at); else o.offZ = r1(at);
-        if (q.shape && q.shape.params) { var nd = clone(q.shape); var P = A === 'w' ? 'W' : 'D'; if (nd.params[P]) nd.params[P].value = len; o.shape = nd; }
-        if (i) { delete o.jobShape; o.no = String(q.no || '') + '-' + (i + 1); }
-        p[nk] = o; at += len + jt; }); });
+    Object.keys(p).forEach(function(k){ var q = p[k]; if (!q || q.visible === false || q.grp !== 'fence' || kanaQ(q)) return;
+      var L = Math.max(q.w, q.d); if (L > mx + 0.5) ng.push(q.name + '：長さ ' + r1(L) + ' は 上限 ' + mx + ' を ' + r1(L - mx) + ' mm 超える（割り方を 決めて ください）'); });
   }
   // ── 石塔設置枠（2026-12-05 本人）＝外柵の 内側：左右は 腰石横の 内の 面、奥は 腰石後の 前の 面、前は 階段（腰石前）の 後ろの 面。
   // 塔婆立が 無い 墓所は 腰石後の 後ろの 端まで（ext）。座標は 箱（boxes：+z が 前）
@@ -927,17 +917,17 @@ var KM = (function(){
     var toba = Object.keys(p).some(function(k){ return p[k].visible !== false && boxes[k] && tobaQ(p[k]); });
     return { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0), y:r1(y), toba:toba, ext:toba ? null : { z0:r1(zb), D:r1(z1 - zb) } };
   }
-  // 石塔の セットの 必要な 奥行（拝石・開口 込み）と 最小設置奥行（S.waku = { need, min }。無ければ 芝台の 奥行＋（開口 か 拝石の 奥行の 長い 方）、最小は 伸び縮みの 範囲から）
+  // 石塔の セットの 必要な 奥行（拝石・開口 込み）と 最小設置奥行（S.waku = { need, min }。無ければ 芝台の 奥行＋拝石（最小 開口＋かかり 30。セットの 拝石が 長ければ それ）、最小は 伸び縮みの 範囲から）
   function towerNeed(data, st, tk){
     var t = (data.partsData.TOWER_VARIANTS || {})[tk], ts = t && t.set; if (!ts || !ts.size) return null;
     var w = ts.waku || {}, hai = 0, z0 = Infinity, z1 = -Infinity, op = jointOf(st).open;
     Object.keys(t.parts || {}).forEach(function(k){ var q = t.parts[k], a = q.setAt; if (!a || (a.y || 0) > 0.5 || kanaQ(q)) return;
       if (/^拝石(?!台)/.test(q.name || '')) { hai = Math.max(hai, q.d); return; }
       z0 = Math.min(z0, a.z); z1 = Math.max(z1, a.z + q.d); });
-    var shiba = z1 > z0 ? r1(z1 - z0) : ts.size.D, calc = r1(shiba + Math.max(op, hai)),   // 拝石は 開口の 上に かかる ので 開口と 拝石の 長い 方（v0.8.149）
+    var hmin = r1(op + jointOf(st).kakari), shiba = z1 > z0 ? r1(z1 - z0) : ts.size.D, calc = r1(shiba + Math.max(hmin, hai)),   // 拝石は 開口の 上に かかる：最小の 拝石＝開口 270＋かかり 30（2026-12-05 本人）。セットの 拝石が 長ければ それ
        need = +w.need > 0 ? +w.need : calc;
     var sd = ts.stretch && ts.stretch.depth, min = +w.min > 0 ? +w.min : sd && sd.min != null && sd.std ? r1(need - (sd.std - sd.min)) : need;
-    return { need:need, min:Math.min(min, need), calc:calc, shiba:shiba, hai:hai, set:!!(+w.need > 0), setMin:!!(+w.min > 0) };
+    return { need:need, min:Math.min(min, need), calc:calc, shiba:shiba, hai:Math.max(hmin, hai), hmin:hmin, set:!!(+w.need > 0), setMin:!!(+w.min > 0) };
   }
   // 石塔が 枠に 入るか：入る＝そのまま（小さい 石塔は 伸ばさない）／塔婆立なしは 腰石後へ のせる（back）／最小設置奥行までなら 芝台を 縮める（shrink）／入らない＝非推奨（lv 2・short）
   function wakuJudge(wk, nd){

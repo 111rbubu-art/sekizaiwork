@@ -924,10 +924,11 @@ var KM = (function(){
     Object.keys(t.parts || {}).forEach(function(k){ var q = t.parts[k], a = q.setAt; if (!a || (a.y || 0) > 0.5 || kanaQ(q)) return;
       if (/^拝石(?!台)/.test(q.name || '')) { hai = Math.max(hai, q.d); return; }
       z0 = Math.min(z0, a.z); z1 = Math.max(z1, a.z + q.d); });
-    var hmin = r1(op + jointOf(st).kakari), shiba = z1 > z0 ? r1(z1 - z0) : ts.size.D, calc = r1(shiba + Math.max(hmin, hai)),   // 拝石は 開口の 上に かかる：最小の 拝石＝開口 270＋かかり 30（2026-12-05 本人）。セットの 拝石が 長ければ それ
+    var hmin = r1(op + jointOf(st).kakari), shiba = z1 > z0 ? r1(z1 - z0) : ts.size.D, calc = hai > 0 ? r1(shiba + Math.max(hmin, hai)) : shiba,   // 石塔は 拝石が ある もの と パッカー（拝石なし＝芝台の 寸法が 設置寸法）の 2 種類（2026-12-05 本人）
+         // 拝石は 開口の 上に かかる：最小の 拝石＝開口 270＋かかり 30（2026-12-05 本人）。セットの 拝石が 長ければ それ
        need = +w.need > 0 ? +w.need : calc;
     var sd = ts.stretch && ts.stretch.depth, min = +w.min > 0 ? +w.min : sd && sd.min != null && sd.std ? r1(need - (sd.std - sd.min)) : need;
-    return { need:need, min:Math.min(min, need), calc:calc, shiba:shiba, hai:Math.max(hmin, hai), hmin:hmin, set:!!(+w.need > 0), setMin:!!(+w.min > 0) };
+    return { need:need, min:Math.min(min, need), calc:calc, shiba:shiba, hai:hai > 0 ? Math.max(hmin, hai) : 0, hmin:hmin, set:!!(+w.need > 0), setMin:!!(+w.min > 0) };
   }
   // 石塔が 枠に 入るか：入る＝そのまま（小さい 石塔は 伸ばさない）／塔婆立なしは 腰石後へ のせる（back）／最小設置奥行までなら 芝台を 縮める（shrink）／入らない＝非推奨（lv 2・short）
   function wakuJudge(wk, nd){

@@ -227,14 +227,35 @@ export function create(ctx){
   // ── 面の 削除（Fusion の Delete Face と 同じ 使い方）──
   // CAD の 部品に「面を 消して 埋める」が 無い ので、その 面を 作った もの（手順・図の 穴／欠き）を 探して 消す。
   // 後ろの 手順から 1 つずつ 外して 作り直し、その 面が 無く なった ものが 元。元の 形（外形）の 面は 消せない
+  // v0.9.155：1 つの 手順が 形を いくつも 作る とき（スケッチの 円 2 つを まとめて 掘る・R／面取りの 辺 いくつも・鏡像で もう 1 つ）は
+  //   先に その 中の 1 つ だけ 外して みる（本人「選んで いない 面が 消える」：穴 1 つの 面を 消すと 両方の 穴の 掘りが 消えて いた）
   function cands(){ var c = [], L = ops(), v = view();
-    for (var i = L.length - 1; i >= 0; i--) if (L[i] && !L[i].off) c.push({ k:'op', i:i });
+    for (var i = L.length - 1; i >= 0; i--) { var o = L[i]; if (!o || o.off) continue;
+      if ((o.t === 'ext' || o.t === 'cut') && o.sk) { var ks = []; o.sk.forEach(function(k, q){ if (!k.hole) ks.push(q); }); if (ks.length > 1) ks.forEach(function(q){ c.push({ k:'opk', i:i, q:q }); }); }
+      if ((o.t === 'fil' || o.t === 'cha') && o.e && o.e.length > 1) o.e.forEach(function(x, q){ c.push({ k:'ope', i:i, q:q }); });
+      if (o.t !== 'mir' && o.t !== 'sk' && L[i + 1] && L[i + 1].t === 'mir' && !L[i + 1].off) c.push({ k:'opm', i:i });   // 鏡像の 元の 側：写しの 側だけ 残す（写しの 側は 鏡像の 手順を 外す 候補で 出る）
+      c.push({ k:'op', i:i }); }
     [['front', 'holes', '正面の 穴'], ['side', 'holes', '側面の 穴'], ['side', 'cuts', '側面の 欠き'], ['top', 'holes', '上からの 穴'], ['top', 'cuts', '上からの 欠き']].forEach(function(a){
       ((v[a[0]] && v[a[0]][a[1]]) || []).forEach(function(h, j){ c.push({ k:'v', f:a[0], a:a[1], j:j, nm:a[2] }); }); });
     return c; }
   function healed(sv, cd){ var v = JSON.parse(JSON.stringify(sv)); cd.fn(v); return v; }
   function faceN(f){ var c = f.center, m = f.normalAt(c); return [m.x, m.y, m.z]; }
-  function without(sv, cd){ var v = JSON.parse(JSON.stringify(sv)); if (cd.k === 'op') { var n = cd.i + 1 < (v.ops || []).length && v.ops[cd.i + 1].t === 'mir' ? 2 : 1; v.ops.splice(cd.i, n); } else v[cd.f][cd.a].splice(cd.j, 1); return v; }
+  function without(sv, cd){ var v = JSON.parse(JSON.stringify(sv)); if (cd.k === 'op') { var n = cd.i + 1 < (v.ops || []).length && v.ops[cd.i + 1].t === 'mir' ? 2 : 1; v.ops.splice(cd.i, n); }
+    else if (cd.k === 'opk') { var o = v.ops[cd.i], keep = o.sk.filter(function(k, q){ return q !== cd.q; }); o.sk = keep.some(function(k){ return !k.hole; }) ? keep : []; delete o.skRef; }   // スケッチから 写した 形は 切り離す（スケッチは そのまま）
+    else if (cd.k === 'ope') v.ops[cd.i].e = v.ops[cd.i].e.filter(function(x, q){ return q !== cd.q; });
+    else if (cd.k === 'opm') v.ops.splice(cd.i, 2, mirOp(v.ops[cd.i], v.ops[cd.i + 1]));
+    else v[cd.f][cd.a].splice(cd.j, 1); return v; }
+  // 手順を 鏡で 写した 手順に（鏡像の 元の 側を 消す とき：写しだけ 残す）。面の 縦（n×x）は 鏡で 逆に なる ので スケッチの v を 逆に
+  function mirOp(op, mr){ var o = JSON.parse(JSON.stringify(op)), n = mr.n || [1, 0, 0], l2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2], mo = (mr.o || [0, 0, 0]).map(ev);
+    var md = function(d){ var k = 2 * (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / l2; return [d[0] - k * n[0], d[1] - k * n[1], d[2] - k * n[2]].map(r3); };
+    var mp = function(q){ q = q.map(ev); return md([q[0] - mo[0], q[1] - mo[1], q[2] - mo[2]]).map(function(x, i){ return r3(x + mo[i]); }); };
+    var ng = function(x){ return typeof x === 'number' ? -x : '-(' + x + ')'; };
+    if (o.pl) { o.pl.o = mp(o.pl.o); o.pl.x = md(o.pl.x); o.pl.n = md(o.pl.n); }
+    (o.sk || []).forEach(function(k){ if (k.c) k.c = [k.c[0], ng(k.c[1])]; if (k.pts) k.pts = k.pts.map(function(q){ return [q[0], ng(q[1])]; }).reverse(); });
+    if (o.c) o.c = [o.c[0], ng(o.c[1])];
+    if (o.e) o.e.forEach(function(x){ x.p = mp(x.p); });
+    delete o.skRef; if (o.id) o.id = o.id + 'm'; return o; }
+  function r3(x){ return Math.round(x * 1000) / 1000; }
   // 外形・穴・欠きの 角の 面取り／R（図の 点の 列の 一部）は その 点を 抜いて 両どなりの 辺を 伸ばした 角に する（Fusion の 面の 削除と 同じ：まわりが 伸びて 埋まる・v0.9.137）
   function heals(sv, fc, n){
     var VW = [['front', 1, function(q){ return [q[0], q[2]]; }, '正面'], ['side', 0, function(q){ return [q[1], q[2]]; }, '側面'], ['top', 2, function(q){ return [q[0], q[1]]; }, '平面']], out = [];
@@ -271,7 +292,8 @@ export function create(ctx){
       var cd = C[i++], gone = false; try { gone = !ctx.mod.hasFace(ctx.mod.occBuild(cd.k === 'heal' ? healed(sv, cd) : without(sv, cd), m.W, m.D, m.H), sg); } catch (e) { gone = false; }
       if (!gone) { setTimeout(next, 0); return; }
       if (cd.k === 'heal') { applyV(function(v){ cd.fn(v); v.rev = (v.rev || 0) + 1; }, '面を 消しました＝' + cd.nm + 'を 両どなりの 辺を 伸ばして 角に しました（Ctrl+Z で 戻す）'); return; }
-      var lb = cd.k === 'op' ? '手順 ' + (cd.i + 2) + '（' + label(ops()[cd.i])[0] + '）' : '図の ' + cd.nm;
+      var lp = cd.k !== 'v' ? '手順 ' + (cd.i + 2) + '（' + label(ops()[cd.i])[0] + '）' : '';
+      var lb = cd.k === 'op' ? lp : cd.k === 'opk' ? lp + ' の 形 1 つ' : cd.k === 'ope' ? lp + ' の 辺 1 本' : cd.k === 'opm' ? lp + ' の 鏡像の 元の 側' : '図の ' + cd.nm;
       applyV(function(v){ var w = without(v, cd); Object.keys(v).forEach(function(x){ delete v[x]; }); Object.keys(w).forEach(function(x){ v[x] = w[x]; }); if (cd.k === 'v') v.rev = (v.rev || 0) + 1; },
         '面を 消しました＝' + lb + ' を 消しました（Ctrl+Z で 戻す）');
     })();

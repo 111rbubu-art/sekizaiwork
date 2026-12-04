@@ -162,6 +162,14 @@ export function chaDirs(shape, P, fl){ var out = null;
 function mirP(q, n, o){ var k = 2 * ((q[0] - o[0]) * n[0] + (q[1] - o[1]) * n[1] + (q[2] - o[2]) * n[2]) / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); return [q[0] - k * n[0], q[1] - k * n[1], q[2] - k * n[2]]; }
 // 面の 削除（段階 3・v0.9.135）：選んだ 面の しるし（種類・まん中・面積）と、別の 形に 同じ 面が あるか
 export function faceSig(shape, k){ var f = shape.faces[k]; if (!f) return null; var c = f.center; return { t:f.geomType, c:[c.x, c.y, c.z], a:R.measureArea(f) }; }
+// 面の 削除の 当たり（v0.9.158）：選んだ 面の 上の 点（5×5）を 取り、作り直した 形で その 点が まだ どこかの 面の 上に あるか。
+//   面の しるし（まん中・面積）だけ だと、面に 開いた 別の 穴（水抜穴 φ15 が 花立穴の 壁に 抜ける）を 消して 面積が 変わった だけでも「消えた」と 見て いた（本人「φ60 の 穴を 消そうと したら 底の 15 の 穴が 消えた」）
+function onFaces(shape, p){ var v = R.makeVertex(p); return shape.faces.some(function(f){ var b = f.boundingBox.bounds; for (var i = 0; i < 3; i++) if (p[i] < b[0][i] - 0.1 || p[i] > b[1][i] + 0.1) return false; return R.measureDistanceBetween(f, v) < 0.02; }); }
+export function faceProbe(shape, k){ var f = shape.faces[k], P = []; if (!f) return P; var T = [0.1, 0.3, 0.5, 0.7, 0.9];
+  T.forEach(function(u){ T.forEach(function(w){ try { var q = f.pointOnSurface(u, w), p = [q.x, q.y, q.z]; try { q.delete && q.delete(); } catch (er) {} if (R.measureDistanceBetween(f, R.makeVertex(p)) < 0.02) P.push(p); } catch (e) {} }); });
+  return P; }
+// 点の うち 面の 上から 外れた（埋まった・無く なった）割合
+export function probeGone(shape, P){ if (!P || !P.length) return 0; var n = 0; P.forEach(function(p){ if (!onFaces(shape, p)) n++; }); return n / P.length; }
 // 中に 閉じた すき間（殻が 2 つ 以上）：面の 削除で 穴を 埋めた のに あとの 手順の 掘りが 中に 残る のを 見分ける（v0.9.157）
 export function shellN(shape){ var oc = R.getOC(), ex = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE), n = 0; try { while (ex.More()) { n++; ex.Next(); } } finally { try { ex.delete(); } catch (e) {} } return n; }
 export function hasFace(shape, sg){ return shape.faces.some(function(f){ if (f.geomType !== sg.t) return false; var c = f.center; if (Math.hypot(c.x - sg.c[0], c.y - sg.c[1], c.z - sg.c[2]) > 0.5) return false;

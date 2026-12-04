@@ -245,7 +245,16 @@ export function create(ctx){
     else if (cd.k === 'opk') { var o = v.ops[cd.i], keep = o.sk.filter(function(k, q){ return q !== cd.q; }); o.sk = keep.some(function(k){ return !k.hole; }) ? keep : []; delete o.skRef; }   // スケッチから 写した 形は 切り離す（スケッチは そのまま）
     else if (cd.k === 'ope') v.ops[cd.i].e = v.ops[cd.i].e.filter(function(x, q){ return q !== cd.q; });
     else if (cd.k === 'opm') v.ops.splice(cd.i, 2, mirOp(v.ops[cd.i], v.ops[cd.i + 1]));
-    else v[cd.f][cd.a].splice(cd.j, 1); return v; }
+    else { var hp = v[cd.f][cd.a][cd.j]; v[cd.f][cd.a].splice(cd.j, 1); if (v.ops && hp && hp.pts) { var L2 = [];
+        for (var t = 0; t < v.ops.length; t++) { var o = v.ops[t]; if (!ppIn(o, cd.f, hp.pts)) { L2.push(o); continue; } if (v.ops[t + 1] && v.ops[t + 1].t === 'mir') { L2.push(mirOp(o, v.ops[t + 1])); t++; } }   // 鏡像で 写して いた ときは 写しの 側だけ 残す
+        v.ops = L2; } }   // その 穴の 中の 面を 押し引き した 手順も 外す（v0.9.158：残すと 同じ 高さの 別の 穴の 底を 押して しまう）
+    return v; }
+  // 押し引きの 面の 点が 図の 穴の 中（その 図の 向きの 面）か
+  function ppIn(o, f, pts){ if (!o || o.t !== 'pp' || !o.pl) return false; var n = o.pl.n, x = o.pl.x, ax = f === 'top' ? 2 : f === 'front' ? 1 : 0; if (Math.abs(n[ax]) < 0.99) return false;
+    var y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]], c = o.c || [0, 0], u = ev(c[0]), w = ev(c[1]), O = o.pl.o.map(ev), P = [0, 1, 2].map(function(i){ return O[i] + x[i] * u + y[i] * w; });
+    var q = f === 'top' ? [P[0], P[1]] : f === 'front' ? [P[0], P[2]] : [P[1], P[2]], ins = false;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) { var a = pts[i], b = pts[j]; if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) ins = !ins; }
+    return ins; }
   // 手順を 鏡で 写した 手順に（鏡像の 元の 側を 消す とき：写しだけ 残す）。面の 縦（n×x）は 鏡で 逆に なる ので スケッチの v を 逆に
   function mirOp(op, mr){ var o = JSON.parse(JSON.stringify(op)), n = mr.n || [1, 0, 0], l2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2], mo = (mr.o || [0, 0, 0]).map(ev);
     var md = function(d){ var k = 2 * (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / l2; return [d[0] - k * n[0], d[1] - k * n[1], d[2] - k * n[2]].map(r3); };
@@ -287,6 +296,9 @@ export function create(ctx){
   }
   function delFace(){
     var pk = st.pick, I = info(); if (!pk || !I) return; var k = (I.fg || []).indexOf(pk.fg), sg = k >= 0 ? ctx.mod.faceSig(I.shape, k) : null; if (!sg) return;
+    var PR = null; try { PR = ctx.mod.faceProbe ? ctx.mod.faceProbe(I.shape, k) : null; } catch (e) { PR = null; }
+    // 消えた＝同じ 面が 無く、選んだ 面の 上の 点の 8 割 以上が 面から 外れた（埋まった・無く なった）。点が 取れない ときは しるし だけ（v0.9.158）
+    var goneIn = function(sh){ if (ctx.mod.hasFace(sh, sg)) return false; return !PR || !PR.length || ctx.mod.probeGone(sh, PR) >= 0.8; };
     var m = ctx.getM(), sv = m.comps[0].views, C = [], i = 0; try { C = heals(sv, I.shape.faces[k], pk.n || faceN(I.shape.faces[k])); } catch (e) { C = []; } C = C.concat(cands()); ctx.prompt('面を 作った ものを 探して います…（' + C.length + ' 個）');
     (function next(){
       if (i >= C.length) { ctx.prompt('この 面は 元の 形（外形）の 面なので 消せません。外形は 2D の 図で 直して［🧊 2D 図面から 3D モデルを 作る］'); return; }
@@ -294,13 +306,13 @@ export function create(ctx){
       try { w = cd.k === 'heal' ? healed(sv, cd) : without(sv, cd);
         // v0.9.157：外した ために 作れなく なった あとの 手順（穴を 消すと その 穴の 底を 押し引きした 手順 など）は 一緒に 外す（本人「円筒を 削除 できない」：
         //   コピーした 部材の 穴＝図の 穴＋3D で 深く した 手順 → 前は 作れない ので 候補から 落ち「元の 形の 面」と 出て いた）
-        for (var g = 0; g < 8; g++) { try { gone = !ctx.mod.hasFace(ctx.mod.occBuild(w, m.W, m.D, m.H), sg); break; }
+        for (var g = 0; g < 8; g++) { try { gone = goneIn(ctx.mod.occBuild(w, m.W, m.D, m.H)); break; }
           catch (e) { var oi = e && e.op; if (cd.k === 'heal' || typeof oi !== 'number' || !w.ops || !w.ops[oi]) { gone = false; break; }
             drop.push(label(w.ops[oi])[0]); w.ops.splice(oi, oi + 1 < w.ops.length && w.ops[oi + 1].t === 'mir' ? 2 : 1); } }
         // 埋めた 穴の 中に あとの 手順（鏡像で 写した 押し引き など）の 掘りが 閉じた すき間で 残る ときは、すき間が 無く なる 手順を 1 つ 外す
         if (gone && cd.k !== 'heal' && ctx.mod.shellN && w.ops && w.ops.length) { var sn0 = ctx.mod.shellN(I.shape), sh = ctx.mod.occBuild(w, m.W, m.D, m.H);
           if (ctx.mod.shellN(sh) > sn0) { var fx = false; for (var j = w.ops.length - 1; j >= 0 && !fx; j--) { var o2 = w.ops[j]; if (!o2 || o2.off || o2.t === 'sk') continue;
-              var w3 = JSON.parse(JSON.stringify(w)); w3.ops.splice(j, 1); try { var s3 = ctx.mod.occBuild(w3, m.W, m.D, m.H); if (ctx.mod.shellN(s3) <= sn0 && !ctx.mod.hasFace(s3, sg)) { drop.push(label(o2)[0]); w = w3; fx = true; } } catch (e) {} }
+              var w3 = JSON.parse(JSON.stringify(w)); w3.ops.splice(j, 1); try { var s3 = ctx.mod.occBuild(w3, m.W, m.D, m.H); if (ctx.mod.shellN(s3) <= sn0 && goneIn(s3)) { drop.push(label(o2)[0]); w = w3; fx = true; } } catch (e) {} }
             if (!fx) gone = false; } } } catch (e) { gone = false; }
       if (!gone) { setTimeout(next, 0); return; }
       if (cd.k === 'heal') { applyV(function(v){ cd.fn(v); v.rev = (v.rev || 0) + 1; }, '面を 消しました＝' + cd.nm + 'を 両どなりの 辺を 伸ばして 角に しました（Ctrl+Z で 戻す）'); return; }

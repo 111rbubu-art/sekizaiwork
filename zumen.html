@@ -533,7 +533,7 @@ body.pdlist #pdList{display:block} body.pdlist .pdmain{display:none} body.pdlist
 <script src="buzai-lib.js?v=0.3.38"></script>
 <script src="zumen-km.js?v=0.9.146"></script>
 <script>
-var APP_VER = "v0.9.165";
+var APP_VER = "v0.9.166";
 document.getElementById('ver').textContent = APP_VER; document.getElementById('ver2').textContent = '石の 図面 ' + APP_VER;
 var PI = Math.PI;
 var ZAS = SK_TAB === 'kakou' ? 'zumen.autosave.kakou' : SK_TAB === 'mkakou' ? 'zumen.autosave.mkakou' : 'zumen.autosave';   // v0.9.79 マスターの 加工図面タブも 別の 鍵   // 自動保存の 鍵（枠の 加工図面タブは 図面タブと 分ける）
@@ -5264,6 +5264,7 @@ function d3Mode(on, quiet){
       return mod.useOcc(true).then(function(){ try { localStorage.setItem('zumen.ts.occ', '1'); } catch (e) {} var cb = document.getElementById('pdOcc'); if (cb) cb.checked = true; return import('./zumen-3dedit.js?v=' + APP_VER); }).then(function(E){
         if (!document.body.classList.contains('d3')) return;
         PD.m = BZ.model(PD.def, BZ.solve(PD.def)); D3_OPS0 = JSON.stringify(PD.def.components[0].shape.views.ops || []);
+        try { if (PD.saveMain && skCL3Fill()) { renderLayers(); changed(); redraw(); } } catch (e) { console.error(e); }   // 3D で 掘った 穴の 中心線（v0.9.166・前に 保存した 図にも）
         if (D3) { D3.rebuild(); D3.panel(); D3.resize(); return; }
         D3 = E.create({ box:document.getElementById('d3box'), mod:mod, getDef:function(){ return PD.def; }, getM:function(){ return PD.m; },
           refreshM:function(){ PD.m = BZ.model(PD.def, BZ.solve(PD.def)); return PD.m; },
@@ -5761,7 +5762,48 @@ function skCentersFill(){
   Object.keys(SK_HV).forEach(function(v){ if (D.ents.some(function(e){ return e.pv === v && e.layer === SK_CL && e.inner; })) return;
     var ol = D.ents.filter(function(e){ return e.pv === v && e.layer === '部材_外形' && !e.iso; }); if (!ol.length) return; var sb = skBox(ol);
     skCenters(v).forEach(function(q){ D.ents.push({ id:SEQ++, t:'line', a:P(sb.x0 + q[0], sb.y0 + q[1]), b:P(sb.x0 + q[2], sb.y0 + q[3]), layer:SK_CL, css:null, aci:256, inner:1, pv:v }); n++; }); });
+  try { n += skCL3Fill(); } catch (e) { console.error(e); }   // 3D で 掘った 穴（v0.9.166）
   if (n || skPartCL()) { renderLayers(); changed(); redraw(); } }
+// 3D で 掘った 穴（手順 cut の スケッチ：円・四角）の 中心線（v0.9.166 本人「円の 中心線が 表示されません」）：
+//   図の 穴（views）は skCenters が かくが、3D の スケッチで 掘った 穴は 図の 穴に 無いので 中心線が 1 本も 出て いなかった。
+//   穴が 円に 見える 面は 十字、横から 見える 面は 穴の 軸（深さ 分）。鏡で 写した 穴も。答えは 図の 座標の 線 [ax, ay, bx, by]
+function skCL3(v){
+  if (!PD || !PD.mod || !PD.mod.camOf || !PD.mod.occOn || !PD.mod.occOn() || !PD.m) return [];
+  var vw = secViews(), L = vw && vw.ops || []; if (!L.some(function(o){ return o && o.t === 'cut' && !o.off; })) return [];
+  var M = null; try { M = d3ViewMap(v); } catch (e) { return []; } if (!M) return [];
+  var m = PD.m, ev = function(x){ return PD.mod.evalNum(x, m.W, m.D, m.H); }, ex = Math.max(m.W, m.H, m.D) * 0.03, out = [], last = null;
+  var mirV = function(q, n){ var k = 2 * (q[0] * n[0] + q[1] * n[1] + q[2] * n[2]) / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); return [q[0] - k * n[0], q[1] - k * n[1], q[2] - k * n[2]]; };
+  var put = function(H){ var dn = M.dt(H.n, M.cam.d);
+    if (Math.abs(dn) > 0.99) { var c = M.to(H.c), B = H.pts.map(function(q){ return M.to(q); }), x0 = Math.min.apply(null, B.map(function(q){ return q.x; })), x1 = Math.max.apply(null, B.map(function(q){ return q.x; })), y0 = Math.min.apply(null, B.map(function(q){ return q.y; })), y1 = Math.max.apply(null, B.map(function(q){ return q.y; }));
+      out.push([x0 - ex, c.y, x1 + ex, c.y]); out.push([c.x, y0 - ex, c.x, y1 + ex]); return; }
+    if (Math.abs(dn) > 0.01) return;   // 斜めに 見える 面は かかない
+    var a = M.to(H.c), b = M.to([H.c[0] - H.n[0] * H.dep, H.c[1] - H.n[1] * H.dep, H.c[2] - H.n[2] * H.dep]), L2 = Math.hypot(b.x - a.x, b.y - a.y); if (L2 < 1e-6) return;
+    var ux = (b.x - a.x) / L2, uy = (b.y - a.y) / L2; out.push([a.x - ux * ex, a.y - uy * ex, b.x + ux * ex, b.y + uy * ex]); };
+  L.forEach(function(o){ if (!o || o.off) return;
+    if (o.t === 'mir') { if (last) { var mn = o.n || [1, 0, 0], mo = (o.o || [0, 0, 0]).map(ev);
+        last.forEach(function(H){ var mp = function(q){ var r = mirV([q[0] - mo[0], q[1] - mo[1], q[2] - mo[2]], mn); return [r[0] + mo[0], r[1] + mo[1], r[2] + mo[2]]; };
+          put({ c:mp(H.c), pts:H.pts.map(mp), n:mirV(H.n, mn), dep:H.dep }); }); } last = null; return; }
+    if (o.t === 'sk') return; if (o.t !== 'cut') { last = null; return; }
+    var n = o.pl.n, x = o.pl.x, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]], p0 = o.pl.o.map(ev);
+    var at = function(u, w){ return [0, 1, 2].map(function(i){ return p0[i] + x[i] * u + y[i] * w; }); };
+    var dep = o.d === 'thru' ? Math.abs(n[0]) * m.W + Math.abs(n[1]) * m.D + Math.abs(n[2]) * m.H : ev(o.d); if (!(dep > 0)) { last = null; return; }
+    last = [];
+    (o.sk || []).forEach(function(k0){ if (k0.hole) return; var H;
+      if (k0.k === 'circ') { var cu = ev(k0.c[0]), cv = ev(k0.c[1]), r = ev(k0.r); if (!(r > 0)) return; H = { c:at(cu, cv), pts:[at(cu - r, cv - r), at(cu + r, cv + r)], n:n, dep:dep }; }
+      else { var pts = k0.k === 'rect' ? (function(){ var cu = ev(k0.c[0]), cv = ev(k0.c[1]), a = ev(k0.w) / 2, b = ev(k0.h) / 2; return [[cu - a, cv - b], [cu + a, cv + b]]; })() : (k0.pts || []).map(function(q){ return [ev(q[0]), ev(q[1])]; }); if (pts.length < 2) return;
+        var u0 = Math.min.apply(null, pts.map(function(q){ return q[0]; })), u1 = Math.max.apply(null, pts.map(function(q){ return q[0]; })), w0 = Math.min.apply(null, pts.map(function(q){ return q[1]; })), w1 = Math.max.apply(null, pts.map(function(q){ return q[1]; }));
+        H = { c:at((u0 + u1) / 2, (w0 + w1) / 2), pts:[at(u0, w0), at(u1, w1)], n:n, dep:dep }; }
+      last.push(H); put(H); }); });
+  return out; }
+// 3D の 穴の 中心線を 足す（同じ 所に もう ある 線は 足さない）。開いた とき・3D から かき直した とき
+function skCL3Fill(only){ if (!PD || !PD.saveMain) return 0; var n = 0;
+  Object.keys(SK_HV).forEach(function(v){ if (only && only.indexOf(v) < 0) return; if (!D.ents.some(function(e){ return e.pv === v && e.layer === '部材_外形' && !e.iso; })) return;
+    var have = D.ents.filter(function(e){ return e.pv === v && e.t === 'line' && e.layer === SK_CL; });
+    skCL3(v).forEach(function(q){ var a = P(q[0], q[1]), b = P(q[2], q[3]);
+      if (have.some(function(e){ return (dist(e.a, a) < 1 && dist(e.b, b) < 1) || (dist(e.a, b) < 1 && dist(e.b, a) < 1); })) return;
+      var e = { id:SEQ++, t:'line', a:a, b:b, layer:SK_CL, css:null, aci:256, inner:1, c3:1, pv:v }; D.ents.push(e); have.push(e); n++; }); });
+  if (n) { var LC = layerOf(SK_CL); LC.aci = 1; LC.css = '#c0392b'; LC.dash = 'dd'; LC.gap = false; VER++; }
+  return n; }
 // 3D の 外形の 枠（o3b・o3e）を 図の 今の 位置に 合わせる（v0.9.159）：面の 図を 手で 動かすと 線は 動くが 枠の 覚えは 前の まま で、
 //   次に 3D から かき直すと 外形だけ 前の 場所に 戻り、寸法・点線と ずれて いた。今の 外形の 箱が 前に かいた 箱（o3e）と 同じ 大きさで 位置 だけ ちがえば、その 分 ずらす
 function o3Sync(v){ var I = D.info; if (!I || !I.o3b || !I.o3b[v] || !I.o3e || !I.o3e[v]) return;
@@ -5833,6 +5875,7 @@ function skInner(only){
     add(r.hid, '部材_隠れ線');
     skCenters(v).forEach(function(q){ D.ents.push({ id:SEQ++, t:'line', a:P(sb.x0 + q[0], sb.y0 + q[1]), b:P(sb.x0 + q[2], sb.y0 + q[3]), layer:SK_CL, css:null, aci:256, inner:1, pv:v }); });
   });
+  try { skCL3Fill(only); } catch (e) { console.error(e); }   // 3D で 掘った 穴の 中心線（v0.9.166）
   if (D.info) D.info.inn = 2;   // 2＝外の 面に 開いた 欠きを 見える 線で かく 版（v0.9.152）
 }
 // 3D の 形（CAD の しくみ）での 穴の 高さ（v0.9.153）：穴の 外形の 幅に そろう 壁の 面（円の 穴は 円柱・四角は 4 枚の 平面）を 探し、その 上下の 端から top・depth を 出す。

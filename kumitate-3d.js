@@ -195,6 +195,21 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         var bd = new THREE.Mesh(new THREE.PlaneGeometry(q[2], q[3]), bm2); bd.rotation.x = -Math.PI / 2; bd.position.set(q[0], 1.5, q[1]); bd.renderOrder = 2; group.add(bd); });
       var sl = textSprite('敷地 ' + Math.round(site.W) + ' × ' + Math.round(site.D), '#1f1f1f', '#fde047'); sl.center.set(0.5, 1); sl.position.set(0, 2, site.D / 2 + bw * 1.6); group.add(sl);
     }
+    // 石塔設置枠（v0.8.149・2026-12-05 本人「石塔設置枠も 表示できますか」）：外柵の 内側を 橙の 破線と 薄い 面、前に「石塔設置枠 W×D」の 札。
+    // 塔婆立なしの 墓所は 腰石後の 上（後ろの 端）まで 薄く 広げる。腰石の 天面の 高さに 描き、石に 隠れない（depthTest なし）
+    if (r.waku && r.waku.W > 10 && r.waku.D > 10) {
+      var wk = r.waku, wy = wk.y + 1.5, wcx = (wk.x0 + wk.x1) / 2;
+      var wRect = function(z0, z1, op, dash){ var w = wk.x1 - wk.x0, d = z1 - z0;
+        var pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color:0xfdba74, transparent:true, opacity:op, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
+        pl.rotation.x = -Math.PI / 2; pl.position.set(wcx, wy, z0 + d / 2); pl.renderOrder = 6; group.add(pl);
+        var pts = [[wk.x0, z0], [wk.x1, z0], [wk.x1, z1], [wk.x0, z1], [wk.x0, z0]].map(function(q){ return new THREE.Vector3(q[0], wy, q[1]); });
+        var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:dash, gapSize:dash * 0.7, transparent:true, opacity:op > 0.1 ? 1 : 0.55, depthTest:false }));
+        ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); };
+      wRect(wk.z0, wk.z1, 0.16, 40);
+      if (wk.ext && wk.ext.z0 < wk.z0 - 1) wRect(wk.ext.z0, wk.z0, 0.07, 25);
+      var wl = textSprite('石塔設置枠 ' + Math.round(wk.W) + '×' + Math.round(wk.D) + (wk.ext ? '（腰石後まで ' + Math.round(wk.ext.D) + '）' : ''), '#fff7ed', '#c2410c');
+      wl.center.set(0.5, 0); wl.position.set(wcx, wy + 10, wk.z1 - 30); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
+    }
     // 合わない 所（拝石が 中仕切に かかる 長さ・開口部 など）：赤い 半透明の 箱と 文字（v0.8.23）
     (r.zones || []).forEach(function(z){
       var w = Math.max(2, z.x1 - z.x0), h = Math.max(2, z.y1 - z.y0), d = Math.max(2, z.z1 - z.z0), g = new THREE.BoxGeometry(w, h, d);

@@ -1134,6 +1134,7 @@ function run(refit){
   else nb.style.display = 'none';
   lsSet(STK, ST);
   if (typeof AD !== 'undefined' && AD) autoRun(false);
+  kvLater();
 }
 // 拝石と 中仕切の 隙間（重なり）：直し方は お客様の 好み。選ぶ まで ✕
 // 外柵の 石どうしの 目地が 合わない・重なる ＝ ✕ と［自動で 直す］
@@ -1962,7 +1963,9 @@ window.addEventListener('pointerup', function(e){
 });
 window.addEventListener('pointercancel', function(){ DRAG = null; if (DGH) { DGH.remove(); DGH = null; } dzClear(); });
 $('tree').addEventListener('dragstart', function(e){ e.preventDefault(); });   // ブラウザの 引き（画像・文字）は 使わない
+var PK = { k:null, t:0 };   // 最後に 3D で 押した 部材（ダブルクリックの 2 回目が 選んだ 印の 札・矢印に 当たる ため。v0.8.148）
 function pick(k, e){
+  PK = { k:k, t:Date.now() };
   if (e && (e.ctrlKey || e.shiftKey || e.metaKey)) { if (!k) return; if (SZ) szOk(); TREE.open[groupId(k)] = true; selToggle(k); run(); return; }   // Ctrl・Shift＋クリック＝足す・外す
   if (SZ && k !== SZ.k) szOk(); if (k && RES.parts[k]) TREE.open[groupId(k)] = true; SEL = k && k === SEL && !multiSel() ? null : k; MSEL = {}; MSELO = null; run(); }
 // 窓で 選ぶ（3D を 左で 引く）。Ctrl・Shift で 足す
@@ -3467,6 +3470,48 @@ function openKakou(k){
   d.__job = { key:k, diff:[], name:jobName(), lock:lockInfo, lbl:jobLbl() }; // お墓（案件）から 開いた 印：保存は この お墓へ（マスターは 変えない、v0.8.19）
   d.__master = 1; skPartPut(d); lsSet('zumen.part', d); skGo(SETEDIT ? 'mkakou' : 'kakou', '#pd' + Date.now());   // セットを 直す 画面から は マスターの 加工図面タブへ（v0.8.107）
 }
+// ── ダブルクリック → 別の 窓で その 部材の 加工図面を 見る（v0.8.148）──
+// 本人「部材を ダブルクリックすると 別ウインドで 加工図面を 閲覧、大きさを 変更したら 反映」「標準の 設定を 直す 場合は 移動できる ように（鍵付きの 寸法 など）」
+// 窓は zumen.html?kv=1（閲覧だけ・直せない）。この 画面の 形が 変わる たびに（run の あと）窓へ 送る。窓の［✎ マスターの 標準を 直す］は kmOpenMaster
+var KVW = null, KVK = null, KVSIG = '', KVLAST = null, KVT = 0;
+function kvDef(k){
+  var q = RES && RES.parts[k]; if (!q) return null;
+  var lk = lockDiff(k), lkN = {}; lk.forEach(function(x){ lkN[x.n] = 1; });
+  var lockInfo = lk.filter(function(x){ return x.diff; }).map(function(x){ var r = ST.lockRev && ST.lockRev[k] && ST.lockRev[k].ax[x.ax]; return { ax:x.ax, n:x.n, lock:x.lock, model:Math.round(x.model * 10) / 10, no:r && Math.abs(r.val - x.model) < 0.5 ? r.no : 0 }; });
+  var jd = jobDiff(k).filter(function(t){ return !lkN[t.split(' ')[0]]; }), d;
+  if (q.shape && q.shape.__anc && q.shape.__anc.length) jd.push('アンカーの 穴 ' + q.shape.__anc.length);
+  if (jd.length && q.shape) { d = JSON.parse(JSON.stringify(q.shape)); delete d.sketch; }   // 案件で 大きさ・左右が 変わった＝今の 形から かき直す（openKakou と 同じ）
+  else { var src = ST.shapes[k] || (q.partId && LIB[q.partId]) || q.shape; if (!src) return { none:1, name:q.name }; d = JSON.parse(JSON.stringify(src)); }
+  ['__from', '__ancOld', 'thumb', 'thumbSg', '__mirror'].forEach(function(f){ delete d[f]; }); if (!d.id) d.id = q.partId || 'part_kv';
+  lk.forEach(function(x){ if (d.params && d.params[x.ax]) { d.params[x.ax].value = x.lock; d.lock = d.lock || {}; d.lock[x.ax] = x.lock; } });
+  d.__job = { key:k, diff:jd, name:jobName(), lock:lockInfo, lbl:jobLbl() };
+  return d;
+}
+function kvSize(k){ var q = RES && RES.parts[k]; return q ? { w:q.w, d:q.d, h:q.h } : null; }
+function kvSend(force){
+  if (!KVW || KVW.closed || !KVK) return;
+  var q = RES && RES.parts[KVK]; if (!q || !RES.boxes[KVK]) { if (KVSIG !== 'gone') { KVSIG = 'gone'; KVW.postMessage({ type:'kv', gone:1 }, location.origin); } return; }
+  var sig = JSON.stringify([KVK, q.w, q.d, q.h, q.mirror, q.shape && q.shape.params, q.shape && q.shape.__anc, ST.shapes[KVK] && ST.shapes[KVK].version, lockDiff(KVK)]);
+  if (!force && sig === KVSIG) return;
+  var d = kvDef(KVK), sz = kvSize(KVK), ch = [];
+  if (KVLAST && KVLAST.k === KVK) [['w', '幅'], ['d', '奥行'], ['h', '高さ']].forEach(function(a){ if (Math.abs(KVLAST.sz[a[0]] - sz[a[0]]) > 0.5) ch.push(a[1] + ' ' + Math.round(KVLAST.sz[a[0]] * 10) / 10 + ' → ' + Math.round(sz[a[0]] * 10) / 10); });
+  KVSIG = sig; KVLAST = { k:KVK, sz:sz };
+  KVW.postMessage({ type:'kv', key:KVK, name:q.name, size:sz, part:d && !d.none ? d : null, changed:ch, job:jobLabel(), master:!!(q.partId && LIB[q.partId]) }, location.origin);
+}
+function kvLater(){ if (!KVW || KVW.closed) return; clearTimeout(KVT); KVT = setTimeout(function(){ kvSend(false); }, 250); }
+function kvOpen(k){
+  if (!RES || !RES.parts[k] || (k === KVK && Date.now() - (kvOpen.t || 0) < 600)) return; kvOpen.t = Date.now(); KVK = k; KVSIG = ''; KVLAST = null;
+  if (KVW && !KVW.closed) { kvSend(true); try { KVW.focus(); } catch (e) {} return; }
+  KVW = window.open('zumen.html?kv=1', 'kmview', 'width=1100,height=780');
+  if (!KVW) alert('別の 窓が ブラウザに 止められました。この サイトの ポップアップを 許可して ください');
+}
+document.addEventListener('dblclick', function(e){ var r = $('v').getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+  if (PK.k && isKey(PK.k) && Date.now() - PK.t < 800 && RES && RES.parts[PK.k]) kvOpen(PK.k); }, true);
+window.addEventListener('message', function(e){
+  if (e.origin !== location.origin || !e.data || !KVW || e.source !== KVW) return;
+  if (e.data.type === 'kvready') kvSend(true);
+  if (e.data.type === 'kvmaster' && KVK) { var ok = window.kmOpenMaster(KVK); try { (window.parent || window).focus(); } catch (er) {} if (ok) busy('マスターの 加工図面を 開きました（' + (RES.parts[KVK] ? RES.parts[KVK].name : '') + '）', 'ok', 5000); }
+});
 // セットを 直す 画面（マスター編集）の 右クリック → 加工図面：部材マスターに 登録した 部材（LIB）の 加工図面（sketch）を そのまま 開く（v0.8.112）
 //   2026-11-26 本人「setマスターを 編集する 際に、紐づいて いる 加工図面を 見れる ように。右クリックで 登録して いない 図面が でる」
 //   前は 案件と 同じ 流れで、セットの 枠の 大きさ（sl.size）・左右反転（mirror）・金具の 穴で 形が マスターと 違うと 保存図を 外して 自動の 図に
@@ -3510,7 +3555,7 @@ migGl(); RES = calc(); renderLeft(); run();
 spLoadSets(false); if (!spHost()) fixMissing(false); libHeal();   // 加工図面を 外して 覚えた 部材を SP から（v0.8.131）
 caseLoad(); setInterval(function(){ caseMark(); }, 10000);
 import('./kumitate-3d.js?v=0.8.148').then(function(m){
-  K3M = m; V3 = m.create($('v'), pick, null, ctxOpen, pickBox);   // ダブルクリック では 何も しない（v0.8.103・誤操作 防止。加工図面は 右クリックの メニューから）
+  K3M = m; V3 = m.create($('v'), pick, kvOpen, ctxOpen, pickBox);   // ダブルクリック＝別の 窓で 加工図面を 見る だけ（v0.8.148。v0.8.103 で やめた「加工図面タブへ 飛ぶ」は しない）
   V3.setTexture(ishSrc); V3.setLight(lightOf()); lookSet(LOOK); if (spHost()) spStonesLoad(); ishLoad().then(function(){ ishApply(); if (ISH.on && Object.keys(ISH.by).length) renderSel(); });
   draw();
   window.__ready = true;

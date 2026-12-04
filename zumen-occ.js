@@ -117,7 +117,7 @@ export function viewsShape(v, W, Dd, H){
 // 手順（ops・段階 3・v0.9.134）：views の 形の あとに 順に。座標は この ファイルの 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0）
 //   数は 数か W・D・H を 使った 式（"W/2-40"）。大きさを 変えると 式で 付いて いく
 //   { t:'ext'|'cut', pl:{ o:[x,y,z], x:[..], n:[..] }（面：o＝原点・x＝面の 横・n＝外向き）, sk:[ { k:'poly', pts:[[u,v]…] } | { k:'circ', c:[u,v], r } ], d:深さ | 'thru' }
-//   { t:'fil'|'cha', e:[ { p:[x,y,z] }（辺の まん中）… ], r }（cha は k:'two', r2｜k:'ang', a（度）・fl で 不均等・v0.9.144）   { t:'mir', n:[1,0,0], o:[0,'D/2',0] }＝すぐ 前の 手順を 鏡で もう 1 つ（鏡の 面は o を 通る・既定 原点・n＝その 向き）。sk に { k:'rect', c:[u,v], w, h } も   off:true＝止めた 手順
+//   { t:'fil'|'cha', e:[ { p:[x,y,z] }（辺の まん中）… ], r }（cha は k:'two', r2｜k:'ang', a（度）・fl で 不均等・v0.9.144）   { t:'mir', n:[1,0,0], o:[0,'D/2',0] }＝すぐ 前の 手順を 鏡で もう 1 つ（鏡の 面は o を 通る・既定 原点・n＝その 向き）。sk に { k:'rect', c:[u,v], w, h } も   off:true＝止めた 手順・bad:'理由'＝作れなく なって とばす 手順（v0.9.168）
 export function evalNum(x, W, Dd, H){ if (typeof x === 'number') return x; var t = String(x).replace(/\s/g, '');
   if (!/^[-+*\/().0-9WDH]+$/.test(t)) throw new Error('式が 読めない：' + x); var r = Function('W', 'D', 'H', '"use strict";return (' + t + ');')(W, Dd, H); if (!isFinite(r)) throw new Error('式が 読めない：' + x); return r; }
 export function opDrawing(op, ev){ var dr = null; (op.sk || []).forEach(function(k){
@@ -200,7 +200,7 @@ export function applyOps(ops, s, base, W, Dd, H, mg){
     else if (t === 'cut') s = s.cut(tool);
     else if (t === 'fil') s = s.fillet(edgeHit(P, r));
     else if (t === 'cha') { CHA_S = s; try { s = s.chamfer(edgeHit(P, r, cf)); } finally { CHA_S = null; } } };
-  ops.forEach(function(op, i){ if (!op || op.off) return; try {
+  ops.forEach(function(op, i){ if (!op || op.off || op.bad) return; try {   // bad＝前の 手順を 直して 作れなく なった 手順（v0.9.168：とばして 続ける・3D の 一覧で 赤 ⚠）
     if (op.t === 'ext' || op.t === 'cut') { var tool = opTool(op, ev, W, Dd, H, mg); last = { t:op.t, tool:tool.clone() }; run(op.t, tool); }
     else if (op.t === 'fil' || op.t === 'cha') { var P = (op.e || []).map(function(q){ return q.p.map(ev); }), r = ev(op.r);
       var cf = op.t === 'cha' && (op.k === 'two' || op.k === 'ang') ? { k:op.k, fl:!!op.fl, r2v:op.k === 'two' ? ev(op.r2) : 0, av:op.k === 'ang' ? ev(op.a) : 0 } : null;

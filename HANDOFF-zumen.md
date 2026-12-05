@@ -1,6 +1,6 @@
 # 石の 図面（zumen.html）引継ぎ ― 社内アプリ開発へ 移す ための まとめ
 
-zumen.html = v0.9.189（2026-12-05・モデリング（旧 組み立て）v0.8.170・部材マスター v0.3.48・枠 v0.4.11）。**末尾の「版ごとの 記録」が いちばん新しい**。くわしい 版ごとの 中身は `HANDOFF.md` の 末尾（2026-11-02〜）にも ある。
+zumen.html = v0.9.190（2026-12-06・モデリング（旧 組み立て）v0.8.171・部材マスター v0.3.49・枠 v0.4.11）。**末尾の「版ごとの 記録」が いちばん新しい**。くわしい 版ごとの 中身は `HANDOFF.md` の 末尾（2026-11-02〜）にも ある。
 zumen.html = v0.9.103（2026-11-26・モデリング（旧 組み立て）v0.8.124・部材マスター v0.3.33・枠 v0.4.5）。**末尾の「版ごとの 記録」が いちばん新しい**。くわしい 版ごとの 中身は `HANDOFF.md` の 末尾（2026-11-02〜）にも ある。
 
 ---
@@ -2357,3 +2357,11 @@ dim : {id,a,b,off,mode:'h'|'v'|'a'|'r',ang, fmt, text（<> が 値）, th（文�
 - 本人「書き込みの 単位が 変 なので 自分で 書きます。㎜を 加えるのを やめて」（竿 通常R面取：「7×4 mm（上の 丸み 21×12 mm）、下段 ハショリ 9×3 mm」と 出て いた）
 - 直し：kakouMm（v0.9.146）は 文を そのまま 返す。部材の 図枠（skSheetInfo）・束（zumen-km.js kmKakou）とも 書いた 文の まま 出る。
 - 部材の 文（p.kakou）は 前から 書き換えて いない。寸法線の 表記（mm（寸・5.4）の 設定）は 変えて いない。部材の 図枠の 写し（sheet.inf.sub2）は 開く・保存の ときに 作り直す。
+
+### v0.9.190・モデリング v0.8.171・部材マスター v0.3.49 回転体（views.lathe）＝ステンレス製花立 Φ58（2026-12-06）
+- 本人「このような花立のモデルを作って」（既製品 ステンレス花立・全高 200・口 Φ90・ツバ Φ90・ツバ下 145・筒 Φ58）→ 部材に 取り込むと「四角です」（views は 3 面の 押し出しの 交わり → 筒が 四角）
+- 直し：views.lathe.out＝[半径, 高さ] の 閉じた 断面（軸＝部材の 真ん中 x 0・奥行の 半分）。zumen-3d.js views() は LatheGeometry（断面の 回り方で 面の 表を 外へ・軸の つぶれた 三角を 外す）、zumen-occ.js viewsShape は revolve、buzai-engine.js scaleViews は 半径×kx・高さ×ky。front/side/top は 外形の まま（図・箱）
+- buzai-lib.js isKisei は 置いた 部材の 形（shape.kisei）も 見る → ステンレス色
+- 部材 JSON KISEI_HANATATE_SUS58（role・category 金具・kisei・kana）：図面化・才数・目地なし。曲線と 板厚 1 は 仮
+- 版：zumen-3d.js の zumen-occ import・kumitate-3d.js の zumen-3d import・buzai-engine／buzai-lib の ?v を 上げた（古い ものを 読まない ため）
+- テスト：Playwright で three・OCC（replicad を npm pack で route）とも 丸く 出る

@@ -74,6 +74,7 @@ export function onXY(pts, z0, len){ return poly(pts).sketchOnPlane('XY', [0, 0, 
 // 今の 部材の 形（views：正面・側面・天面の 外形を 重ねて 穴を 掘る）を CAD の 立体に（zumen-3d.js の views() と 同じ 手順）
 export function viewsShape(v, W, Dd, H){
   if (!R) throw new Error('OpenCascade が まだ 読めて いません');
+  if (v.lathe && v.lathe.out && v.lathe.out.length > 2) { var lt = poly(v.lathe.out).sketchOnPlane('XZ', [0, Dd / 2, 0]).revolve([0, 0, 1], { origin:[0, Dd / 2, 0] }); lt.__base = lt.clone(); return lt; }   // 回転体（旋盤形・ステンレス花立など）
   var mg = Math.max(W, Dd, H) * 0.05 + 1, BW = v.bow && v.bow.rise > 0 ? v.bow : null, s = onXZ(v.front.out, 0, Dd);
   if (BW) { var bw = bowFns(BW, W, Dd, H), sd = v.side && v.side.out, L;
     // 同じ 面を 2 つの 立体で 作ると（正面の 弓形の 天端と 側面の 曲げた 天端、天面の 前の 辺と 側面の 前の 面）近似の ちがいで 細い 帯が 入りまじり 線が 出る（v0.9.131）

@@ -31,7 +31,7 @@
   function clone(o){ return JSON.parse(JSON.stringify(o)); }
   // 既製品（石では ない 品：香炉皿など・2026-11-18 本人）。才数・石種・石目に 入れない
   var KISEI_ROLES = ['香炉皿'];
-  function isKisei(p){ return !!p && (!!p.kisei || KISEI_ROLES.indexOf(p.role || roleOf(p.name)) >= 0); }
+  function isKisei(p){ return !!p && (!!p.kisei || !!(p.shape && p.shape.kisei) || KISEI_ROLES.indexOf(p.role || roleOf(p.name)) >= 0); }
   // 金具（L 金具・アンカーなど。石では ない）。足した 金具・セットに 入った 金具（役目・ボルトが 抜けた 枠）・回した 金具でも 同じ 答えに なる ように
   // 役目／形の 役目・分類／ボルト／名前（部材・形）の どれかで 見る。モデリングの 目地・図面化（部品寸法表・加工指示図・部品詳細図）・才数で 共通（2026-11-24 本人「金具は 石材では ないので 図面化しないで」）
   function isKana(q){ var s = q && q.shape; return !!q && (!!q.kana || q.role === '金具' || !!(s && ((s.bolts && s.bolts.length) || s.role === '金具' || s.category === '金具')) || /金具/.test(q.name || '') || /金具/.test(s && s.name || '')); }

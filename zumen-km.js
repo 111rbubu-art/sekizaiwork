@@ -265,10 +265,10 @@ function kmStretchSheet(g, S){ var k = g.ks[0], p = kmPart(k); if (!S.wdh || typ
   sk.ents = sk.ents.filter(function(e){ return !e.iso && !e.mg; }); sk.dims = (sk.dims || []).filter(function(d){ return !d.iso; });
   if (mp && had && KM2.geo[k]) { var r = kmHlr1([kmItem(k, false)], 'iso', 1, 1), lu0 = Infinity, lv0 = Infinity;
     r.vis.forEach(function(sg){ [sg.a, sg.b].forEach(function(q){ lu0 = Math.min(lu0, q[0]); lv0 = Math.min(lv0, q[1]); }); }); if (!isFinite(lu0)) { lu0 = r.u0; lv0 = r.v0; }   // 見える 線の 左下で そろえる（加工図面の skIso と 同じ・v0.9.173）
-    var M = function(q){ return P(mp.ox + q[0] - lu0, mp.oy + q[1] - lv0); };
-    var mp2 = { ox:mp.ox, oy:mp.oy, u0:lu0, v0:lv0 }; sk.info.isoMap = mp2;
+    var ik = typeof isoK === 'function' ? isoK(mp, S.n) : 1, M = function(q){ return P(mp.ox + (q[0] - lu0) * ik, mp.oy + (q[1] - lv0) * ik); };   // 斜めの 絵の 大きさは 縮尺と 別（v0.9.178）
+    var mp2 = { ox:mp.ox, oy:mp.oy, u0:lu0, v0:lv0, k:ik }; if (mp.isoN) mp2.isoN = mp.isoN; sk.info.isoMap = mp2;
     r.vis.forEach(function(sg){ sk.ents.push({ t:'line', a:M(sg.a), b:M(sg.b), layer:'立体の 絵', css:null, aci:256, iso:1 }); });
-    isoDimsKeep(oldD, isoDimsOf(to[0], to[1], to[2], function(q){ var z = KPJ.iso(q); return M(z); })).forEach(function(d){ sk.dims.push(d); });
+    isoDimsKeep(oldD, isoDimsOf(to[0], to[1], to[2], function(q){ var z = KPJ.iso(q); return M(z); }, null, ik)).forEach(function(d){ sk.dims.push(d); });
     var dr = p.shape && p.shape.drawing, fs = (dr && dr.migaki) || []; if (fs.length) mgEntsOf(fs, to[0], to[1], to[2], mp2, S.n).forEach(function(e){ sk.ents.push(e); });
     kmMgFollow(mk, mp, S.wdh, mp2, to); }
   var fr = sk.ents.filter(function(e){ return e.frame && e.t === 'pl' && e.sheet; })[0];
@@ -287,10 +287,10 @@ function kmMgPick(sk){ var ib = { x0:Infinity, y0:Infinity, x1:-Infinity, y1:-In
 // 抜き出した ▲・矢印を 新しい 立体の 絵に：矢印の 先（▲だけ なら ▲）が さす 面（上・正面・左）の 上の 点を 割合で 新しい 大きさへ。▲・矢じりは 先と 同じ だけ 動かす
 function kmMgFollow(L, mp0, f, mp1, t){ if (!L.length || !mp0 || !mp1) return;
   var X = KPJ.iso([1, 0, 0]), Y = KPJ.iso([0, 1, 0]), Z = KPJ.iso([0, 0, 1]), d2 = function(a, b){ return Math.hypot(a.x - b.x, a.y - b.y); };
-  var to2 = function(q, mp){ var z = KPJ.iso(q); return P(mp.ox + z[0] - mp.u0, mp.oy + z[1] - mp.v0); };
+  var to2 = function(q, mp){ var z = KPJ.iso(q), k = mp.k || 1; return P(mp.ox + (z[0] - mp.u0) * k, mp.oy + (z[1] - mp.v0) * k); };
   var A = [X, Y, Z], AX = { top:[1, 0, 2], front:[2, 0, 1], left:[0, 2, 1] };   // [固定の 軸, 解く 軸 2 つ]
   var map = function(c){ var W = f[0], Dd = f[1], H = f[2], lo = [-W / 2, 0, -Dd / 2], hi = [W / 2, H, Dd / 2], best = null;
-    var u = c.x - mp0.ox + mp0.u0, v = c.y - mp0.oy + mp0.v0;   // 立体の 絵の もとの 座標
+    var u = (c.x - mp0.ox) / (mp0.k || 1) + mp0.u0, v = (c.y - mp0.oy) / (mp0.k || 1) + mp0.v0;   // 立体の 絵の もとの 座標
     Object.keys(AX).forEach(function(k){ var a = AX[k], fv = k === 'left' ? lo[0] : hi[a[0]], F = A[a[0]], P1 = A[a[1]], P2 = A[a[2]];
       var ru = u - F[0] * fv, rv = v - F[1] * fv, det = P1[0] * P2[1] - P2[0] * P1[1]; if (Math.abs(det) < 1e-9) return;
       var s1 = (ru * P2[1] - P2[0] * rv) / det, s2 = (P1[0] * rv - ru * P1[1]) / det, q = [0, 0, 0]; q[a[0]] = fv; q[a[1]] = s1; q[a[2]] = s2;

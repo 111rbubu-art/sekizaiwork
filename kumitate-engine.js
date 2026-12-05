@@ -843,17 +843,24 @@ var KM = (function(){
   //     いくつも なら 真ん中に ついて 動く（香炉は 拝石に、中台・水鉢 などは 真ん中に）
   // 外柵の セットの 前の 階段（地面・前の 端）の 後ろの 面（セットの 座標）。無ければ null
   function stepOf(f){ var sb = null; Object.keys(f && f.parts || {}).forEach(function(k){ var q = f.parts[k], a = q.setAt; if (!a || !/^階段/.test(q.name || '') || (a.y || 0) > 0.5 || a.z > 1) return; sb = Math.max(sb == null ? 0 : sb, a.z + q.d); }); return sb; }
+  // 石塔の セットの 地面に 置く 石（金具 以外）の 外形（セットの 座標）。{ x0, z0, W, D }
+  function towerExt(v, p){ var X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
+    Object.keys(v && v.parts || {}).forEach(function(k){ var q = (p && p[k]) || v.parts[k], o = v.parts[k], a = q && q.setAt; if (!a || (a.y || 0) > 1 || kanaQ(q)) return;
+      X0 = Math.min(X0, a.x); X1 = Math.max(X1, a.x + o.w); Z0 = Math.min(Z0, a.z); Z1 = Math.max(Z1, a.z + o.d); });
+    return X1 > X0 && Z1 > Z0 ? { x0:X0, z0:Z0, W:r1(X1 - X0), D:r1(Z1 - Z0) } : null; }
   function towerFit(data, st, p, chg){
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], fen = !!(f && f.set);   // 外柵の セットが ある ときは 外柵（fitFence）が 合わせる
     var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set; if (!ts || !ts.size) return null;
     // 外柵の 中では 石塔設置枠に 入らない ときだけ 奥行を 縮める（st.wfit[セットの id].D。枠より 小さい 石塔は 伸ばさない。2026-12-05 本人）
-    var c = fen ? (st.wfit && st.wfit[ts.id] && st.wfit[ts.id].D > 0 ? { W:ts.size.W, D:st.wfit[ts.id].D } : null) : st.tfit && st.tfit[ts.id];
+    var E0 = towerExt(v, p), c = fen ? (st.wfit && st.wfit[ts.id] && st.wfit[ts.id].D > 0 && E0 ? { W:E0.W, D:st.wfit[ts.id].D } : null) : st.tfit && st.tfit[ts.id];
     if (!c || !(c.W > 0) || !(c.D > 0)) return null;
-    var S = { x:ts.size.W, z:ts.size.D }, dl = { x:r1(c.W - S.x), z:r1(c.D - S.z) }; if (!dl.x && !dl.z) return null;
-    var B = {}, ring = {}, ks = [];
+    // 大きさは セットに 登録した size では なく、地面に 置く 石の 実際の 外形で 見る（v0.8.154：和型9寸パッカーは size 850 だが 芝台は 910 で、
+    // 敷地 900 に 合わせると 850 → 900 の ＋50 を 910 に 足して 960 に なり 敷地から はみ出した）
+    var B = {}, ring = {}, ks = [], E = towerExt(v, p); if (!E) return null;
+    var S = { x:E.W, z:E.D }, dl = { x:r1(c.W - S.x), z:r1(c.D - S.z) }; if (!dl.x && !dl.z) return null;
     Object.keys(v.parts || {}).forEach(function(k){ var q = p[k], o = v.parts[k]; if (!q || !q.setAt) return; var a = q.setAt;
-      B[k] = { x0:a.x, x1:a.x + o.w, y0:a.y || 0, y1:(a.y || 0) + o.h, z0:a.z, z1:a.z + o.d }; ks.push(k);
-      if (B[k].y0 <= 1 && !kanaQ(q) && (a.x <= 1 || B[k].x1 >= S.x - 1 || a.z <= 1 || B[k].z1 >= S.z - 1)) ring[k] = 1; });
+      B[k] = { x0:a.x - E.x0, x1:a.x + o.w - E.x0, y0:a.y || 0, y1:(a.y || 0) + o.h, z0:a.z - E.z0, z1:a.z + o.d - E.z0 }; ks.push(k);
+      if (B[k].y0 <= 1 && !kanaQ(q) && (B[k].x0 <= 1 || B[k].x1 >= S.x - 1 || B[k].z0 <= 1 || B[k].z1 >= S.z - 1)) ring[k] = 1; });
     function ov(a, b, X){ return Math.min(a[X + '1'], b[X + '1']) - Math.max(a[X + '0'], b[X + '0']); }
     var mv = {};   // 鍵 → { x:{ s:ずれ, g:伸び }, z:{…} }
     Object.keys(ring).forEach(function(k){ var b = B[k], m = mv[k] = {};
@@ -1220,7 +1227,8 @@ var KM = (function(){
       // 外柵の セットが ない 石塔の セット：敷地に 接する 部材（芝台）を 敷地の 大きさに（v0.8.148）
       if (!fs && ts && ts.size && tk !== 'none') {
         s2.tfit = clone(st.tfit || {}); s2.tfit[ts.id] = { W:s2.site.W, D:s2.site.D };
-        if (s2.site.W !== ts.size.W || s2.site.D !== ts.size.D) changes.push('石塔 ' + ts.size.W + '×' + ts.size.D + ' → ' + s2.site.W + '×' + s2.site.D + '（敷地に 接する 部材の 大きさを 変え、ほかは 真ん中に ついて 動く）');
+        var TE = towerExt(t, null) || { W:ts.size.W, D:ts.size.D };
+        if (s2.site.W !== TE.W || s2.site.D !== TE.D) changes.push('石塔 ' + TE.W + '×' + TE.D + ' → ' + s2.site.W + '×' + s2.site.D + '（敷地に 接する 部材の 大きさを 変え、ほかは 真ん中に ついて 動く）');
       }
       // 石塔の 奥行：外柵の 置き場所（後ろ z・前の 限り front）に 入るか。入らなければ 伸び縮みの ある セットだけ 縮める（伸ばしは しない）
       var sd = ts && ts.stretch && ts.stretch.depth, wj = null;
@@ -1232,7 +1240,7 @@ var KM = (function(){
         if (wj) {
           if (wj.lv === 2) say(2, '石塔 非推奨：' + wj.short + ' mm 長い（必要な 奥行 ' + wj.need + (wj.min < wj.need ? '・最小 ' + wj.min : '') + '・石塔設置枠 ' + (r0.waku.ext ? r0.waku.ext.D + '（腰石後の 上まで）' : r0.waku.D) + '）');
           else {
-            if (wj.back || wj.shrink) s2.wfit[ts.id] = { back:wj.back || 0, D:wj.shrink ? r1(ts.size.D - wj.shrink) : 0 };
+            if (wj.back || wj.shrink) s2.wfit[ts.id] = { back:wj.back || 0, D:wj.shrink ? r1((towerExt(t, null) || ts.size).D - wj.shrink) : 0 };
             if (wj.back) { var ty = Infinity; Object.keys(t.parts || {}).forEach(function(k){ var b = r0.boxes[k]; if (b) ty = Math.min(ty, b.y0); });
               changes.push('石塔を 後ろへ ' + wj.back + ' mm（塔婆立なし：腰石後の 上に のせる）');
               if (isFinite(ty) && Math.abs(ty - r0.waku.y) > 0.5) say(1, '石塔の 底 ' + r1(ty) + ' と 腰石後の 上 ' + r0.waku.y + ' が ' + r1(Math.abs(ty - r0.waku.y)) + ' mm ちがう（高さを 確かめて）'); }

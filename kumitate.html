@@ -354,7 +354,7 @@ input.kmn{width:110px;text-align:left}
 <script src="buzai-lib.js?v=0.3.38"></script>
 <script src="zumen-hlr.js?v=0.8.6"></script>
 <script>
-var APP_VER = 'v0.8.167';
+var APP_VER = 'v0.8.168';
 // 部材の データ：見本（kumitate-data.js）か、読んだ 旧シミュレーターの 保存ファイル
 function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 // いっぱいの ときは 古い 案件の 下書きを 片づけて もう 1 回（v0.8.129）。それでも だめなら 1 回だけ 帯で 知らせる（前は 黙って 失敗）
@@ -406,7 +406,7 @@ window.addEventListener('storage', function(e){
   if (e.key !== 'kumitate.lib' && e.key !== 'kumitate.sets') return;
   if (e.key === 'kumitate.lib') { var L = lsGet('kumitate.lib') || {}; Object.keys(L).forEach(function(id){ if (BL.libTake(LIB[id], L[id])) LIB[id] = L[id]; }); dropDel(); }   // 加工図面を 外した 写しで 中身を 減らさない（v0.8.131）
   else SETS = lsGet('kumitate.sets') || SETS;
-  DATA = build(); if (typeof RES !== 'undefined' && RES) { renderLeft(); run(); }
+  DATA = build(); if (typeof RES !== 'undefined' && RES) { if (e.key === 'kumitate.lib') swapFresh(); renderLeft(); run(); if (e.key === 'kumitate.lib') swapFreshRun(); }   // 差し替えた 部材も マスターの 新しい 版に（v0.8.168）
 });
 function setsChanged(){ lsSet('kumitate.sets', SETS); libSave(); DATA = build(); }
 // 見つからない 部材（セットが 指して いるが 部材ライブラリに 無い）。その 枠は 箱で 出る（v0.8.22）
@@ -3481,16 +3481,18 @@ function zmWrite(pay){ var t = JSON.stringify(pay), ok = false; if (SKP) try { S
   return ok || ls; }   // いっぱいなら 片づけて もう 1 回（v0.8.129）
 window.zmSigNow = function(){ try { var p = zmBuild(); return p ? zmSigOf(p) : ''; } catch (e) { return ''; } };
 // 枠から：その タブの 図が 古ければ（sig ちがい）新しい 中身を 書いて { t, sig } を 返す。同じなら null
-function zmSlimIds(){ var a = []; Object.keys((RES && RES.parts) || {}).forEach(function(k){ var id = RES.parts[k].partId; if (id && LIB[id] && LIB[id].__slim && a.indexOf(id) < 0) a.push(id); }); return a; }
-function zmHeal(){ var ids = zmSlimIds().filter(function(id){ return !(zmHeal.tried || {})[id]; }); zmHeal.tried = zmHeal.tried || {}; ids.forEach(function(id){ zmHeal.tried[id] = 1; });
+function zmSlimIds(){ var a = []; Object.keys((RES && RES.parts) || {}).forEach(function(k){ var id = mPid(k); if (id && LIB[id] && LIB[id].__slim && a.indexOf(id) < 0) a.push(id); }); return a; }
+function zmHeal(){ var tv = function(id){ return 'v' + ((LIB[id] && LIB[id].version) || 0); }, ids = zmSlimIds().filter(function(id){ return (zmHeal.tried || {})[id] !== tv(id); }); zmHeal.tried = zmHeal.tried || {}; ids.forEach(function(id){ zmHeal.tried[id] = tv(id); });   // 版ごとに 1 回（保存して 版が 上がれば また 読み直す・v0.8.168）
   if (!ids.length || !spHost()) return Promise.resolve(0);
-  return libHeal(ids).then(function(n){ if (n) { DATA = build(); run(); } return n; }, function(){ return 0; }); }
+  return libHeal(ids).then(function(n){ if (n) { DATA = build(); swapFresh(); run(); } return n; }, function(){ return 0; }); }
 window.zmFresh = function(sig){ if (zmSlimIds().length && spHost()) zmHeal().then(function(n){ if (n && SKP && SKP.refreshTab) try { SKP.refreshTab('kakou'); SKP.refreshTab('zumen'); } catch (e) {} });   // 加工図面を 外した 写しは SP から 読み直して 作り直す（v0.8.155）
+  if (swapFresh().ch) run();   // 差し替えた 部材の 写しを マスターの 新しい 版に（v0.8.168・SP からの 読み直しは zmHeal）
   var p = zmBuild(); if (!p) return null; var s = zmSigOf(p); if (s === sig) return null; if (!zmWrite(p)) return null; return { t:p.t, sig:s }; };
 function zmMake(quiet, healed){
   // 使って いる 部材の 写しが 加工図面を 外した 物（__slim・端末の 保存が いっぱい）なら、SP から 読み直して から 図面化（v0.8.155）
   //   2026-12-05 本人「モデリングの 石塔の 加工図面が マスター登録した 図面を 使って いない」＝写しに sketch が 無いと 部品詳細図（自動の 図）に なる
   if (!healed && zmSlimIds().length && spHost()) { zmHeal().then(function(){ zmMake(quiet, true); }); return; }
+  if (swapFresh().ch) run();
   var pay = zmBuild();
   if (!pay) { if (!quiet) alert('部材が ありません'); return; }
   if (!zmWrite(pay)) { alert('図面へ 渡せませんでした（ブラウザの 保存が いっぱい？）'); return; }
@@ -3615,7 +3617,7 @@ function kvSend(force){
 function kvLater(){ if (!KVW || KVW.closed) return; clearTimeout(KVT); KVT = setTimeout(function(){ kvSend(false); }, 250); }
 function kvOpen(k){
   if (!RES || !RES.parts[k] || (k === KVK && Date.now() - (kvOpen.t || 0) < 600)) return; kvOpen.t = Date.now(); KVK = k; KVSIG = ''; KVLAST = null;
-  var pid = RES.parts[k].partId; if (pid && LIB[pid] && LIB[pid].__slim) libHeal([pid]).then(function(n){ if (n && KVK === k) kvSend(true); });   // 端末の 写しで 加工図面を 外した 部材は SP から 読み直す（v0.8.155）
+  var pid = mPid(k); if (pid && LIB[pid] && LIB[pid].__slim) libHeal([pid]).then(function(n){ if (n && KVK === k) kvSend(true); });   // 端末の 写しで 加工図面を 外した 部材は SP から 読み直す（v0.8.155）
   if (KVW && !KVW.closed) { kvSend(true); try { KVW.focus(); } catch (e) {} return; }
   KVW = window.open('zumen.html?kv=1', 'kmview', 'width=1100,height=780');
   if (!KVW) alert('別の 窓が ブラウザに 止められました。この サイトの ポップアップを 許可して ください');
@@ -3636,8 +3638,22 @@ window.kmOpenMaster = function(k){ var q = RES && RES.parts[k]; if (!q) return f
 // マスターの 部材 id：差し替えた 部材は 差し替え先（ST.shapes[k].id）。前は 枠の 元の 部材（q.partId）で 引いて いた
 //   2026-12-05 本人「上台 水垂の 加工図面から マスター図面を 開いたら 上台の 図面が 出た（モデリングで 上台 → 上台 水垂に 差し替え）」（v0.8.167）
 function mPid(k){ var q = RES && RES.parts[k]; if (!q) return ''; var sw = ST.shapes[k] && q.jobShape === ST.shapes[k] ? ST.shapes[k] : null; return (sw && sw.id) || q.partId || ''; }
-function openKakouMaster(k, q){
+// 差し替えた 部材（__from 'lib'）の 写しを 部材マスターの 新しい 版に 入れ替える（大きさ＝params の 値は この お墓の まま）（v0.8.168）
+//   2026-12-05 本人「上台 水垂の マスター図面を 直して 保存しても 加工図面に 反映されない」＝差し替えた ときの 写し（古い 版・古い 図）を 使い続けて いた
+//   写しが 加工図面を 外した 物（__slim）なら SP から 読み直して から（slim に 返す）
+function swapFresh(){ var ch = 0, slim = [];
+  Object.keys(ST.shapes || {}).forEach(function(k){ var o = ST.shapes[k], L = o && o.__from === 'lib' && o.id && LIB[o.id]; if (!L || (L.version || 0) <= (o.version || 0)) return;
+    if (L.__slim) { if (slim.indexOf(o.id) < 0) slim.push(o.id); return; }
+    var d = o.__mirror ? BL.mirror(L) : JSON.parse(JSON.stringify(L)); ['thumb', 'thumbSg', '__sp', '__dirty'].forEach(function(f){ delete d[f]; });
+    Object.keys(o.params || {}).forEach(function(n){ var a = o.params[n]; if (d.params && d.params[n] && a && a.value != null) d.params[n].value = a.value; });
+    d.__from = 'lib'; d.__set = o.__set || ''; ST.shapes[k] = d; ch++; });
+  if (ch) lsSet(STK, ST); return { ch:ch, slim:slim }; }
+function swapFreshRun(cb){ var r = swapFresh(); if (r.ch && RES) run();
+  if (r.slim.length && spHost() && !swapFreshRun.busy) { swapFreshRun.busy = 1; libHeal(r.slim).then(function(){ swapFreshRun.busy = 0; var r2 = swapFresh(); if (r2.ch && RES) run(); if (cb) cb(r.ch + r2.ch); }, function(){ swapFreshRun.busy = 0; if (cb) cb(r.ch); }); return r; }
+  if (cb) cb(r.ch); return r; }
+function openKakouMaster(k, q, healed){
   var pid = mPid(k), L = pid && LIB[pid];
+  if (L && L.__slim && !healed && spHost()) { libHeal([pid]).then(function(){ openKakouMaster(k, RES.parts[k] || q, true); }, function(){ openKakouMaster(k, q, true); }); return; }   // 保存の あと 写しは 加工図面を 外した 物 → SP から 読み直して 開く（v0.8.168）
   if (!L) { alert('「' + q.name + '」は 部材マスターに 部材が ありません（形なし・箱）。部材マスターで 登録すると 加工図面を 作れます'); return; }
   var d = JSON.parse(JSON.stringify(L)); delete d.__from; delete d.thumb; delete d.thumbSg; delete d.__mirror; delete d.__anc; delete d.__ancOld; if (!d.id) d.id = pid;
   var pv = function(x, n){ var a = x && x.params && x.params[n]; return a ? +(a.value != null ? a.value : a.default) : null; }, diff = [];

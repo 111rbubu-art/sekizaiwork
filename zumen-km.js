@@ -481,7 +481,7 @@ function kmHoleRows(v){ var ys = { l:[], r:[] }, xs = { l:[], r:[] };
   ys.l.sort(); ys.r.sort();
   var nL = !ys.l.length ? 0 : !ys.r.length || ys.l.join() !== ys.r.join() ? ys.l.length : 0;   // 左右で 同じ 高さなら 右に 1 つ（左は 置かない）
   return { nL:nL, nX:Math.max(xs.l.length, xs.r.length) }; }
-// 加工の 書き込みに 単位 mm（zumen.html の kakouMm・v0.9.146）
+// 加工の 書き込み（zumen.html の kakouMm。v0.9.189 から mm は 足さず そのまま）
 function kmKakou(t){ return typeof window !== 'undefined' && typeof window.kakouMm === 'function' ? window.kakouMm(t) : String(t || ''); }
 // マスターの 図を 使え なかった 理由（札に 出す）
 function kmWhy(g, p){ var sh = p && p.shape; if (!sh) return '（形の データが ありません）';

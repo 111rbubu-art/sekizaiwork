@@ -250,12 +250,15 @@ function kmSheetUse(g, S){ S = S || kmSheetInfo(g); if (!S) return null; if (!S.
 function kmStretchSheet(g, S){ var k = g.ks[0], p = kmPart(k); if (!S.wdh || typeof skStretch !== 'function') return null;
   var to = [g.w, g.d, g.h].map(function(v, i){ var d = S.diff.filter(function(x){ return x.ax === KM_AX[i][0]; })[0]; return d && d.lock ? d.sheet : +v; });
   var sk = JSON.parse(JSON.stringify(S.sk)), mp = sk.info && sk.info.isoMap, had = sk.ents.some(function(e){ return e.iso && !e.mg; });
+  if (mp && typeof isoMapFix === 'function') { mp = JSON.parse(JSON.stringify(mp)); sk.info.isoMap = mp; isoMapFix(sk); }   // 手で 動かした 立体の 絵の 位置（v0.9.173）
   var mk = mp && had && KM2.geo[k] ? kmMgPick(sk) : [];   // 手で 置いた 磨きの ▲・矢印（立体の 絵の 上）は skStretch で 動かさず、あとで 面に 合わせて 動かす
   skStretch(sk, S.wdh, to); mk.forEach(function(e){ sk.ents.push(e); });
   var oldD = (sk.dims || []).filter(function(d){ return d.iso; });   // 手で 動かした 立体の 絵の 寸法の 位置を 残す（v0.9.101）
   sk.ents = sk.ents.filter(function(e){ return !e.iso && !e.mg; }); sk.dims = (sk.dims || []).filter(function(d){ return !d.iso; });
-  if (mp && had && KM2.geo[k]) { var r = kmHlr1([kmItem(k, false)], 'iso', 1, 1), M = function(q){ return P(mp.ox + q[0] - r.u0, mp.oy + q[1] - r.v0); };
-    var mp2 = { ox:mp.ox, oy:mp.oy, u0:r.u0, v0:r.v0 }; sk.info.isoMap = mp2;
+  if (mp && had && KM2.geo[k]) { var r = kmHlr1([kmItem(k, false)], 'iso', 1, 1), lu0 = Infinity, lv0 = Infinity;
+    r.vis.forEach(function(sg){ [sg.a, sg.b].forEach(function(q){ lu0 = Math.min(lu0, q[0]); lv0 = Math.min(lv0, q[1]); }); }); if (!isFinite(lu0)) { lu0 = r.u0; lv0 = r.v0; }   // 見える 線の 左下で そろえる（加工図面の skIso と 同じ・v0.9.173）
+    var M = function(q){ return P(mp.ox + q[0] - lu0, mp.oy + q[1] - lv0); };
+    var mp2 = { ox:mp.ox, oy:mp.oy, u0:lu0, v0:lv0 }; sk.info.isoMap = mp2;
     r.vis.forEach(function(sg){ sk.ents.push({ t:'line', a:M(sg.a), b:M(sg.b), layer:'立体の 絵', css:null, aci:256, iso:1 }); });
     isoDimsKeep(oldD, isoDimsOf(to[0], to[1], to[2], function(q){ var z = KPJ.iso(q); return M(z); })).forEach(function(d){ sk.dims.push(d); });
     var dr = p.shape && p.shape.drawing, fs = (dr && dr.migaki) || []; if (fs.length) mgEntsOf(fs, to[0], to[1], to[2], mp2, S.n).forEach(function(e){ sk.ents.push(e); });

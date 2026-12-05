@@ -5,7 +5,7 @@
 //   押し出し（v0.9.148・Fusion の 押し出し）：面を 押す か スケッチを 終える → 矢印 → ● を ドラッグ（外へ＝出す 青・中へ＝掘る 赤）か 数（＋40・−20・T＝貫通）→ Enter／OK
 //   R／面取り：辺を 押す（もう 一度 押すと 外す）→ Enter → 大きさ（面取りは 右の 欄で 同じ距離／2 つの距離／距離と角度・● を ドラッグ・v0.9.144）
 //   鏡像：選んだ 手順（無ければ 最後）を 左右（中心）か 前後（F）に もう 1 つ
-//   v0.9.175 本人「面取りの 対象が なくなった エラーで 線を 選び直す」「押し引きは 複数の 面を」：
+//   v0.9.176 本人「面取りの 対象が なくなった エラーで 線を 選び直す」「押し引きは 複数の 面を」：
 //     手順の［辺を 選び直す］［面を 選び直す］＝その 手順の 時点の 形で 選び直す（今の 辺・面は オレンジ／青で 出る）→ Enter／［✓ 決める］
 //     押し引き：Shift／Ctrl＋クリックで 面を 足す・外す（矢印が 出た あとも）→ op.fs＝[{ pl, c, nm }]（zumen-occ.js ppFaces）
 // 座標：手順の 数は CAD の 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0）。three は x＝x・y＝z＋y0・z＝zf−y
@@ -122,7 +122,7 @@ export function create(ctx){
   }
   function drawSel(){
     clearOver(); if (st.face) { faceHi(st.face); if (st.sk) shapeHi(st.face, st.sk); if (st.skL) shapeHi(st.face, st.skL); } else if (st.pick) faceHi(st.pick);
-    if ((st.phase === 'xFace' || st.phase === 'reFace') && st.xF.length) st.xF.forEach(function(f){ if (f.fg) faceHi(f); });   // 選んで いる 面（v0.9.175）
+    if ((st.phase === 'xFace' || st.phase === 'reFace') && st.xF.length) st.xF.forEach(function(f){ if (f.fg) faceHi(f); });   // 選んで いる 面（v0.9.176）
     skLines(); if (st.cha) chaHandles(); if (st.x) xHandles();
     if (st.edges.length) { var E = edges(); st.edges.forEach(function(i){ if (E[i]) over.add(lineOf(E[i].P, 0xff6d00)); }); }
     if (st.hover != null && st.edges.indexOf(st.hover) < 0) { var E2 = edges(); if (E2[st.hover]) over.add(lineOf(E2[st.hover].P, 0xffb74d)); }
@@ -214,7 +214,7 @@ export function create(ctx){
   function click(e){
     if (st.phase === 'xDlg' && st.x && st.x.kind === 'sk') { var hr = regHit(e, st.x.si); if (hr) xSelReg(hr.r); return; }   // 囲まれた 所を 押す（v0.9.168）
     var addK = e.shiftKey || e.ctrlKey || e.metaKey;
-    if (st.phase === 'xDlg' && st.x && st.x.kind === 'face') { xFaceToggle(e); return; }   // 矢印が 出た あとも 面を 足す・外す（v0.9.175）
+    if (st.phase === 'xDlg' && st.x && st.x.kind === 'face') { xFaceToggle(e); return; }   // 矢印が 出た あとも 面を 足す・外す（v0.9.176）
     if (st.phase === 'reFace') { var rf2 = pickFace(e); if (!rf2) return; if (!rf2.flat || !(rf2.fk >= 0)) { ctx.prompt('平らな 面を 押して ください'); return; }
       var it2 = faceIt(rf2); if (addK) { selToggle(it2); panel(); ctx.prompt('手順 ' + (st.reI + 2) + ' の 面：' + st.xF.length + ' 面（Shift／Ctrl＋クリックで 足す・外す）→ Enter'); return; }
       if (!st.xF.some(function(f){ return f.fk === it2.fk; })) st.xF = [it2]; reFaceDone(); return; }
@@ -229,7 +229,7 @@ export function create(ctx){
         st.cmd = 'x'; st.xNeg = false; ctx.tool('x'); xFromSk(ps); }); return; }
     if (st.phase === 'xFace') { if (!addK && !st.xF.length) { var rh = regHit(e); if (rh) { var Lr = ops(); xFromSk(rh.i, [regsOf(Lr[rh.i])[rh.r].seed]); return; } var si = skPick(e); if (si >= 0) { xFromSk(si); return; } }
       var fx = pickFace(e); if (!fx) return; if (!fx.flat || !(fx.fk >= 0)) { ctx.prompt('押し出しは 平らな 面です。平らな 面を 押して ください（曲面は［✎ スケッチ］）'); return; }
-      var itx = faceIt(fx); if (addK) { selToggle(itx); ctx.prompt('押し出し：面 ' + st.xF.length + ' つ（Shift／Ctrl＋クリックで 足す・外す）→ Enter か 面を 押す'); return; }   // 面を いくつも（v0.9.175）
+      var itx = faceIt(fx); if (addK) { selToggle(itx); ctx.prompt('押し出し：面 ' + st.xF.length + ' つ（Shift／Ctrl＋クリックで 足す・外す）→ Enter か 面を 押す'); return; }   // 面を いくつも（v0.9.176）
       if (!st.xF.some(function(f){ return f.fk === itx.fk; })) st.xF.push(itx); xOpenFaces(); return; }
     // 押し引き（v0.9.137）：押した 面の まん中を 覚える（形が 変わっても その 平面で いちばん 近い 面を 押す）
     if (st.phase === 'ppFace') { var fp = pickFace(e); if (!fp) return; if (!fp.flat || !(fp.fk >= 0)) { ctx.prompt('押し引きは 平らな 面です。平らな 面を 押して ください'); return; }
@@ -277,7 +277,7 @@ export function create(ctx){
     for (var i = L.length - 1; i >= 0; i--) { var o = L[i]; if (!o || o.off || o.bad) continue;
       if ((o.t === 'ext' || o.t === 'cut') && o.sk) { var ks = []; o.sk.forEach(function(k, q){ if (!k.hole) ks.push(q); }); if (ks.length > 1) ks.forEach(function(q){ c.push({ k:'opk', i:i, q:q }); }); }
       if ((o.t === 'fil' || o.t === 'cha') && o.e && o.e.length > 1) o.e.forEach(function(x, q){ c.push({ k:'ope', i:i, q:q }); });
-      if (o.t === 'pp' && o.fs && o.fs.length) [o].concat(o.fs).forEach(function(x, q){ c.push({ k:'opf', i:i, q:q }); });   // 押し引きの 面 1 つ（v0.9.175）
+      if (o.t === 'pp' && o.fs && o.fs.length) [o].concat(o.fs).forEach(function(x, q){ c.push({ k:'opf', i:i, q:q }); });   // 押し引きの 面 1 つ（v0.9.176）
       if (o.t !== 'mir' && o.t !== 'sk' && L[i + 1] && L[i + 1].t === 'mir' && !L[i + 1].off) c.push({ k:'opm', i:i });   // 鏡像の 元の 側：写しの 側だけ 残す（写しの 側は 鏡像の 手順を 外す 候補で 出る）
       c.push({ k:'op', i:i }); }
     [['front', 'holes', '正面の 穴'], ['side', 'holes', '側面の 穴'], ['side', 'cuts', '側面の 欠き'], ['top', 'holes', '上からの 穴'], ['top', 'cuts', '上からの 欠き']].forEach(function(a){
@@ -577,7 +577,7 @@ export function create(ctx){
     if (op.sk && op.sk.length > 1 || sk && sk.k === 'poly' || op.en) { f = f.filter(function(x){ return x[1] === 'dp'; }); h = '<div class="muted">形：' + op.sk.length + ' 個（スケッチ）</div>'; }   // スケッチの 形は 数で なく かき直しで
     if (op.t === 'cha') h += '<div class="row"><label>種類</label><select class="e3fk" data-i="' + i + '">' + [['eq', '同じ距離'], ['two', '2 つの距離'], ['ang', '距離と角度']].map(function(o){ return '<option value="' + o[0] + '"' + ((op.k || 'eq') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
       (op.k === 'two' || op.k === 'ang' ? ' <button class="b2 e3fl" data-i="' + i + '" title="距離 1 を 取る 面を 入れ替え">⇄ 入れ替え</button>' : '') + '</div>';
-    var reB = op.t === 'pp' ? '<div class="row"><button class="b2 e3rf" data-i="' + i + '">面を 選び直す</button></div>' : op.t === 'fil' || op.t === 'cha' ? '<div class="row"><button class="b2 e3re" data-i="' + i + '">辺を 選び直す</button></div>' : '';   // v0.9.175
+    var reB = op.t === 'pp' ? '<div class="row"><button class="b2 e3rf" data-i="' + i + '">面を 選び直す</button></div>' : op.t === 'fil' || op.t === 'cha' ? '<div class="row"><button class="b2 e3re" data-i="' + i + '">辺を 選び直す</button></div>' : '';   // v0.9.176
     if ((st.phase === 'reFace' || st.phase === 'reEdges') && st.reI === i) reB = '<div class="e3resel"><b>選び直し中：' + (st.phase === 'reFace' ? '面 ' + st.xF.length + ' つ' : '辺 ' + st.edges.length + ' 本') + '</b><div class="muted">' + (st.phase === 'reFace' ? '面を 押す（Shift／Ctrl＋クリックで 足す・外す）' : '辺を 押すと 足す・外す') + '</div><div class="row"><button class="b2 e3rok">✓ 決める</button> <button class="b2 e3rno">やめる</button></div></div>';
     if (op.bad) h = '<div class="e3cherr">⚠ 作れません：' + esc(op.bad) + '</div>' + (reB || '<div class="muted">数を 直す・前の 手順を 直す・止める・消す の どれかで</div>') + h; else h = reB + h;
     if (op.skRef && skIdx(op.skRef) >= 0) { f = f.filter(function(x){ return x[1] === 'dp'; }); h += '<div class="muted">形は スケッチ（手順 ' + (skIdx(op.skRef) + 2) + '）の ' + (op.rg ? op.rg.length + ' か所' : '閉じた 形') + '。スケッチを かき直すと ここも 変わります</div><div class="row"><button class="b2 e3rg" data-i="' + i + '">選ぶ 所を 変える</button></div>'; }
@@ -670,7 +670,7 @@ export function create(ctx){
     var seeds = op.rg ? op.rg : (function(){ var F = regsOf(ops()[si]), K = (op.sk || []).map(evSk), inK = function(p, k){ return k.k === 'circ' ? Math.hypot(p[0] - k.c[0], p[1] - k.c[1]) < k.r : SR.inRing(p, k.pts); };
       return F.filter(function(g){ var n = 0; K.forEach(function(k){ if (inK(g.seed, k)) n += k.hole ? -1 : 1; }); return n > 0; }).map(function(g){ return g.seed; }); })();
     st.at = i + 1 >= ops().length ? null : i + 1; st.cmd = 'x'; ctx.tool('x'); xFromSk(si, seeds, i); if (st.x) st.x.at0 = at0; }
-  // 押し引きの 面・R／面取りの 辺を 選び直す（v0.9.175 本人「面取りの 対象が なくなった エラー」で その 手順の まま 選び直す）：
+  // 押し引きの 面・R／面取りの 辺を 選び直す（v0.9.176 本人「面取りの 対象が なくなった エラー」で その 手順の まま 選び直す）：
   //   その 手順の 時点（st.at＝i）の 形で、今 覚えて いる 面・辺を 先に 選んだ 状態に して 出す → 押して 足す・外す → Enter／［✓ 決める］。前の 印へ 戻る
   function reStart(i, ph){ var op = ops()[i]; if (!op) return null; var at0 = st.at; end(); st.reI = i; st.reAt0 = at0; st.sel = i; st.at = i; st.cmd = 're'; st.phase = ph; build(); return op; }
   function reFace(i){ var op = reStart(i, 'reFace'); if (!op) return; st.xF = ppPre(op); drawSel(); panel();

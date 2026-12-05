@@ -217,7 +217,7 @@ var KM = (function(){
       if (r) hit = !k.hole; }); return hit; }
   function opsOf(vv, W, D, H){
     var out = [], ev = function(x){ return opNum(x, W, D, H); };
-    var ppSplit = function(L){ var out = []; (L || []).forEach(function(o){ if (o && o.t === 'pp' && o.fs && o.fs.length) [o].concat(o.fs).forEach(function(f, k){ var c = Object.assign({}, o, { pl:f.pl, c:f.c }); delete c.fs; out.push(c); }); else out.push(o); }); return out; };   // 押し引きの 面 いくつも（fs・v0.9.175）は 面ごとに
+    var ppSplit = function(L){ var out = []; (L || []).forEach(function(o){ if (o && o.t === 'pp' && o.fs && o.fs.length) [o].concat(o.fs).forEach(function(f, k){ var c = Object.assign({}, o, { pl:f.pl, c:f.c }); delete c.fs; out.push(c); }); else out.push(o); }); return out; };   // 押し引きの 面 いくつも（fs・v0.9.176）は 面ごとに
     ppSplit(vv.ops).forEach(function(op){ if (!op || op.off || op.bad || !op.pl || ['ext', 'cut', 'pp'].indexOf(op.t) < 0) return;
       try { var n = op.pl.n, x = op.pl.x || [1, 0, 0], ax = axisN(n); if (ax < 0) return;
         var o = op.pl.o.map(ev), y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];

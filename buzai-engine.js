@@ -379,7 +379,7 @@ var BZ = (function(){
     var W = pvn(def, 'W'), D = pvn(def, 'D'), H = pvn(def, 'H'); if (!(W > 0 && D > 0 && H > 0)) return null;
     var num = function(x){ if (typeof x === 'number') return x; var t = String(x).replace(/\s/g, '').replace(/W/g, '(' + W + ')').replace(/D/g, '(' + D + ')').replace(/H/g, '(' + H + ')'); var v = evalExpr(t, function(){ throw new Error('?'); }); return typeof v === 'number' ? v : NaN; };
     var lo = [-W / 2, 0, 0], hi = [W / 2, D, H];
-    var ppSplit = function(L){ var out = []; (L || []).forEach(function(o){ if (o && o.t === 'pp' && o.fs && o.fs.length) [o].concat(o.fs).forEach(function(f, k){ var c = Object.assign({}, o, { pl:f.pl, c:f.c }); delete c.fs; out.push(c); }); else out.push(o); }); return out; };   // 押し引きの 面 いくつも（fs・v0.9.175）は 面ごとに
+    var ppSplit = function(L){ var out = []; (L || []).forEach(function(o){ if (o && o.t === 'pp' && o.fs && o.fs.length) [o].concat(o.fs).forEach(function(f, k){ var c = Object.assign({}, o, { pl:f.pl, c:f.c }); delete c.fs; out.push(c); }); else out.push(o); }); return out; };   // 押し引きの 面 いくつも（fs・v0.9.176）は 面ごとに
     ppSplit(vv.ops).forEach(function(op){ if (!op || op.off || op.bad || !op.pl || (op.t !== 'pp' && op.t !== 'ext') || op.d === 'thru') return;
       try { var n = op.pl.n, ax = -1; for (var i = 0; i < 3; i++) if (Math.abs(n[i]) > 0.999) ax = i; if (ax < 0) return;
         var o = op.pl.o.map(num), d = num(op.d); if (!(d > 0) || o.some(function(q){ return !isFinite(q); })) return;

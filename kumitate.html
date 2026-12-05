@@ -354,7 +354,7 @@ input.kmn{width:110px;text-align:left}
 <script src="buzai-lib.js?v=0.3.38"></script>
 <script src="zumen-hlr.js?v=0.8.6"></script>
 <script>
-var APP_VER = 'v0.8.157';
+var APP_VER = 'v0.8.158';
 // 部材の データ：見本（kumitate-data.js）か、読んだ 旧シミュレーターの 保存ファイル
 function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 // いっぱいの ときは 古い 案件の 下書きを 片づけて もう 1 回（v0.8.129）。それでも だめなら 1 回だけ 帯で 知らせる（前は 黙って 失敗）
@@ -973,9 +973,25 @@ function spSaveSet(S){
   }).then(function(d){ SAVING = false; putSet(d, true); BL.setSpMark(setById(d.id)); lsSet('kumitate.sets', SETS); renderLeft(); run(); busy('✓ 保存しました：' + d.name + '（版 ' + d.version + '・部材 ' + n + ' 個を 更新）', 'ok', 6000); return true; })
     .catch(function(e){ SAVING = false; busy(''); alert('SharePoint に 保存 できませんでした\n' + (e && e.message || e)); return false; });
 }
+// SharePoint の 部材ライブラリを ぜんぶ 読む（この 画面で 1 回。v0.8.158 本人「1つ 選択肢に 出てきません」）
+//   前は セットが 指す 部材だけ 取って いた ので、部材マスターで 足した 部材（端末の 保存が いっぱいで 写しに 入らなかった もの）が 差し替えの 候補・＋部材を 足す に 出なかった
+var LIBSP = 0;   // 0 まだ・1 読んで いる・2 読んだ
+function libSyncSp(){
+  var w = spHost(); if (!w || LIBSP) return; LIBSP = 1; var ch = 0, D0 = lsGet('buzai.deleted') || {};
+  w.listItemsInFolderPassFromTekkyo(PART_DIR).then(function(list){
+    var fs = (list || []).filter(function(it){ return !it.folder && /\.json$/i.test(it.name || ''); });
+    return Promise.all(fs.map(function(it){ return w.downloadJsonFromFolderPassFromTekkyo(PART_DIR, it.name).then(function(t){ var d = JSON.parse(t); if (!d || d.schema !== 'buzai/1' || !d.id) return;
+      var o = LIB[d.id];
+      if (d.status === 'deleted') { if (o && (o.version || 0) <= (d.version || 0)) { delete LIB[d.id]; ch++; } return; }
+      if (D0[d.id] != null && (d.version || 0) <= D0[d.id]) return;
+      if (o && (o.version || 0) >= (d.version || 0)) return;   // 手元が 同じ か 新しい
+      d.__sp = d.version || 0; if (libPut(d)) ch++; }).catch(function(){}); }));
+  }).then(function(){ LIBSP = 2; if (!ch) return; libSave(); DATA = build(); if (typeof RES !== 'undefined' && RES) { renderLeft(); run(); } if (PK.open) renderPicker(); })
+    .catch(function(){ LIBSP = 0; });
+}
 // SharePoint の セットを ぜんぶ 読む（この 端末にも 覚える）
 function spLoadSets(say){
-  var w = spHost(); if (!w) return;
+  var w = spHost(); if (!w) return; libSyncSp();
   w.listItemsInFolderPassFromTekkyo(SET_DIR).then(function(list){
     var files = (list || []).filter(function(it){ return !it.folder && /\.json$/i.test(it.name || ''); });
     return Promise.all(files.map(function(it){ return w.downloadJsonFromFolderPassFromTekkyo(SET_DIR, it.name).then(function(t){ try { return JSON.parse(t); } catch (e) { return null; } }).catch(function(){ return null; }); }));
@@ -2244,13 +2260,18 @@ function makeThumbs(ids){
   }).catch(function(){ need.forEach(function(id){ THQ[id] = 2; }); });
 }
 function roleOfP(p){ return p.role || BL.roleOf(p.name); }
-function libOfRole(role){ return Object.keys(LIB).filter(function(id){ return LIB[id].role === role && LIB[id].status !== 'draft' && LIB[id].status !== 'merged'; }).sort(function(a, b){ return String(LIB[a].name).localeCompare(String(LIB[b].name), 'ja'); }); }
+// 部材の 役目：部材に 書いて ない ときは 名前から（部材マスターと 同じ 見方。v0.8.158 本人「1つ 選択肢に 出てきません」）
+function libRole(id){ var p = LIB[id]; return p ? (p.role || BL.roleOf(p.name) || '') : ''; }
+function libUse(id){ var p = LIB[id]; return !!p && p.status !== 'draft' && p.status !== 'merged' && p.status !== 'deleted'; }
+function libOfRole(role){ return Object.keys(LIB).filter(function(id){ return libRole(id) === role && libUse(id); }).sort(function(a, b){ return String(LIB[a].name).localeCompare(String(LIB[b].name), 'ja'); }); }
 function tagChips(ids){
   var ts = []; ids.forEach(function(id){ (LIB[id].tags || []).forEach(function(t){ if (ts.indexOf(t) < 0) ts.push(t); }); });
+  if (SWF && ts.indexOf(SWF) < 0) SWF = '';   // ほかの 部材で 選んだ タグが 残って 候補が 消えない ように
   if (ts.length < 2) return '';
   return '<div class="tchips"><button data-tf=""' + (SWF ? '' : ' class="on"') + '>すべて</button>' + ts.map(function(t){ return '<button data-tf="' + esc(t) + '"' + (SWF === t ? ' class="on"' : '') + '>' + esc(t) + '</button>'; }).join('') + '</div>';
 }
 function swapHtml(p){
+  libSyncSp();
   var role = roleOfP(p), ids = role ? libOfRole(role) : [];
   var cs = partChoices().map(function(c, i){ return { c:c, i:i }; }).filter(function(x){ return x.c.def.category && (p.name || '').indexOf(x.c.def.category) >= 0 && !LIB[x.c.def.id]; });
   if (!ids.length && !cs.length && !p.setId) return '';
@@ -2521,16 +2542,16 @@ selOn('click', function(e){
 //   計算は KM.placeFree（kumitate-engine.js）。3D の 支点の 吸い付きは kumitate-3d.js の pickMode
 var PK = { open:false, tab:'', role:'', tag:'', q:'', sel:'', n:1 };
 var RECENT = lsGet('kumitate.recent') || [];
-function libAll(){ return Object.keys(LIB).filter(function(id){ return LIB[id].status !== 'draft' && LIB[id].status !== 'merged'; }); }
+function libAll(){ return Object.keys(LIB).filter(libUse); }
 function cgOfRole(role){ var g = BL.groupOf(role || ''); return role === '墓誌' ? 'boshi' : g === '外柵' || role === '塔婆柱' || role === '敷石' ? 'fence' : g === '納骨室' ? 'crypt' : 'tower'; }
-function openPicker(){ PK.open = true; PK.sel = ''; PK.n = 1; if (!PK.tab) PK.tab = RECENT.some(function(id){ return LIB[id]; }) ? '#recent' : (BL.BUNRUI[0] || {}).g; renderPicker(); setTimeout(function(){ var q = $('pk').querySelector('.q'); if (q && window.innerWidth > 900) q.focus(); }, 30); }
+function openPicker(){ libSyncSp(); PK.open = true; PK.sel = ''; PK.n = 1; if (!PK.tab) PK.tab = RECENT.some(function(id){ return LIB[id]; }) ? '#recent' : (BL.BUNRUI[0] || {}).g; renderPicker(); setTimeout(function(){ var q = $('pk').querySelector('.q'); if (q && window.innerWidth > 900) q.focus(); }, 30); }
 function closePicker(){ PK.open = false; $('pk').classList.remove('on'); }
 function pkIds(){
   var all = libAll(), q = PK.q.trim();
   var ids = q ? all.filter(function(id){ var p = LIB[id], t = [p.name, p.role, p.category, id].concat(p.tags || []).join(' '); return q.split(/\s+/).every(function(w){ return t.indexOf(w) >= 0; }); })
-    : PK.tab === '#recent' ? RECENT.filter(function(id){ return LIB[id] && LIB[id].status !== 'draft' && LIB[id].status !== 'merged'; })
-    : all.filter(function(id){ return BL.groupOf(LIB[id].role || '') === PK.tab; });
-  if (!q && PK.tab !== '#recent') { if (PK.role) ids = ids.filter(function(id){ return LIB[id].role === PK.role; }); }
+    : PK.tab === '#recent' ? RECENT.filter(libUse)
+    : all.filter(function(id){ return BL.groupOf(libRole(id)) === PK.tab; });
+  if (!q && PK.tab !== '#recent') { if (PK.role) ids = ids.filter(function(id){ return libRole(id) === PK.role; }); }
   if (PK.tag) ids = ids.filter(function(id){ return (LIB[id].tags || []).indexOf(PK.tag) >= 0; });
   if (PK.tab !== '#recent' || q) ids.sort(function(a, b){ return String(LIB[a].name).localeCompare(String(LIB[b].name), 'ja'); });
   return ids;
@@ -2539,10 +2560,10 @@ function renderPicker(){
   var el = $('pk'); if (!PK.open) { el.classList.remove('on'); return; }
   var all = libAll(), h = '<div class="hd"><b>＋ 部材を 足す <span class="muted" style="font-weight:400">部材マスターから 選ぶ</span></b><button class="x" data-pkx="1" title="閉じる">✕</button></div>';
   h += '<input class="q" placeholder="🔍 名前・タグで さがす（例：香炉 8寸）" value="' + esc(PK.q) + '">';
-  var cnt = function(g){ return all.filter(function(id){ return BL.groupOf(LIB[id].role || '') === g; }).length; };
+  var cnt = function(g){ return all.filter(function(id){ return BL.groupOf(libRole(id)) === g; }).length; };
   h += '<div class="tabs"><button data-pt="#recent"' + (PK.tab === '#recent' && !PK.q ? ' class="on"' : '') + '>最近 使った</button>' + BL.BUNRUI.map(function(b){ var n = cnt(b.g); return '<button data-pt="' + esc(b.g) + '"' + (PK.tab === b.g && !PK.q ? ' class="on"' : '') + '>' + esc(b.g) + (n ? '（' + n + '）' : '') + '</button>'; }).join('') + '</div>';
   if (PK.tab !== '#recent' && !PK.q) { var B = BL.BUNRUI.filter(function(b){ return b.g === PK.tab; })[0];
-    if (B) h += '<div class="tchips"><button data-pr2=""' + (PK.role ? '' : ' class="on"') + '>すべて</button>' + B.roles.map(function(r){ var n = all.filter(function(id){ return LIB[id].role === r; }).length; return n ? '<button data-pr2="' + esc(r) + '"' + (PK.role === r ? ' class="on"' : '') + '>' + esc(r) + '（' + n + '）</button>' : ''; }).join('') + '</div>'; }
+    if (B) h += '<div class="tchips"><button data-pr2=""' + (PK.role ? '' : ' class="on"') + '>すべて</button>' + B.roles.map(function(r){ var n = all.filter(function(id){ return libRole(id) === r; }).length; return n ? '<button data-pr2="' + esc(r) + '"' + (PK.role === r ? ' class="on"' : '') + '>' + esc(r) + '（' + n + '）</button>' : ''; }).join('') + '</div>'; }
   var ids = pkIds(), ts = []; (PK.tag ? ids.concat(libAll()) : ids).forEach(function(id){ (LIB[id].tags || []).forEach(function(t){ if (ts.indexOf(t) < 0) ts.push(t); }); });
   if (ts.length > 1) h += '<div class="tchips"><button data-ptg=""' + (PK.tag ? '' : ' class="on"') + '>タグ なし</button>' + ts.map(function(t){ return '<button data-ptg="' + esc(t) + '"' + (PK.tag === t ? ' class="on"' : '') + '>' + esc(t) + '</button>'; }).join('') + '</div>';
   h += '<div class="grid">' + (ids.length ? ids.map(function(id){ var q = LIB[id], t = q.thumb;

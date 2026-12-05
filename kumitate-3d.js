@@ -37,8 +37,43 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       [[-20, 26, -22, 24, 10, 5.0], [-16, 14, 26, 16, 5, 5.0], [26, 10, 8, 4, 12, 3.0]].forEach(function(q){ var pl = new THREE.Mesh(new THREE.PlaneGeometry(q[3], q[4]), new THREE.MeshBasicMaterial({ color:new THREE.Color(q[5], q[5], q[5]), side:THREE.DoubleSide })); pl.position.set(q[0], q[1], q[2]); pl.lookAt(0, 0, 0); es.add(pl); });
       envTex = pm.fromScene(es, 0.02).texture; pm.dispose(); } return envTex; }
   // 艶の 強さ（GLOSS 0＝弱・1＝中・2＝強）。磨いた 石は 色が 濃く 見える（濡れ色）ので 石目の 写真を 少し 濃く する
-  var GLOSS = 1, GL_P = [{ r:0.4, cc:0.6, ccr:0.08, env:0.7, wet:1.0 }, { r:0.32, cc:1, ccr:0.03, env:1.0, wet:1.15 }, { r:0.26, cc:1, ccr:0.012, env:1.25, wet:1.3 }];
+  var GLOSS = 2, GL_P = [{ r:0.4, cc:0.6, ccr:0.08, env:0.7, wet:1.0 }, { r:0.32, cc:1, ccr:0.03, env:1.0, wet:1.15 }, { r:0.26, cc:1, ccr:0.012, env:1.25, wet:1.3 }];
   var wetU = { value:1 };
+  // ── 石どうしの 映り込み（v0.8.164 本人「お客様に 提出する 資料を エクスポートする 時に」）：書き出す ときだけ。
+  //    部材の 天端の 高さ ごとに、その 面を 鏡に した カメラで 描き（Reflector と 同じ 求め方）、上を 向いた 天端に 薄く 重ねる ──
+  var RLV = new Map();   // 天端の 高さ（mm を 丸め）→ { y, map, mat, on }
+  function rlvOf(y){ var k = Math.round(y), L = RLV.get(k); if (!L) { L = { y:y, map:{ value:null }, mat:{ value:new THREE.Matrix4() }, on:{ value:0 } }; RLV.set(k, L); } return L; }
+  var reflK = { value:0.4 };
+  function reflHook(mat, L){ var prev = mat.onBeforeCompile, pk = mat.customProgramCacheKey;
+    mat.onBeforeCompile = function(sh, r){ if (prev) prev.call(mat, sh, r);
+      sh.uniforms.reflMap = L.map; sh.uniforms.reflMat = L.mat; sh.uniforms.reflOn = L.on; sh.uniforms.reflY = { value:L.y }; sh.uniforms.reflK = reflK;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRwp; varying vec3 vRwn;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRwp = (modelMatrix * vec4(transformed, 1.0)).xyz; vRwn = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D reflMap; uniform mat4 reflMat; uniform float reflOn; uniform float reflY; uniform float reflK; varying vec3 vRwp; varying vec3 vRwn;')
+        .replace('#include <opaque_fragment>', 'if (reflOn > 0.5 && vRwn.y > 0.95 && abs(vRwp.y - reflY) < 3.0) { vec4 tc = reflMat * vec4(vRwp, 1.0); vec3 rc = texture2DProj(reflMap, tc).rgb; outgoingLight = mix(outgoingLight, rc, reflK); }\n#include <opaque_fragment>');
+    };
+    mat.customProgramCacheKey = function(){ return (pk ? pk.call(mat) : '') + '-refl'; };
+    return mat; }
+  function reflRender(){
+    var sz = renderer.getDrawingBufferSize(new THREE.Vector2()), rts = [], vc = new THREE.PerspectiveCamera(), n = new THREE.Vector3(0, 1, 0);
+    var cp = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), rot = new THREE.Matrix4().extractRotation(cam.matrixWorld), au = renderer.shadowMap.autoUpdate;
+    RLV.forEach(function(L){ L.on.value = 0; });
+    renderer.shadowMap.autoUpdate = false;
+    RLV.forEach(function(L){
+      if (cp.y <= L.y + 1) return;   // 下から 見る 天端は 映さない
+      var P = new THREE.Vector3(controls.target.x, L.y, controls.target.z);
+      var view = new THREE.Vector3().subVectors(P, cp).reflect(n).negate().add(P);
+      var look = new THREE.Vector3(0, 0, -1).applyMatrix4(rot).add(cp), tg = new THREE.Vector3().subVectors(P, look).reflect(n).negate().add(P);
+      vc.position.copy(view); vc.up.set(0, 1, 0).applyMatrix4(rot).reflect(n); vc.lookAt(tg); vc.far = cam.far; vc.updateMatrixWorld(); vc.projectionMatrix.copy(cam.projectionMatrix);
+      L.mat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse);
+      var rt = new THREE.WebGLRenderTarget(sz.x, sz.y, { type:THREE.HalfFloatType }); rts.push(rt);
+      renderer.clippingPlanes = [new THREE.Plane(n, -(L.y + 0.5))];   // 天端より 下は 映さない
+      renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, vc); renderer.setRenderTarget(null); renderer.clippingPlanes = [];
+      L.map.value = rt.texture; L._on = 1; });
+    renderer.shadowMap.autoUpdate = au;
+    RLV.forEach(function(L){ L.on.value = L._on ? 1 : 0; L._on = 0; });
+    return function(){ RLV.forEach(function(L){ L.on.value = 0; L.map.value = null; }); rts.forEach(function(rt){ rt.dispose(); }); };
+  }
   function setGloss(g){ GLOSS = Math.max(0, Math.min(2, g | 0)); if (last && MODE === 'real') update(last.r, last.col, last.sel, last.site, false); }
   var CONC = null;
   function concTex(){ if (CONC) return CONC; var c = document.createElement('canvas'); c.width = c.height = 256; var x = c.getContext('2d'), im = x.createImageData(256, 256), sd = 7;
@@ -160,6 +195,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
 
   // r = KM.compute の 答え（かくした 部材は 抜いて ある）、col(key) → '#rrggbb'、sel＝選んだ 部材の 鍵 か {鍵:1}、site＝{W,D}（null で 敷地の 線を 出さない）
   function update(r, col, sel, site, refit){
+    RLV = new Map();
     wetU.value = MODE === 'real' ? GL_P[GLOSS].wet : 1;
     last = { r:r, col:col, sel:sel, site:site };
     clear(); inUse = new Set();
@@ -174,6 +210,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         ? new THREE.MeshPhysicalMaterial({ color:c0, roughness:GL_P[GLOSS].r, metalness:0, clearcoat:GL_P[GLOSS].cc, clearcoatRoughness:GL_P[GLOSS].ccr, envMapIntensity:GL_P[GLOSS].env, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide })
         : new THREE.MeshStandardMaterial({ color:c0, roughness:src ? 0.32 : 0.4, metalness:0.05, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide });
       if (src) triMat(sm, src, k, false);
+      if (MODE === 'real') reflHook(sm, rlvOf(b.y1));   // 天端に 石どうしの 映り込み（書き出す ときだけ 効く）
       if (MODE === 'line') { sm.colorWrite = false; sm.depthWrite = false; }   // 面は 描かない（奥の 線も 見える）。押す ための 面は 残す
       var on = sel && typeof sel === 'object' ? !!sel[k] : k === sel; // sel＝1 つの 鍵 か、{鍵:1}（外柵 ぜんぶ など）
       var lm = on ? selMat : hit[k] || bad ? hitMat : MODE === 'line' ? colLine(c0) : dark ? darkLine : lineMat;   // 線のみ＝ソリッドと 同じ 色の 線（v0.8.88）
@@ -548,5 +585,5 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     ground.visible = mode !== 'off' && MODE !== 'real';
     gm.transparent = mode === 'half'; gm.opacity = mode === 'half' ? 0.35 : 1; gm.depthWrite = mode !== 'half'; gm.needsUpdate = true; dirty = true;
   }
-  return { update:update, setMode:setMode, setGloss:setGloss, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ renderer.render(scene, cam); return renderer.domElement.toDataURL('image/png'); }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
+  return { update:update, setMode:setMode, setGloss:setGloss, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ var off = MODE === 'real' ? reflRender() : null; renderer.render(scene, cam); var u = renderer.domElement.toDataURL('image/png'); if (off) { off(); renderer.render(scene, cam); } return u; }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
 }

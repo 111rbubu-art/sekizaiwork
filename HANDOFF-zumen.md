@@ -1,6 +1,6 @@
 # 石の 図面（zumen.html）引継ぎ ― 社内アプリ開発へ 移す ための まとめ
 
-zumen.html = v0.9.190（2026-12-06・モデリング（旧 組み立て）v0.8.171・部材マスター v0.3.49・枠 v0.4.11）。**末尾の「版ごとの 記録」が いちばん新しい**。くわしい 版ごとの 中身は `HANDOFF.md` の 末尾（2026-11-02〜）にも ある。
+zumen.html = v0.9.191（2026-12-06・モデリング（旧 組み立て）v0.8.171・部材マスター v0.3.49・枠 v0.4.11）。**末尾の「版ごとの 記録」が いちばん新しい**。くわしい 版ごとの 中身は `HANDOFF.md` の 末尾（2026-11-02〜）にも ある。
 zumen.html = v0.9.103（2026-11-26・モデリング（旧 組み立て）v0.8.124・部材マスター v0.3.33・枠 v0.4.5）。**末尾の「版ごとの 記録」が いちばん新しい**。くわしい 版ごとの 中身は `HANDOFF.md` の 末尾（2026-11-02〜）にも ある。
 
 ---
@@ -2365,3 +2365,9 @@ dim : {id,a,b,off,mode:'h'|'v'|'a'|'r',ang, fmt, text（<> が 値）, th（文�
 - 部材 JSON KISEI_HANATATE_SUS58（role・category 金具・kisei・kana）：図面化・才数・目地なし。曲線と 板厚 1 は 仮
 - 版：zumen-3d.js の zumen-occ import・kumitate-3d.js の zumen-3d import・buzai-engine／buzai-lib の ?v を 上げた（古い ものを 読まない ため）
 - テスト：Playwright で three・OCC（replicad を npm pack で route）とも 丸く 出る
+
+### v0.9.191 回転体が 保存で 四角に 戻る を 直した（2026-12-06）
+- 本人「json を 開くと 綺麗に 円筒、保存して 再び 開くと 四角」
+- 原因：［マスター部材に 保存］は 図から 形を 作り直す（mkAuto → mkBuild）。図の 線から 作れない もの は mkCarry で 前の 形から 引き継ぐが、lathe が 入って いなかった
+- 直し：mkCarry で old.lathe を 引き継ぐ（幅・高さが 変われば 半径＝幅、高さ＝高さ の 比で）。前に 保存して lathe が 消えた 部材は JSON を 取り込み直す
+- テスト：Playwright で zumen.html の mkCarry に 花立の 部材を 渡し、幅 100・高さ 220 で lathe が 比で 残る

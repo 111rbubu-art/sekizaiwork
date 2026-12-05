@@ -204,7 +204,9 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var bad = MODE !== 'real' && r.bad && r.bad[k], c0 = new THREE.Color(col(k)); var hl = r.hl && r.hl[k]; if (hl) c0 = new THREE.Color(hl); else if (bad) c0.lerp(new THREE.Color(0xd9534f), 0.85);   // 開いた 札の 部材は 選択肢の 部材名と 同じ 色（v0.8.47）   // ✕ の 部材は 赤く（v0.8.23）
       var src = texFn && (MODE === 'tex' || MODE === 'real') ? texFn(k) : null; if (src) { var tint = hl ? new THREE.Color(hl) : bad ? new THREE.Color(0xd9534f) : null; c0 = new THREE.Color(0xffffff); if (tint) c0.lerp(tint, 0.6); }   // 石目：写真の 色を そのまま（✕・札の 部材は 色を 少し 重ねる）
       var g = new THREE.BoxGeometry(w, h, d), dark = src ? !!(src.dark) : c0.getHSL({}).l < 0.25;
-      var sm = MODE === 'real'   // 写実：磨いた 石の 艶（塗りの 上に 薄い つや層・周りが 映る）
+      var met = !src && !hl && !bad && col.metal && col.metal(k);   // 金具・既製品＝ステンレス（v0.8.170）
+      var sm = met ? new THREE.MeshPhysicalMaterial({ color:c0, roughness:MODE === 'real' ? 0.22 : 0.35, metalness:MODE === 'real' ? 0.75 : 0.25, envMapIntensity:MODE === 'real' ? 1.4 : 1, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide })
+        : MODE === 'real'   // 写実：磨いた 石の 艶（塗りの 上に 薄い つや層・周りが 映る）
         ? new THREE.MeshPhysicalMaterial({ color:c0, roughness:GL_P[GLOSS].r, metalness:0, clearcoat:GL_P[GLOSS].cc, clearcoatRoughness:GL_P[GLOSS].ccr, envMapIntensity:GL_P[GLOSS].env, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide })
         : new THREE.MeshStandardMaterial({ color:c0, roughness:src ? 0.32 : 0.4, metalness:0.05, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide });
       if (src) triMat(sm, src, k, false);

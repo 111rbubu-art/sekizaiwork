@@ -252,7 +252,7 @@ function kmUseMap(){ if (!KMED) return {}; var U = KMED.useSheet = KMED.useSheet
 function kmUseOf(t){ return kmUseMap()[t]; }
 function kmSheetUse(g, S){ S = S || kmSheetInfo(g); if (!S) return null; if (!S.diff.length) return S;
   if (S.diff.every(function(d){ return d.lock; })) return S;
-  var u = kmUseOf(g.type); if (u === 'auto') return null;
+  var u = kmUseOf(g.type); if (u === 'auto' && KM_AUTO) return null;   // 自動の 図に 戻す 印は 使わない（v0.9.179）
   var C = KM2.sheetCache = KM2.sheetCache || {}; if (!C[g.type]) C[g.type] = kmStretchSheet(g, S) || 'x'; return C[g.type] === 'x' ? null : C[g.type]; }
 // 保存した 加工図面（図枠）を モデリングの 大きさに：面の 図は skStretch（近い 端からの mm の まま）、立体の 絵・寸法・▲は 今の 形で かき直す（加工図面の 画面と 同じ）
 function kmStretchSheet(g, S){ var k = g.ks[0], p = kmPart(k); if (!S.wdh || typeof skStretch !== 'function') return null;
@@ -475,6 +475,14 @@ function kmHoleRows(v){ var ys = { l:[], r:[] }, xs = { l:[], r:[] };
   return { nL:nL, nX:Math.max(xs.l.length, xs.r.length) }; }
 // 加工の 書き込みに 単位 mm（zumen.html の kakouMm・v0.9.146）
 function kmKakou(t){ return typeof window !== 'undefined' && typeof window.kakouMm === 'function' ? window.kakouMm(t) : String(t || ''); }
+// マスターの 図を 使え なかった 理由（札に 出す）
+function kmWhy(g, p){ var sh = p && p.shape; if (!sh) return '（形の データが ありません）';
+  var ver = '版 ' + (sh.version || 0) + '・' + (p.partId || sh.id || ''); if (!sh.sketch || !sh.sketch.ents || !sh.sketch.ents.length) return '（モデリングの 部材の 写しに 加工図面が 入って いません：' + ver + '）';
+  var fr = sh.sketch.ents.filter(function(e){ return e.frame && e.t === 'pl'; })[0]; if (!fr) return '（加工図面に 図枠が ありません：' + ver + '）';
+  var z = fr.sheet ? kmSheetWdh(fr) : null, bw = kmBaseWdh(g); if (z && kmSizeDiff(g, z)) return '（図の 大きさ ' + z.join('×') + ' → 今 ' + bw.map(function(v){ return Math.round(v * 10) / 10; }).join('×') + ' に 合わせられ ません：' + ver + '）';
+  return '（' + ver + '）'; }
+// 自動の 図（部品詳細図）を 出すか。既定は 出さない（v0.9.179）
+var KM_AUTO = false;
 function kmDetail(o, pg, g, X, B){
   var k = g.ks[0], p = kmPart(k), it = [kmItem(k, false)], T = g.type, W = g.w, D2 = g.d, H = g.h;
   kL(o, [X, 33], [X + 140.5, 33], null, false, '枠');
@@ -483,6 +491,12 @@ function kmDetail(o, pg, g, X, B){
   kT(o, X + 2, 27.4, g.sai.toFixed(3) + ' × ' + g.ks.length + '本 = ' + (g.sai * g.ks.length).toFixed(3) + ' 才', 2.4);
   var kk = kmKakou(g.kakou); if (kk) { kT(o, X + 60, 23.2, kk.slice(0, 34), 2.1, { aid:T + '/h/kakou1' }); if (kk.length > 34) kT(o, X + 60, 27.4, kk.slice(34, 68), 2.1, { aid:T + '/h/kakou2' }); }
   if (kmSketch(o, pg, p, X, T, g)) return;
+  // 自動の 図は 出さない（v0.9.179 本人「自動図面は 使い物に ならない。マスター図面の 登録時に 参考に する 程度で 基本 表示禁止」）。マスターの 加工図面が 無い・合わせられ ない 部材は 札 だけ
+  if (!KM_AUTO) { var has = !!(p && p.shape && p.shape.sketch && p.shape.sketch.ents && p.shape.sketch.ents.length);
+    kT(o, X + 70, 100, has ? 'マスターの 加工図面を この 大きさに 合わせられ ませんでした' : '加工図面が マスターに 登録されて いません', 3.2, { ha:1, va:2, aid:T + '/h/none' });
+    kT(o, X + 70, 108, '部材マスター（マスタータブ）で 加工図面を ' + (has ? '直して' : '登録して') + ' ください', 2.4, { ha:1, va:2 });
+    var why = kmWhy(g, p); if (why) kT(o, X + 70, 115, why, 2.1, { ha:1, va:2 });   // 理由（v0.9.179）
+    return; }
   var simple = kmSimple(k);
   // 斜め（寸法つき）
   var ia = simple ? { x0:X + 6, x1:X + 134, y0:40, y1:184 } : { x0:X + 6, x1:X + 134, y0:38, y1:100 };

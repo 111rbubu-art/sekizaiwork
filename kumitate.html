@@ -353,7 +353,7 @@ input.kmn{width:110px;text-align:left}
 <script src="buzai-lib.js?v=0.3.38"></script>
 <script src="zumen-hlr.js?v=0.8.6"></script>
 <script>
-var APP_VER = 'v0.8.161';
+var APP_VER = 'v0.8.162';
 // 部材の データ：見本（kumitate-data.js）か、読んだ 旧シミュレーターの 保存ファイル
 function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 // いっぱいの ときは 古い 案件の 下書きを 片づけて もう 1 回（v0.8.129）。それでも だめなら 1 回だけ 帯で 知らせる（前は 黙って 失敗）
@@ -3502,12 +3502,17 @@ function zmPay(parts){ var d = new Date(); return { schema:'kmz/1', t:Date.now()
 function zmName(q, sw){ var L = sw || (q.partId && LIB[q.partId]), nm = L && String(L.name || '').trim(); if (!nm) return q.name;
   var m = /[（(]\s*([左右])\s*[）)]\s*$/.exec(q.name || ''); if (m && !new RegExp('[（(]\\s*' + m[1] + '\\s*[）)]\\s*$').test(nm)) nm += '（' + m[1] + '）';
   return nm; }
+// 図面化に 渡す 形：部材の 写しに 加工図面（sketch）が 無いのに 部材マスター（LIB）の 同じ 部材には ある とき は マスターの 図を 付ける（v0.8.162）
+//   2026-12-05 本人「加工図面が マスター図面と 別物（切出水鉢 版12）。以前 対策したが うまく いって いない」
+function zmShape(q, sw){ var sh = q.shape || null; if (!sh || sw || (sh.sketch && sh.sketch.ents && sh.sketch.ents.length)) return sh;
+  var L = q.partId && LIB[q.partId]; if (!L || !L.sketch || !L.sketch.ents || !L.sketch.ents.length) return sh;
+  var o = {}; Object.keys(sh).forEach(function(f){ o[f] = sh[f]; }); o.sketch = L.sketch; return o; }
 function zmPart(k){ var q = RES.parts[k], b = RES.boxes[k]; if (!q || !b || q.visible === false) return null;
     var S = q.setId ? RSETS.filter(function(x){ return x.id === q.setId; })[0] : null, sp = S ? (S.parts || []).filter(function(x){ return x.key === k; })[0] : null;
     var sw = ST.shapes[k] && q.jobShape === ST.shapes[k] ? ST.shapes[k] : null;   // 差し替えた 部材
     return { k:k, key:k, name:zmName(q, sw), slotName:q.name, grp:q.grp, setId:q.setId || '', setName:S ? S.name : '', no:q.no, stone:SETEDIT ? (sp && sp.stone || '') : kumiStone(kumiOf(k)) || (sp && sp.stone || ''), skey:SETEDIT ? (sp && sp.stone || '') : kumiLabel(kumiOf(k)) || (sp && sp.stone || ''), kumi:kumiOf(k), kcol:kumiCol(kumiOf(k)), fin:SETEDIT ? (q.finish || (sp && sp.finish) || '') : finOf(k), kakou:sw ? (sw.kakou || '') : (sp && sp.kakou || q.kakou || ''),
       partId:sw ? (sw.id || '') : (q.partId || ''), basePart:q.partId || '', mirror:sw ? !!sw.__mirror : !!q.mirror, role:q.role || BL.roleOf(q.name), kana:BL.isKana(q) ? 1 : 0, nozu:nzOn(k) ? 1 : 0,
-      w:q.w, d:q.d, h:q.h, box:{ x0:b.x0, x1:b.x1, y0:b.y0, y1:b.y1, z0:b.z0, z1:b.z1 }, shape:q.shape || null };
+      w:q.w, d:q.d, h:q.h, box:{ x0:b.x0, x1:b.x1, y0:b.y0, y1:b.y1, z0:b.z0, z1:b.z1 }, shape:zmShape(q, sw) };
 }
 // 3D の 部材を 右クリック［📄 加工図面］（v0.8.103 から ダブルクリック では 開かない）／［🧊 図面アプリで 形を 直す］→ 枠の 加工図面タブで その 部材の 加工図面（部材マスターの 部材。✓ 反映で マスターに 戻る）
 // 案件で 部材マスターの 部材と 変わって いる 所（大きさ・左右反転）。無ければ []
@@ -3571,9 +3576,12 @@ function openKakou(k){
 var KVW = null, KVK = null, KVSIG = '', KVLAST = null, KVT = 0;
 // 案件で 大きさ だけ が マスターと 違う 部材：マスターの 加工図面（sketch・本人が 直した 図）を 捨てず、図面アプリで 今の 大きさに 合わせて 開く（v0.8.155）
 //   2026-12-05 本人「マスターの 標準で 図面を 変更し 保存した 後、再度 開いても 反映されない」＝大きさ違い（240 → 270）で sketch を 外し 自動の 図に なって いた
-//   左右反転・金具の 穴が ある ときは 前どおり 今の 形から かき直す（図面化の kmStretchSheet と 同じ 合わせ方は 図面 v0.9.173 pdSkFit）
-function skFitPut(d, k, jd){ var q = RES && RES.parts[k], L = q && q.partId && LIB[q.partId];
-  if (!L || !L.sketch || !L.sketch.ents || jd.some(function(t){ return !/^(幅|奥行|高さ) /.test(t); })) return;
+//   金具の 穴が ある ときは 前どおり 今の 形から かき直す（図面化の kmStretchSheet と 同じ 合わせ方は 図面 v0.9.173 pdSkFit）
+function skFitPut(d, k, jd, kv){ var q = RES && RES.parts[k], L = q && q.partId && LIB[q.partId]; if (!kv && jd.indexOf('左右反転') >= 0) return;   // 直す 窓（お墓に 保存 できる）は 反転の まま 今の 形から
+  if (!L || !L.sketch || !L.sketch.ents || (!kv && jd.some(function(t){ return !/^(幅|奥行|高さ) /.test(t) && t !== '左右反転'; }))) return;   // 閲覧窓は 何が 違っても マスターの 図（自動の 図は 出さない・v0.8.162）   // 閲覧窓は 左右反転も マスターの 図（図面化と 同じ・左右の 組は 左の 図・v0.8.156）
+  if (jd.indexOf('左右反転') >= 0) { var m = JSON.parse(JSON.stringify(L)), pp = d.params || {};   // 反転した 形で なく マスターの 形（図と 3D を 合わせる）に 今の 大きさ
+    Object.keys(pp).forEach(function(n){ if (m.params && m.params[n] && pp[n]) m.params[n].value = pp[n].value != null ? pp[n].value : pp[n].default; });
+    Object.keys(d).forEach(function(f){ delete d[f]; }); Object.assign(d, m); delete d.__slim; }
   d.sketch = JSON.parse(JSON.stringify(L.sketch)); d.__skFit = 1; }
 function kvDef(k){
   var q = RES && RES.parts[k]; if (!q) return null;
@@ -3581,7 +3589,7 @@ function kvDef(k){
   var lockInfo = lk.filter(function(x){ return x.diff; }).map(function(x){ var r = ST.lockRev && ST.lockRev[k] && ST.lockRev[k].ax[x.ax]; return { ax:x.ax, n:x.n, lock:x.lock, model:Math.round(x.model * 10) / 10, no:r && Math.abs(r.val - x.model) < 0.5 ? r.no : 0 }; });
   var jd = jobDiff(k).filter(function(t){ return !lkN[t.split(' ')[0]]; }), d;
   if (q.shape && q.shape.__anc && q.shape.__anc.length) jd.push('アンカーの 穴 ' + q.shape.__anc.length);
-  if (jd.length && q.shape) { d = JSON.parse(JSON.stringify(q.shape)); delete d.sketch; skFitPut(d, k, jd); }   // 案件で 大きさ・左右が 変わった＝今の 形から かき直す（大きさ だけ なら マスターの 図を 今の 大きさに 合わせる v0.8.155）
+  if (jd.length && q.shape) { d = JSON.parse(JSON.stringify(q.shape)); delete d.sketch; skFitPut(d, k, jd, true); }   // 案件で 大きさ・左右が 変わった＝今の 形から かき直す（大きさ だけ なら マスターの 図を 今の 大きさに 合わせる v0.8.155）
   else { var src = ST.shapes[k] || (q.partId && LIB[q.partId]) || q.shape; if (!src) return { none:1, name:q.name }; d = JSON.parse(JSON.stringify(src)); }
   ['__from', '__ancOld', 'thumb', 'thumbSg', '__mirror'].forEach(function(f){ delete d[f]; }); if (!d.id) d.id = q.partId || 'part_kv';
   lk.forEach(function(x){ if (d.params && d.params[x.ax]) { d.params[x.ax].value = x.lock; d.lock = d.lock || {}; d.lock[x.ax] = x.lock; } });

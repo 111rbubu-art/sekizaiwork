@@ -266,7 +266,7 @@ function kmStretchSheet(g, S){ var k = g.ks[0], p = kmPart(k); if (!S.wdh || typ
   if (mp && had && KM2.geo[k]) { var r = kmHlr1([kmItem(k, false)], 'iso', 1, 1), lu0 = Infinity, lv0 = Infinity;
     r.vis.forEach(function(sg){ [sg.a, sg.b].forEach(function(q){ lu0 = Math.min(lu0, q[0]); lv0 = Math.min(lv0, q[1]); }); }); if (!isFinite(lu0)) { lu0 = r.u0; lv0 = r.v0; }   // 見える 線の 左下で そろえる（加工図面の skIso と 同じ・v0.9.173）
     var ik = typeof isoK === 'function' ? isoK(mp, S.n) : 1, M = function(q){ return P(mp.ox + (q[0] - lu0) * ik, mp.oy + (q[1] - lv0) * ik); };   // 斜めの 絵の 大きさは 縮尺と 別（v0.9.178）
-    var mp2 = { ox:mp.ox, oy:mp.oy, u0:lu0, v0:lv0, k:ik }; if (mp.isoN) mp2.isoN = mp.isoN; sk.info.isoMap = mp2;
+    var mp2 = { ox:mp.ox, oy:mp.oy, u0:lu0, v0:lv0, k:ik, wdh:to.slice() }; if (mp.isoN) mp2.isoN = mp.isoN; sk.info.isoMap = mp2;
     r.vis.forEach(function(sg){ sk.ents.push({ t:'line', a:M(sg.a), b:M(sg.b), layer:'立体の 絵', css:null, aci:256, iso:1 }); });
     isoDimsKeep(oldD, isoDimsOf(to[0], to[1], to[2], function(q){ var z = KPJ.iso(q); return M(z); }, null, ik)).forEach(function(d){ sk.dims.push(d); });
     var dr = p.shape && p.shape.drawing, fs = (dr && dr.migaki) || []; if (fs.length) mgEntsOf(fs, to[0], to[1], to[2], mp2, S.n).forEach(function(e){ sk.ents.push(e); });

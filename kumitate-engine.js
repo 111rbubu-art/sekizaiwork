@@ -914,9 +914,11 @@ var KM = (function(){
     var L = sd.filter(function(k){ var b = boxes[k]; return (b.x0 + b.x1) / 2 < (X0 + X1) / 2; }), R = sd.filter(function(k){ var b = boxes[k]; return (b.x0 + b.x1) / 2 >= (X0 + X1) / 2; });
     var x0 = L.length ? Math.max.apply(null, L.map(function(k){ return boxes[k].x1; })) : X0, x1 = R.length ? Math.min.apply(null, R.map(function(k){ return boxes[k].x0; })) : X1;
     // 前＝中仕切（階段の 2 段目）が あれば その 後ろの 面＋拝石の かかり 30（2026-12-05 本人「中仕切の 石 全体では なく、拝石が かかる 30 mm 部分のみ」）。無ければ 階段（腰石前）の 後ろの 面
-    var nk = nm(/^中仕切/), z1 = nk.length ? Math.min.apply(null, nk.map(function(k){ return boxes[k].z0; })) + jointOf(st).kakari : fr.length ? Math.min.apply(null, fr.map(function(k){ return boxes[k].z0; })) : Z1, y = Math.max.apply(null, bk.map(function(k){ return boxes[k].y1; }));
+    // 外柵の セットに 登録した 前の 石（f.set.waku = { front:石の 鍵, over:かかる mm }）が あれば それ（2026-12-05 本人「外柵に よって 中仕切に かけたり 別の 石に なるので セットに 登録」）
+    var fw = f.set.waku || {}, fs0 = fw.front ? ks.filter(function(k){ return k === fw.front; }) : [], ov = fw.over != null && fw.over !== '' ? +fw.over : jointOf(st).kakari;
+    var nk = fs0.length ? fs0 : nm(/^中仕切/), z1 = nk.length ? Math.min.apply(null, nk.map(function(k){ return boxes[k].z0; })) + (fs0.length ? ov : jointOf(st).kakari) : fr.length ? Math.min.apply(null, fr.map(function(k){ return boxes[k].z0; })) : Z1, z1x = 0, y = Math.max.apply(null, bk.map(function(k){ return boxes[k].y1; }));
     var toba = Object.keys(p).some(function(k){ return p[k].visible !== false && boxes[k] && tobaQ(p[k]); });
-    return { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0), y:r1(y), toba:toba, ext:toba ? null : { z0:r1(zb), D:r1(z1 - zb) } };
+    return { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0), y:r1(y), front:nk.length ? p[nk[0]].name || '' : '', toba:toba, ext:toba ? null : { z0:r1(zb), D:r1(z1 - zb) } };
   }
   // 石塔の セットの 必要な 奥行（拝石・開口 込み）と 最小設置奥行（S.waku = { need, min }。無ければ 芝台の 奥行＋拝石（最小 開口＋かかり 30。セットの 拝石が 長ければ それ）、最小は 伸び縮みの 範囲から）
   function towerNeed(data, st, tk){

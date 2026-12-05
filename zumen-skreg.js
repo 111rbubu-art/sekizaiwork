@@ -42,7 +42,7 @@ function seedOf(out, holes){ var R = [out].concat(holes), y0 = Infinity, y1 = -I
 export function regions(en, ol){
   // 1) 線分に（src：スケッチの 何本目か・外形は -1、cid：丸 1 つの 線の 番号）
   var S = [];
-  (en || []).forEach(function(e, k){ var P = flat(e); for (var i = 0; i + 1 < P.length; i++) S.push({ a:P[i], b:P[i + 1], src:k, circ:e.t === 'circle' ? k : -1 }); });
+  (en || []).forEach(function(e, k){ if (e.cn) return; var P = flat(e); for (var i = 0; i + 1 < P.length; i++) S.push({ a:P[i], b:P[i + 1], src:k, circ:e.t === 'circle' ? k : -1 }); });   // 補助線（cn・v0.9.184）は 領域を 分けない
   (ol || []).forEach(function(P){ for (var i = 0; i + 1 < P.length; i++) S.push({ a:P[i], b:P[i + 1], src:-1, circ:-1 }); });
   S = S.filter(function(s){ return Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > TOL; });
   // 2) 交わる 所・端が 乗る 所で 切る（t の 値を 集める）
@@ -85,7 +85,7 @@ export function regions(en, ol){
   O.forEach(function(c){ var p = c.P[0], q = c.P[1], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], best = null;
     F.forEach(function(f){ if (f.out.indexOf(p) >= 0) return; if (inRing(m, f.out) && (!best || f.area < best.area)) best = f; });
     if (best) best.holes.push(c.P.slice().reverse()); });   // sk は 外の 輪 だけで 見る（面に 丸を かいた ときの「丸の 外の 面」は 面を 押す 方を 先に）
-  F.forEach(function(f){ f.area -= f.holes.reduce(function(s, h){ return s + Math.abs(area(h)); }, 0); f.seed = seedOf(f.out, f.holes);
+  F.forEach(function(f){ Object.defineProperty(f, 'en', { value:en, enumerable:false }); f.area -= f.holes.reduce(function(s, h){ return s + Math.abs(area(h)); }, 0); f.seed = seedOf(f.out, f.holes);
     if (f.circ >= 0 && en[f.circ] && en[f.circ].t === 'circle') f.circ = { c:en[f.circ].c.slice(), r:en[f.circ].r }; else delete f.circ;
     f.holes.forEach(function(h, k){ var hc = holeCirc(h, en); if (hc) (f.hc = f.hc || [])[k] = hc; }); });
   return F;
@@ -95,9 +95,40 @@ function holeCirc(h, en){ for (var k = 0; k < (en || []).length; k++) { var e = 
     if (h.every(function(q){ return Math.abs(Math.hypot(q[0] - e.c[0], q[1] - e.c[1]) - e.r) < TOL; })) return { c:e.c.slice(), r:e.r }; } return null; }
 function rd(x){ return Math.round(x * 1000) / 1000; }
 // 選んだ 領域 → 押し出しの 形（sk：{k:'poly'|'circ', hole}）。外の 輪の あとに その 穴
-export function regionLoops(G){ var out = [];
+//   v0.9.184（本人「Φ120 の 穴を 3 つ 開けたい」・重なる 円）：となり合う 領域を いくつも 選んだ ときは 共通の 辺を 消して 1 つの 輪に まとめる
+//   （まとめないと 72 角の 輪が 辺を 共有した まま CAD の 2D の 足し算に 入り「Point not on curve」で 作れなかった）
+export function regionLoops(G){ if (G.length > 1) { var U = unionOf(G); if (U) return U; } return loopsOf(G); }
+function loopsOf(G){ var out = [];
   G.forEach(function(g){ out.push(g.circ ? { k:'circ', c:[rd(g.circ.c[0]), rd(g.circ.c[1])], r:rd(g.circ.r) } : { k:'poly', pts:g.out.map(function(q){ return [rd(q[0]), rd(q[1])]; }) });
     g.holes.forEach(function(h, k){ var hc = g.hc && g.hc[k]; out.push(hc ? { k:'circ', c:[rd(hc.c[0]), rd(hc.c[1])], r:rd(hc.r), hole:true } : { k:'poly', pts:h.map(function(q){ return [rd(q[0]), rd(q[1])]; }), hole:true }); }); });
   return out; }
+// となり合う 領域を まとめる：外の 輪（左回り）と 穴（右回り）の 辺を 向きつきで 集め、逆向きの 対（となりと 共有の 辺）を 消して 残りを つなぐ。
+//   点は regions() の 同じ 点（同じ 配列）を 使う ので 位置の 誤差は 出ない。途中で 切った 点（まっすぐ 並ぶ 点）は 外す＝元の 線分に 戻る
+function unionOf(G){
+  var ids = new Map(), P = [], pid = function(q){ var k = ids.get(q); if (k == null) { k = P.length; P.push(q); ids.set(q, k); } return k; }, E = new Map();
+  var add = function(R){ for (var i = 0, n = R.length; i < n; i++) { var a = pid(R[i]), b = pid(R[(i + 1) % n]); if (a === b) continue; var rk = b + '_' + a;
+      if (E.has(rk)) { var c = E.get(rk); if (c > 1) E.set(rk, c - 1); else E.delete(rk); } else E.set(a + '_' + b, (E.get(a + '_' + b) || 0) + 1); } };
+  G.forEach(function(g){ add(g.out); g.holes.forEach(function(h){ add(h.slice().reverse()); }); });
+  var outs = {}; E.forEach(function(c, k){ var ab = k.split('_'); for (var i = 0; i < c; i++) (outs[ab[0]] = outs[ab[0]] || []).push(+ab[1]); });
+  var rings = [], guard = 0, bad = false;
+  Object.keys(outs).forEach(function(s0){ while (!bad && outs[s0] && outs[s0].length) { var R = [+s0], cur = outs[s0].shift(), prev = +s0;
+      while (cur !== +s0) { var L = outs[cur]; if (++guard > 500000 || !L || !L.length) { bad = true; return; } R.push(cur);
+        var k = 0; if (L.length > 1) { var a0 = Math.atan2(P[prev][1] - P[cur][1], P[prev][0] - P[cur][0]), bt = Infinity;   // 1 点で 触れる とき：来た 向きから 右回りに 最初の 辺（面の 中を 左に）
+          L.forEach(function(nx, j){ var a = Math.atan2(P[nx][1] - P[cur][1], P[nx][0] - P[cur][0]), t = a0 - a; while (t <= 1e-12) t += 2 * PI; if (t < bt) { bt = t; k = j; } }); }
+        prev = cur; cur = L.splice(k, 1)[0]; }
+      rings.push(R.map(function(i){ return P[i]; })); } });
+  if (bad || !rings.length) return null;
+  rings = rings.map(function(R){ var o = R.slice(), ch = true;
+    while (ch && o.length > 3) { ch = false; for (var i = 0; i < o.length && o.length > 3; i++) { var a = o[(i - 1 + o.length) % o.length], b = o[i], c = o[(i + 1) % o.length], ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1], L1 = Math.hypot(ux, uy), L2 = Math.hypot(vx, vy);
+        if (L1 < 1e-9 || L2 < 1e-9 || Math.abs(ux * vy - uy * vx) / (L1 * L2) < 1e-6 && ux * vx + uy * vy > 0) { o.splice(i, 1); i--; ch = true; } } }
+    return o; }).filter(function(R){ return R.length >= 3 && Math.abs(area(R)) > 1e-6; });
+  var F = rings.filter(function(R){ return area(R) > 0; }).map(function(R){ return { out:R, holes:[], area:area(R) }; });
+  rings.filter(function(R){ return area(R) < 0; }).forEach(function(R){ var m = [(R[0][0] + R[1][0]) / 2, (R[0][1] + R[1][1]) / 2], best = null;
+    F.forEach(function(f){ if (inRing(m, f.out) && (!best || f.area < best.area)) best = f; }); if (best) best.holes.push(R.slice().reverse()); });
+  if (!F.length) return null;
+  var en = G[0].en, cOf = function(R){ for (var k = 0; k < (en || []).length; k++) { var e = en[k]; if (e.t !== 'circle') continue;
+      if (R.every(function(q){ return Math.abs(Math.hypot(q[0] - e.c[0], q[1] - e.c[1]) - e.r) < TOL; }) && Math.abs(Math.abs(area(R)) - PI * e.r * e.r) < PI * e.r * e.r * 0.02) return { c:e.c.slice(), r:e.r }; } return null; };
+  F.forEach(function(f){ var c = cOf(f.out); if (c) f.circ = c; f.holes.forEach(function(h, k){ var hc = cOf(h); if (hc) (f.hc = f.hc || [])[k] = hc; }); });
+  return loopsOf(F); }
 // 中の 点 → その 点を 含む 領域（無ければ null）
 export function regionAt(F, p){ for (var i = 0; i < F.length; i++) if (inRegion(p, F[i])) return i; return -1; }

@@ -10,7 +10,7 @@
 //     押し引き：Shift／Ctrl＋クリックで 面を 足す・外す（矢印が 出た あとも）→ op.fs＝[{ pl, c, nm }]（zumen-occ.js ppFaces）
 // 座標：手順の 数は CAD の 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0）。three は x＝x・y＝z＋y0・z＝zf−y
 import * as THREE from './lib/three-0.160.0/three.module.min.js';
-import * as SR from './zumen-skreg.js?v=0.9.167';
+import * as SR from './zumen-skreg.js?v=0.9.184';
 
 var CMD = { SK:'sk', SKETCH:'sk', EXT:'x', EXTRUDE:'x', E:'x', CUT:'xc', HORU:'xc', PP:'x', Q:'x', PRESSPULL:'x', F:'fil', FILLET:'fil', R:'fil', CHA:'cha', CHAMFER:'cha', C:'cha', MI:'mir', MIRROR:'mir', MIRROR3D:'mir' };
 var NAME = { x:'押し出し', ext:'押し出し', cut:'掘る', fil:'R', cha:'面取り', mir:'鏡像', sk:'スケッチ', pp:'押し引き' };
@@ -442,7 +442,7 @@ export function create(ctx){
       if (o.rg) { var F = regsOf(s0), ks = []; o.rg.forEach(function(p){ var k = SR.regionAt(F, p); if (k >= 0 && ks.indexOf(k) < 0) ks.push(k); }); o.sk = SR.regionLoops(ks.map(function(k){ return F[k]; })); }
       else o.sk = JSON.parse(JSON.stringify(s0.sk)); }); return n; }
   function skLoops3(op){ var I = info(); if (!I) return []; var F = plFrame(op.pl), out = [], at = function(u, v){ return toThree([0, 1, 2].map(function(j){ return F.o[j] + F.x[j] * u + F.y[j] * v; }), I); };
-    if (op.en && op.en.length) { op.en.forEach(function(e){ var P = SR.flat(e); if (P.length > 1) out.push(P.map(function(q){ return at(q[0], q[1]); })); }); return out; }
+    if (op.en && op.en.length) { op.en.forEach(function(e){ if (e.cn) return; var P = SR.flat(e); if (P.length > 1) out.push(P.map(function(q){ return at(q[0], q[1]); })); }); return out; }
     (op.sk || []).forEach(function(k0){ var k = evSk(k0), P = [];
       if (k.k === 'circ') for (var a = 0; a <= 48; a++) { var t = a / 48 * Math.PI * 2; P.push(at(k.c[0] + k.r * Math.cos(t), k.c[1] + k.r * Math.sin(t))); }
       else k.pts.concat([k.pts[0]]).forEach(function(q){ P.push(at(q[0], q[1])); });

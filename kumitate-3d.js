@@ -32,13 +32,16 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   function envOf(){ if (!envTex) { var pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene();
       var sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({ side:THREE.BackSide, depthWrite:false,
         vertexShader:'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader:'varying vec3 vP; void main(){ float y = vP.y; vec3 c = y > 0.0 ? mix(vec3(0.42,0.43,0.48), vec3(0.80,0.81,0.86), pow(y, 0.5)) : mix(vec3(0.42,0.43,0.48), vec3(0.03,0.03,0.035), pow(-y, 0.35)); gl_FragColor = vec4(c, 1.0); }' }));
+        fragmentShader:'varying vec3 vP; void main(){ float y = vP.y; vec3 c = y > 0.0 ? mix(vec3(0.42,0.43,0.48), vec3(0.95,0.96,1.0), pow(y, 1.1)) : mix(vec3(0.42,0.43,0.48), vec3(0.03,0.03,0.035), pow(-y, 0.35)); gl_FragColor = vec4(c, 1.0); }' }));
       es.add(sky);
       [[-20, 26, -22, 24, 10, 5.0], [-16, 14, 26, 16, 5, 5.0], [26, 10, 8, 4, 12, 3.0]].forEach(function(q){ var pl = new THREE.Mesh(new THREE.PlaneGeometry(q[3], q[4]), new THREE.MeshBasicMaterial({ color:new THREE.Color(q[5], q[5], q[5]), side:THREE.DoubleSide })); pl.position.set(q[0], q[1], q[2]); pl.lookAt(0, 0, 0); es.add(pl); });
       envTex = pm.fromScene(es, 0.02).texture; pm.dispose(); } return envTex; }
   // 艶の 強さ（GLOSS 0＝弱・1＝中・2＝強）。磨いた 石は 色が 濃く 見える（濡れ色）ので 石目の 写真を 少し 濃く する
   var GLOSS = 2, GL_P = [{ r:0.4, cc:0.6, ccr:0.08, env:0.7, wet:1.0 }, { r:0.32, cc:1, ccr:0.03, env:1.0, wet:1.15 }, { r:0.26, cc:1, ccr:0.012, env:1.25, wet:1.3 }];
   var wetU = { value:1 };
+  // 写実の 面の 境（水垂・面取りの 折れ目 など）に 薄い 光の 線（v0.8.166 本人「水垂を もう 少し 目立たせる」）。磨いた 角が 光る ように 白を 薄く
+  var REDGE = true, edgeMat = new THREE.LineBasicMaterial({ color:0xffffff, transparent:true, opacity:0.25, depthWrite:false });
+  function setRealEdge(on){ REDGE = !!on; if (last && MODE === 'real') update(last.r, last.col, last.sel, last.site, false); }
   // ── 石どうしの 映り込み（v0.8.164 本人「お客様に 提出する 資料を エクスポートする 時に」）：書き出す ときだけ。
   //    部材の 天端の 高さ ごとに、その 面を 鏡に した カメラで 描き（Reflector と 同じ 求め方）、上を 向いた 天端に 薄く 重ねる ──
   var RLV = new Map();   // 天端の 高さ（mm を 丸め）→ { y, map, mat, on }
@@ -91,7 +94,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
 
   // 線のみ の 線の 色：ソリッドの 色の まま。明るい 色（黄・既製品の 灰 など）は 白い 地で 見える ように 少し 濃く
   function colLine(c){ var q = c.getHSL({}), cc = c.clone(); if (q.l > 0.5) cc.setHSL(q.h, q.s, 0.5); return new THREE.LineBasicMaterial({ color:cc }); }
-  function clear(){ wtMap = new WeakMap(); var keep = [lineMat, darkLine, selMat, selDash, hitMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) c.material.dispose(); }); } meshes = []; jMeshes = []; ancMeshes = []; }
+  function clear(){ wtMap = new WeakMap(); var keep = [edgeMat, lineMat, darkLine, selMat, selDash, hitMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) c.material.dispose(); }); } meshes = []; jMeshes = []; ancMeshes = []; }
 
   // 形の ある 部材の 立体（CSG・面の ならし・かどの 線）は 重いので、形が 同じ 間は 作り直さない。
   // 選ぶ・敷地を 打つ などで update が 来ても、形の 中身（JSON）が 同じなら 前に 作った 形を 写して 色と 線だけ 付け直す
@@ -214,7 +217,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var m = new THREE.Mesh(g, sm);
       m.position.set(b.x0 + w / 2, b.y0 + h / 2, b.z0 + d / 2); m.rotation.y = rot; m.userData.key = k;
       var shp = r.parts[k].shape, pg = null;
-      if (shp && window.BZ) { try { var pr = shapeProto(shp); inUse.add(pr); pg = pr.clone(); pg.traverse(function(o){ if (o.isMesh) { o.material = sm; o.castShadow = o.receiveShadow = MODE === 'real'; } else if (o.isLine) { o.material = lm; if (MODE === 'real' && !(on || hit[k] || bad)) o.visible = false; } }); } catch (err) { pg = null; } }
+      if (shp && window.BZ) { try { var pr = shapeProto(shp); inUse.add(pr); pg = pr.clone(); pg.traverse(function(o){ if (o.isMesh) { o.material = sm; o.castShadow = o.receiveShadow = MODE === 'real'; } else if (o.isLine) { o.material = lm; if (MODE === 'real' && !(on || hit[k] || bad)) { if (REDGE) o.material = edgeMat; else o.visible = false; } } }); } catch (err) { pg = null; } }
       if (pg) { // 形の ある 部材：底面の 中心に 置く。押せる ように 中の 面に 鍵を つける
         g.dispose(); pg.traverse(function(o){ if (o.isMesh) { o.userData.key = k; meshes.push(o); } });
         var tl = r.parts[k].tilt || 0, rl = r.parts[k].roll || 0;
@@ -225,7 +228,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         } else { pg.position.set(b.x0 + w / 2, b.y0, b.z0 + d / 2); pg.rotation.y = rot; group.add(pg); }
       } else {
         group.add(m); meshes.push(m); m.castShadow = m.receiveShadow = MODE === 'real';
-        var e = new THREE.LineSegments(new THREE.EdgesGeometry(g), lm); e.position.copy(m.position); e.rotation.y = rot; if (MODE === 'real' && !(on || hit[k] || bad)) e.visible = false; group.add(e);
+        var e = new THREE.LineSegments(new THREE.EdgesGeometry(g), lm); e.position.copy(m.position); e.rotation.y = rot; if (MODE === 'real' && !(on || hit[k] || bad)) { if (REDGE) e.material = edgeMat; else e.visible = false; } group.add(e);
       }
       if (k === sel && typeof sel === 'string' && !(r.parts[k].role === '金具' || /金具/.test(r.parts[k].name || '') || (shp && shp.bolts && shp.bolts.length))) { var e2 = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 14, h + 14, d + 14)), selDash); e2.computeLineDistances(); e2.position.copy(m.position); group.add(e2); }   // 選んだ 印の 外の 枠（各面 7 mm 外）は 破線、石の 線は 実線（v0.8.85 本人「二重の 線を 実線と 破線に」）
     });
@@ -578,5 +581,5 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     ground.visible = mode !== 'off' && MODE !== 'real';
     gm.transparent = mode === 'half'; gm.opacity = mode === 'half' ? 0.35 : 1; gm.depthWrite = mode !== 'half'; gm.needsUpdate = true; dirty = true;
   }
-  return { update:update, setMode:setMode, setGloss:setGloss, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ var off = MODE === 'real' ? reflRender() : null; renderer.render(scene, cam); var u = renderer.domElement.toDataURL('image/png'); if (off) { off(); renderer.render(scene, cam); } return u; }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
+  return { update:update, setMode:setMode, setGloss:setGloss, setRealEdge:setRealEdge, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ var off = MODE === 'real' ? reflRender() : null; renderer.render(scene, cam); var u = renderer.domElement.toDataURL('image/png'); if (off) { off(); renderer.render(scene, cam); } return u; }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
 }

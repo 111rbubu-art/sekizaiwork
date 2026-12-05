@@ -790,7 +790,8 @@ function kmPrepare(pay){
     var geo = {};
     pay.parts.forEach(function(p){
       var g = null, m = null;
-      if (p.shape && window.BZ) { try { m = BZ.model(p.shape, BZ.solve(p.shape)); g = mod.partGeo(m); } catch (e) { g = null; } }
+      if (p.shape && window.BZ) { try { m = BZ.model(p.shape, BZ.solve(p.shape)); g = mod.partGeo(m, occ && kmHasOps(m)); } catch (e) { g = null; } }   // 3D の 手順（押し引き 等）も 入れる。モデリングの 3D と 同じ 形（v0.9.181
+      //   2026-12-05 本人「水鉢の 位置関係が ダメ」＝配置図の 斜めの 絵が 手順の 前の 形（切出水鉢 394×348）で、モデリングは 手順の 後（424×378・下へ 30）だった）
       if (!g || !g.tris.length) { g = kmBoxGeo(p.w, p.h, p.d); m = null; g.bx = [p.w, p.h, p.d]; }
       // 3D の 手順で 箱より 外へ 出た 部材（v0.9.173）：置く 箱は 3D の 外形。形の 外形の 底面の 中心と 箱の 底面の 中心の ずれ（配置図で 使う）
       if (m && p.shape && BZ.grow && BZ.grow(p.shape) && g.tris.length) { var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -800,6 +801,7 @@ function kmPrepare(pay){
     return geo; });
   });
 }
+function kmHasOps(m){ return ((m && m.comps) || []).some(function(c){ return c.type === 'views' && c.views && (c.views.ops || []).some(function(o){ return o && !o.off; }); }); }
 function kmBoxGeo(w, h, d){ var x = w / 2, z = d / 2, V = [[-x, 0, -z], [x, 0, -z], [x, h, -z], [-x, h, -z], [-x, 0, z], [x, 0, z], [x, h, z], [-x, h, z]];
   var F = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 4, 7, 3], [1, 2, 6, 5], [3, 7, 6, 2], [0, 1, 5, 4]], tris = [], edges = [];
   F.forEach(function(f){ [[f[0], f[1], f[2]], [f[0], f[2], f[3]]].forEach(function(t){ t.forEach(function(i){ tris.push(V[i][0], V[i][1], V[i][2]); }); }); });

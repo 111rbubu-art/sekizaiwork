@@ -26,7 +26,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   ground.rotation.x = -Math.PI / 2; ground.position.y = -1; scene.add(ground);
   var grid = new THREE.GridHelper(12000, 120, 0xc4c4bc, 0xcbcbc4); scene.add(grid);
   var group = new THREE.Group(); scene.add(group);
-  // ── 写実（v0.8.164 本人「左の 様な 感じに」）：線なし・格子なし・単色の 背景・周りの 映り込み（空の グラデーション＋光の 板）・やわらかい 影・ACES・磨きの 艶・下に 基礎の コンクリート ──
+  // ── 写実（v0.8.164 本人「左の 様な 感じに」）：線なし・格子なし・単色の 背景・周りの 映り込み（空の グラデーション＋光の 板）・やわらかい 影・ACES・磨きの 艶 ──
   var envTex = null, baseG = new THREE.Group(); scene.add(baseG);
   // 映り込む 周り：上が 明るい 空・横は 灰・下は 暗い ＋ 上の 前と 横に 白い 光の 板（磨いた 面に 照りが 出る）
   function envOf(){ if (!envTex) { var pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene();
@@ -75,11 +75,6 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     return function(){ RLV.forEach(function(L){ L.on.value = 0; L.map.value = null; }); rts.forEach(function(rt){ rt.dispose(); }); };
   }
   function setGloss(g){ GLOSS = Math.max(0, Math.min(2, g | 0)); if (last && MODE === 'real') update(last.r, last.col, last.sel, last.site, false); }
-  var CONC = null;
-  function concTex(){ if (CONC) return CONC; var c = document.createElement('canvas'); c.width = c.height = 256; var x = c.getContext('2d'), im = x.createImageData(256, 256), sd = 7;
-    function rnd(){ sd = (sd * 16807) % 2147483647; return sd / 2147483647; }
-    for (var i = 0; i < im.data.length; i += 4) { var v = 196 + (rnd() - 0.5) * 30; if (rnd() < 0.02) v -= 40; im.data[i] = v; im.data[i + 1] = v - 2; im.data[i + 2] = v - 7; im.data[i + 3] = 255; }
-    x.putImageData(im, 0, 0); CONC = new THREE.CanvasTexture(c); CONC.wrapS = CONC.wrapT = THREE.RepeatWrapping; CONC.colorSpace = THREE.SRGBColorSpace; return CONC; }
   function applyLook(){ var real = MODE === 'real';
     renderer.toneMapping = real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = real ? 0.95 : 1;
     renderer.setClearColor(real ? 0xaeb0c4 : 0xf3f5f8); scene.environment = real ? envOf() : null;
@@ -290,13 +285,11 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     if (!fitted || refit) { fit(); fitted = true; }
     dirty = true;
   }
-  // 写実の 基礎（地面の 下の コンクリート）と 影の 範囲：地面に 接する 部材の 外形の 下に 厚さ 350 mm
+  // 写実の 影の 範囲（v0.8.165 で 基礎の コンクリートは やめた）
   function realBase(){ while (baseG.children.length) { var o = baseG.children.pop(); o.geometry.dispose(); [].concat(o.material).forEach(function(mt){ if (mt.map) mt.map.dispose(); mt.dispose(); }); }
     if (MODE !== 'real') { if (dl.target.position.lengthSq()) { dl.target.position.set(0, 0, 0); dl.target.updateMatrixWorld(); placeLight(); } return; } var bb = new THREE.Box3(), all = new THREE.Box3();
     meshes.forEach(function(m){ var b = new THREE.Box3().setFromObject(m); all.union(b); if (b.min.y < 5) bb.union(b); });
-    if (bb.isEmpty()) return; var w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z, H = 350, t = concTex().clone(); t.needsUpdate = true; t.repeat.set(w / 900, d / 900);
-    var mats = [0,1,2,3,4,5].map(function(i){ var tt = t.clone(); tt.needsUpdate = true; tt.repeat.set((i < 2 ? d : w) / 900, (i === 2 || i === 3 ? d : H) / 900); return new THREE.MeshStandardMaterial({ map:tt, roughness:0.95, metalness:0, envMapIntensity:0.6 }); });
-    var bm = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), mats); bm.position.set((bb.min.x + bb.max.x) / 2, -H / 2 - 0.5, (bb.min.z + bb.max.z) / 2); bm.receiveShadow = true; baseG.add(bm);
+    if (all.isEmpty()) return;   // 下の 基礎（コンクリート）は 出さない（v0.8.165 本人「関係ないので 削除」）
     var c = all.getCenter(new THREE.Vector3()), R = all.getSize(new THREE.Vector3()).length() * 0.6 + 200, sc = dl.shadow.camera;
     sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 10; sc.far = 8000; sc.updateProjectionMatrix(); dl.target.position.copy(c); dl.target.updateMatrixWorld(); placeLight(); }
   function bounds(){ var bb = new THREE.Box3(); meshes.forEach(function(m){ bb.expandByObject(m); }); if (bb.isEmpty()) bb.set(new THREE.Vector3(-800, 0, -800), new THREE.Vector3(800, 1000, 800)); return bb; }

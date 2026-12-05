@@ -775,7 +775,11 @@ function kmSetSkip(keys, on){
 }
 
 // ── 入口：組み立てから ──
-function kmLoadPay(){ var p = kmLs('kumitate.zumen'); return p && p.schema === 'kmz/1' ? p : null; }
+// 枠の 窓口（SK.zpay・端末の 保存に 入らない 大きさでも 渡る）と 端末の 保存の うち、#km の 印の もの／新しい 方（v0.9.180）
+function kmLoadPay(){ var a = null, b = kmLs('kumitate.zumen'); try { if (typeof SKP !== 'undefined' && SKP && SKP.zpay) a = JSON.parse(SKP.zpay); } catch (e) {}
+  var ok = function(p){ return p && p.schema === 'kmz/1' ? p : null; }; a = ok(a); b = ok(b); if (!a || !b) return a || b;
+  var h = /^#km(\d+)/.exec(location.hash || ''); if (h) { if (String(a.t) === h[1]) return a; if (String(b.t) === h[1]) return b; }
+  return (+a.t || 0) >= (+b.t || 0) ? a : b; }
 function kmPrepare(pay){
   var occ = false; try { occ = localStorage.getItem('zumen.ts.occ') === '1'; } catch (e) {}
   // 3D の 手順（views.ops）が ある 部材が あれば CAD の しくみで（無いと 手順が 図に 出ない・段階 4）

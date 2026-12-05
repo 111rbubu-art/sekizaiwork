@@ -1,6 +1,7 @@
 // 組み立て（kumitate.html）の 3D 表示（Three.js r160・同梱）。位置と 大きさは kumitate-engine.js の 答え（boxes）を 使う
 import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
+import { RoomEnvironment } from './lib/three-0.160.0/RoomEnvironment.js';
 import { partGroup, fusionMouse, useOcc, occOn } from './zumen-3d.js?v=0.9.150';
 
 export function create(box, onPick, onDbl, onCtx, onBox){
@@ -26,6 +27,19 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   ground.rotation.x = -Math.PI / 2; ground.position.y = -1; scene.add(ground);
   var grid = new THREE.GridHelper(12000, 120, 0xc4c4bc, 0xcbcbc4); scene.add(grid);
   var group = new THREE.Group(); scene.add(group);
+  // ── 写実（v0.8.164 本人「左の 様な 感じに」）：線なし・格子なし・単色の 背景・周りの 映り込み（RoomEnvironment）・やわらかい 影・ACES・磨きの 艶・下に 基礎の コンクリート ──
+  var envTex = null, baseG = new THREE.Group(); scene.add(baseG);
+  function envOf(){ if (!envTex) { var pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(new RoomEnvironment(renderer), 0.04).texture; pm.dispose(); } return envTex; }
+  var CONC = null;
+  function concTex(){ if (CONC) return CONC; var c = document.createElement('canvas'); c.width = c.height = 256; var x = c.getContext('2d'), im = x.createImageData(256, 256), sd = 7;
+    function rnd(){ sd = (sd * 16807) % 2147483647; return sd / 2147483647; }
+    for (var i = 0; i < im.data.length; i += 4) { var v = 196 + (rnd() - 0.5) * 30; if (rnd() < 0.02) v -= 40; im.data[i] = v; im.data[i + 1] = v - 2; im.data[i + 2] = v - 7; im.data[i + 3] = 255; }
+    x.putImageData(im, 0, 0); CONC = new THREE.CanvasTexture(c); CONC.wrapS = CONC.wrapT = THREE.RepeatWrapping; CONC.colorSpace = THREE.SRGBColorSpace; return CONC; }
+  function applyLook(){ var real = MODE === 'real';
+    renderer.toneMapping = real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = real ? 0.95 : 1;
+    renderer.setClearColor(real ? 0xaeb0c4 : 0xf3f5f8); scene.environment = real ? envOf() : null;
+    renderer.shadowMap.enabled = real; renderer.shadowMap.type = THREE.PCFSoftShadowMap; dl.castShadow = real; dl.shadow.mapSize.set(2048, 2048); dl.shadow.bias = -0.0004; dl.shadow.normalBias = 1.5; dl.shadow.radius = 4;
+    grid.visible = !real; if (real) ground.visible = false; setLight(LT); }
   var jMeshes = [], JM = null;   // 砂利の 板（押して 外す ため）
   var meshes = [], ancMeshes = [], alive = true, fitted = false, last = null, viewName = '3d';
   var badMat = new THREE.MeshBasicMaterial({ color:0xd92020, transparent:true, opacity:0.32, depthWrite:false, side:THREE.DoubleSide }), badLine = new THREE.LineBasicMaterial({ color:0xb42020 });
@@ -87,16 +101,16 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   // v0.8.63（本人「光の 調整が 難しい」）：L.follow＝見る 向きに 合わせる（az は 見て いる 向きから の 角度。回しても 見て いる 面が 暗く ならない）、
   // L.exp＝明るさ（日と 周りを まとめて 掛ける）、L.col＝日の 色
   var LT = {};
-  function placeLight(){ var az = (LT.az != null ? +LT.az : 34) * Math.PI / 180, el = (LT.el != null ? +LT.el : 46) * Math.PI / 180, R = 2000, x, z;
-    if (LT.follow) { var v = cam.position.clone().sub(controls.target); var a0 = Math.atan2(v.x, v.z); x = Math.sin(a0 + az); z = Math.cos(a0 + az); } else { x = Math.sin(az); z = Math.cos(az); }
-    dl.position.set(x * Math.cos(el) * R, Math.sin(el) * R, z * Math.cos(el) * R); dl2.position.set(-dl.position.x, 600, -dl.position.z); }
+  function placeLight(){ var real = MODE === 'real', az = (real ? -38 : LT.az != null ? +LT.az : 34) * Math.PI / 180, el = (real ? 58 : LT.el != null ? +LT.el : 46) * Math.PI / 180, R = 2000, x, z;   // 写実は 見る 向きの 左上から（上の 面が 明るく、右の 面が 暗い）
+    if (LT.follow || real) { var v = cam.position.clone().sub(controls.target); var a0 = Math.atan2(v.x, v.z); x = Math.sin(a0 + az); z = Math.cos(a0 + az); } else { x = Math.sin(az); z = Math.cos(az); }
+    dl.position.set(x * Math.cos(el) * R, Math.sin(el) * R, z * Math.cos(el) * R); if (MODE === 'real') dl.position.add(dl.target.position); dl2.position.set(-dl.position.x, 600, -dl.position.z); }
   function setLight(L){ LT = L || {}; var ex = LT.exp != null ? +LT.exp : 1;
     dl.intensity = (LT.main != null ? +LT.main : 1.6) * ex; hemi.intensity = (LT.amb != null ? +LT.amb : 1.5) * ex; dl2.intensity = 0.45 * hemi.intensity / 1.5;
-    dl.color.set(LT.col || '#ffffff'); placeLight(); dirty = true; }
+    dl.color.set(LT.col || '#ffffff'); if (MODE === 'real') { hemi.intensity *= 0.12; dl2.intensity *= 0.3; dl.intensity *= 1.25; } placeLight(); dirty = true; }
   function setTexture(fn){ texFn = fn || null; if (last) update(last.r, last.col, last.sel, last.site, false); }
   // 見た目（v0.8.74 本人「石の テクスチャ ON・ソリッド・線のみ（隠れて いる 部材も 選べる）」）：'tex'｜'solid'｜'line'
   var MODE = 'tex';
-  function setMode(m){ MODE = m === 'solid' || m === 'line' ? m : 'tex'; if (last) update(last.r, last.col, last.sel, last.site, false); else tagsBuild(null); }
+  function setMode(m){ MODE = m === 'solid' || m === 'line' || m === 'real' ? m : 'tex'; applyLook(); if (last) update(last.r, last.col, last.sel, last.site, false); else tagsBuild(null); }
   // 線のみ の ときの 部材名の 札（本人「隠れた 部材は 選びにくい。部材名を 出して 押したら 選べるように」）。押す＝選ぶ・右クリック＝メニュー・ダブルクリック＝加工図面
   var tagL = document.createElement('div'); tagL.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3';
   if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
@@ -138,14 +152,16 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   function update(r, col, sel, site, refit){
     last = { r:r, col:col, sel:sel, site:site };
     clear(); inUse = new Set();
-    var hit = {}; r.hits.forEach(function(h){ hit[h.a] = hit[h.b] = 1; });
+    var hit = {}; if (MODE !== 'real') r.hits.forEach(function(h){ hit[h.a] = hit[h.b] = 1; });
     Object.keys(r.boxes).forEach(function(k){
       var b = r.boxes[k], w = b.x1 - b.x0, h = b.y1 - b.y0, d = b.z1 - b.z0;
       if (!(w > 0 && h > 0 && d > 0)) return;
-      var bad = r.bad && r.bad[k], c0 = new THREE.Color(col(k)); var hl = r.hl && r.hl[k]; if (hl) c0 = new THREE.Color(hl); else if (bad) c0.lerp(new THREE.Color(0xd9534f), 0.85);   // 開いた 札の 部材は 選択肢の 部材名と 同じ 色（v0.8.47）   // ✕ の 部材は 赤く（v0.8.23）
-      var src = texFn && MODE === 'tex' ? texFn(k) : null; if (src) { var tint = hl ? new THREE.Color(hl) : bad ? new THREE.Color(0xd9534f) : null; c0 = new THREE.Color(0xffffff); if (tint) c0.lerp(tint, 0.6); }   // 石目：写真の 色を そのまま（✕・札の 部材は 色を 少し 重ねる）
+      var bad = MODE !== 'real' && r.bad && r.bad[k], c0 = new THREE.Color(col(k)); var hl = r.hl && r.hl[k]; if (hl) c0 = new THREE.Color(hl); else if (bad) c0.lerp(new THREE.Color(0xd9534f), 0.85);   // 開いた 札の 部材は 選択肢の 部材名と 同じ 色（v0.8.47）   // ✕ の 部材は 赤く（v0.8.23）
+      var src = texFn && (MODE === 'tex' || MODE === 'real') ? texFn(k) : null; if (src) { var tint = hl ? new THREE.Color(hl) : bad ? new THREE.Color(0xd9534f) : null; c0 = new THREE.Color(0xffffff); if (tint) c0.lerp(tint, 0.6); }   // 石目：写真の 色を そのまま（✕・札の 部材は 色を 少し 重ねる）
       var g = new THREE.BoxGeometry(w, h, d), dark = src ? !!(src.dark) : c0.getHSL({}).l < 0.25;
-      var sm = new THREE.MeshStandardMaterial({ color:c0, roughness:src ? 0.32 : 0.4, metalness:0.05, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide });
+      var sm = MODE === 'real'   // 写実：磨いた 石の 艶（塗りの 上に 薄い つや層・周りが 映る）
+        ? new THREE.MeshPhysicalMaterial({ color:c0, roughness:0.38, metalness:0, clearcoat:0.8, clearcoatRoughness:0.06, envMapIntensity:0.45, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide })
+        : new THREE.MeshStandardMaterial({ color:c0, roughness:src ? 0.32 : 0.4, metalness:0.05, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide });
       if (src) triMat(sm, src, k, false);
       if (MODE === 'line') { sm.colorWrite = false; sm.depthWrite = false; }   // 面は 描かない（奥の 線も 見える）。押す ための 面は 残す
       var on = sel && typeof sel === 'object' ? !!sel[k] : k === sel; // sel＝1 つの 鍵 か、{鍵:1}（外柵 ぜんぶ など）
@@ -155,7 +171,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var m = new THREE.Mesh(g, sm);
       m.position.set(b.x0 + w / 2, b.y0 + h / 2, b.z0 + d / 2); m.rotation.y = rot; m.userData.key = k;
       var shp = r.parts[k].shape, pg = null;
-      if (shp && window.BZ) { try { var pr = shapeProto(shp); inUse.add(pr); pg = pr.clone(); pg.traverse(function(o){ if (o.isMesh) o.material = sm; else if (o.isLine) o.material = lm; }); } catch (err) { pg = null; } }
+      if (shp && window.BZ) { try { var pr = shapeProto(shp); inUse.add(pr); pg = pr.clone(); pg.traverse(function(o){ if (o.isMesh) { o.material = sm; o.castShadow = o.receiveShadow = MODE === 'real'; } else if (o.isLine) { o.material = lm; if (MODE === 'real' && !(on || hit[k] || bad)) o.visible = false; } }); } catch (err) { pg = null; } }
       if (pg) { // 形の ある 部材：底面の 中心に 置く。押せる ように 中の 面に 鍵を つける
         g.dispose(); pg.traverse(function(o){ if (o.isMesh) { o.userData.key = k; meshes.push(o); } });
         var tl = r.parts[k].tilt || 0, rl = r.parts[k].roll || 0;
@@ -165,8 +181,8 @@ export function create(box, onPick, onDbl, onCtx, onBox){
           gY.position.set(b.x0 + w / 2, b.y0 + h / 2, b.z0 + d / 2); gY.rotation.y = rot; group.add(gY);
         } else { pg.position.set(b.x0 + w / 2, b.y0, b.z0 + d / 2); pg.rotation.y = rot; group.add(pg); }
       } else {
-        group.add(m); meshes.push(m);
-        var e = new THREE.LineSegments(new THREE.EdgesGeometry(g), lm); e.position.copy(m.position); e.rotation.y = rot; group.add(e);
+        group.add(m); meshes.push(m); m.castShadow = m.receiveShadow = MODE === 'real';
+        var e = new THREE.LineSegments(new THREE.EdgesGeometry(g), lm); e.position.copy(m.position); e.rotation.y = rot; if (MODE === 'real' && !(on || hit[k] || bad)) e.visible = false; group.add(e);
       }
       if (k === sel && typeof sel === 'string' && !(r.parts[k].role === '金具' || /金具/.test(r.parts[k].name || '') || (shp && shp.bolts && shp.bolts.length))) { var e2 = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 14, h + 14, d + 14)), selDash); e2.computeLineDistances(); e2.position.copy(m.position); group.add(e2); }   // 選んだ 印の 外の 枠（各面 7 mm 外）は 破線、石の 線は 実線（v0.8.85 本人「二重の 線を 実線と 破線に」）
     });
@@ -183,6 +199,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       r.jari.rects.forEach(function(q){ var w = q.x1 - q.x0, d = q.z1 - q.z0; if (!(w > 1 && d > 1)) return;
         var jg = new THREE.BoxGeometry(w, jt, d), mm = new THREE.Mesh(jg, q.off ? jOff : jm); mm.position.set(q.x0 + w / 2, r.jari.y - jt / 2, q.z0 + d / 2); mm.userData.jari = q.key || 1; group.add(mm); jMeshes.push(mm); });
     }
+    if (MODE === 'real') site = null;   // 写実は 敷地・石塔設置枠の 印を 出さない
     if (site && site.W > 20 && site.D > 20) {
       // 設置寸法 ちょうどに 描く（v0.8.77 本人「青の 線が 敷地では？ 部材が はみ出て 見える」。前は 各辺 10 mm 内側＝W−20・D−20 で、外柵の 外の 面が 線より 外に 見えて いた）
       var ol = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(site.W, site.D)), new THREE.LineBasicMaterial({ color:0x1f1f1f }));
@@ -199,7 +216,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     }
     // 石塔設置枠（v0.8.149・2026-12-05 本人「石塔設置枠も 表示できますか」）：外柵の 内側を 橙の 破線と 薄い 面、前に「石塔設置枠 W×D」の 札。
     // 塔婆立なしの 墓所は 腰石後の 上（後ろの 端）まで 薄く 広げる。腰石の 天面の 高さに 描き、石に 隠れない（depthTest なし）
-    if (r.waku && r.waku.W > 10 && r.waku.D > 10) {
+    if (MODE !== 'real' && r.waku && r.waku.W > 10 && r.waku.D > 10) {
       var wk = r.waku, wy = wk.y + 1.5, wcx = (wk.x0 + wk.x1) / 2;
       var wRect = function(z0, z1, op, dash){ var w = wk.x1 - wk.x0, d = z1 - z0;
         var pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color:0xfdba74, transparent:true, opacity:op, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
@@ -213,17 +230,27 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       wl.center.set(0.5, 0); wl.position.set(wcx, wy + 10, wk.z1 - 30); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
     }
     // 合わない 所（拝石が 中仕切に かかる 長さ・開口部 など）：赤い 半透明の 箱と 文字（v0.8.23）
-    (r.zones || []).forEach(function(z){
+    (MODE === 'real' ? [] : r.zones || []).forEach(function(z){   // 写実は 合わない 所の 赤い 箱を 出さない（部材の 赤い 色も 付けない）
       var w = Math.max(2, z.x1 - z.x0), h = Math.max(2, z.y1 - z.y0), d = Math.max(2, z.z1 - z.z0), g = new THREE.BoxGeometry(w, h, d);
       var m = new THREE.Mesh(g, z.jm ? (z.jm === 2 ? jmWMat : jmMat) : badMat); m.position.set(z.x0 + w / 2, z.y0 + h / 2, z.z0 + d / 2); m.renderOrder = 5; group.add(m);   // 目地（z.jm）は 水色・違う 目地は 橙の 半透明（v0.8.148）
       var e = new THREE.LineSegments(new THREE.EdgesGeometry(g), z.jm ? (z.jm === 2 ? jmWLine : jmLine) : badLine); e.position.copy(m.position); group.add(e);
       if (z.label) { var sp = textSprite(z.label); sp.position.set(z.x0 + w / 2, z.y1 + 30, z.z0 + d / 2); group.add(sp); }
     });
     // 作り直した 部材の 位置を すぐ 当たり判定に 効かせる（次の 描画を 待たない）。ダブルクリックの 1 回目で 作り直すと、2 回目が 古い 位置（原点）で 当たって ちがう 部材に なって いた（2026-11-11）
+    realBase();
     scene.updateMatrixWorld(true);
     if (!fitted || refit) { fit(); fitted = true; }
     dirty = true;
   }
+  // 写実の 基礎（地面の 下の コンクリート）と 影の 範囲：地面に 接する 部材の 外形の 下に 厚さ 350 mm
+  function realBase(){ while (baseG.children.length) { var o = baseG.children.pop(); o.geometry.dispose(); o.material.dispose(); }
+    if (MODE !== 'real') { if (dl.target.position.lengthSq()) { dl.target.position.set(0, 0, 0); dl.target.updateMatrixWorld(); placeLight(); } return; } var bb = new THREE.Box3(), all = new THREE.Box3();
+    meshes.forEach(function(m){ var b = new THREE.Box3().setFromObject(m); all.union(b); if (b.min.y < 5) bb.union(b); });
+    if (bb.isEmpty()) return; var w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z, H = 350, t = concTex().clone(); t.needsUpdate = true; t.repeat.set(w / 900, d / 900);
+    var mats = [0,1,2,3,4,5].map(function(i){ var tt = t.clone(); tt.needsUpdate = true; tt.repeat.set((i < 2 ? d : w) / 900, (i === 2 || i === 3 ? d : H) / 900); return new THREE.MeshStandardMaterial({ map:tt, roughness:0.95, metalness:0, envMapIntensity:0.6 }); });
+    var bm = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), mats); bm.position.set((bb.min.x + bb.max.x) / 2, -H / 2 - 0.5, (bb.min.z + bb.max.z) / 2); bm.receiveShadow = true; baseG.add(bm);
+    var c = all.getCenter(new THREE.Vector3()), R = all.getSize(new THREE.Vector3()).length() * 0.6 + 200, sc = dl.shadow.camera;
+    sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 10; sc.far = 8000; sc.updateProjectionMatrix(); dl.target.position.copy(c); dl.target.updateMatrixWorld(); placeLight(); }
   function bounds(){ var bb = new THREE.Box3(); meshes.forEach(function(m){ bb.expandByObject(m); }); if (bb.isEmpty()) bb.set(new THREE.Vector3(-800, 0, -800), new THREE.Vector3(800, 1000, 800)); return bb; }
   function fit(name, pad){   // pad＝まわりの 余白（mm・既定 250。基点の 窓は 部材 1 つを 大きく 出す ので 小さく）
     if (name) viewName = name;
@@ -417,7 +444,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   // 描くのは 変わった ときだけ（止まって いる 間は 描かない。回す・ズーム・慣性の 間と 部材・地面・大きさが 変わった とき）
   var dirty = true;
   controls.addEventListener('change', function(){ dirty = true; });
-  (function loop(){ if (!alive) return; requestAnimationFrame(loop); if (controls.update()) dirty = true; if (dirty) { if (LT.follow) placeLight(); dirty = false; renderer.render(scene, cam); if (tags.length) tagsPlace(); } })();
+  (function loop(){ if (!alive) return; requestAnimationFrame(loop); if (controls.update()) dirty = true; if (dirty) { if (LT.follow || MODE === 'real') placeLight(); dirty = false; renderer.render(scene, cam); if (tags.length) tagsPlace(); } })();
   // 3D の 中の 文字（赤い 札）。画面の 大きさで 一定
   // 敷地の 帯の しま（黒と 黄・斜め）
   var STRIPE = null;
@@ -507,7 +534,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   // 地面の 見え方：''＝ふつう｜'half'＝半透明（GL の 下も 見える）｜'off'＝出さない（格子は のこす）
   function setGround(mode){
     var gm = ground.material;
-    ground.visible = mode !== 'off';
+    ground.visible = mode !== 'off' && MODE !== 'real';
     gm.transparent = mode === 'half'; gm.opacity = mode === 'half' ? 0.35 : 1; gm.depthWrite = mode !== 'half'; gm.needsUpdate = true; dirty = true;
   }
   return { update:update, setMode:setMode, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ renderer.render(scene, cam); return renderer.domElement.toDataURL('image/png'); }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };

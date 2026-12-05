@@ -52,6 +52,8 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     if (ops && !occOn()) { loadOcc(); var pg0 = partGroup(m, true, phMat, phLine); pg0.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; }); return pg0; }
     var pg = partGroup(m, true, phMat, phLine, ops ? phMat : null);
     pg.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; });
+    // 3D の 手順で 箱より 外へ 出た 部材（v0.8.155）：置く 箱は 3D の 外形 なので、形の 外形の 底面の 中心を 0 に 合わせる
+    if (ops && window.BZ.grow && window.BZ.grow(shp)) { var bb = new THREE.Box3().setFromObject(pg); if (isFinite(bb.min.y)) { var wr = new THREE.Group(); pg.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); wr.add(pg); pg = wr; } }
     if (key) { cache.set(key, pg); trim(); }
     return pg;
   }
@@ -158,7 +160,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         g.dispose(); pg.traverse(function(o){ if (o.isMesh) { o.userData.key = k; meshes.push(o); } });
         var tl = r.parts[k].tilt || 0, rl = r.parts[k].roll || 0;
         if (tl || rl) {   // 倒した・裏返した 部材（v0.8.78）：形の 真ん中を 回して、囲む 箱の 真ん中に 置く
-          var H0 = window.BZ && shp.params && shp.params.H ? +(shp.params.H.value != null ? shp.params.H.value : shp.params.H.default) : h;
+          var H0 = window.BZ && shp.params && shp.params.H ? +(shp.params.H.value != null ? shp.params.H.value : shp.params.H.default) : h; if (window.BZ && window.BZ.outer) { var oo = window.BZ.outer(shp); if (oo) H0 = oo[2]; }
           var gR = new THREE.Group(), gT = new THREE.Group(), gY = new THREE.Group(); pg.position.set(0, -H0 / 2, 0); gR.add(pg); gR.rotation.z = rl * Math.PI / 2; gT.add(gR); gT.rotation.x = tl * Math.PI / 2; gY.add(gT);
           gY.position.set(b.x0 + w / 2, b.y0 + h / 2, b.z0 + d / 2); gY.rotation.y = rot; group.add(gY);
         } else { pg.position.set(b.x0 + w / 2, b.y0, b.z0 + d / 2); pg.rotation.y = rot; group.add(pg); }

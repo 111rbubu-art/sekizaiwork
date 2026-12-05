@@ -370,7 +370,29 @@ var BZ = (function(){
     if (d.rule === 'fixed') return '固定：いつも ' + r(d.value);
     return '式：' + d.expr;
   }
-  return { norm:norm, evalExpr:evalExpr, solve:solve, model:model, view:view, view6:view6, viewDims:viewDims, bbox:bbox, primPts:primPts, arcPts:arcPts,
+  // 3D の 手順（押し引き pp・押し出し ext）で 部材の 箱（params W・D・H）より 外へ 出た 分（v0.9.173 本人「3D で 大きく した 部材は 全部 3D の 外形に」）
+  //   { x0:左, x1:右, d0:前, d1:奥, h0:下, h1:上 }（mm）か null。params は 元の 箱の まま（手順の 式 W/2 など が 使う）。部材の 大きさ・才数は outer＝箱＋この 分
+  //   手順の 座標：x＝左右（中心 0）・y＝奥行（前 0）・z＝高さ（下 0）。押し引きは 面ごと 外へ 出た 所まで（形の 外形を 囲む 箱）
+  function pvn(def, n){ var q = def && def.params && def.params[n]; return q ? +(q.value != null ? q.value : q.default) : NaN; }
+  function grow(def){ var c = def && def.components && def.components.length === 1 ? def.components[0] : null, vv = c && c.shape && c.shape.type === 'views' && c.shape.views;
+    if (!vv || !(vv.ops || []).some(function(o){ return o && !o.off; })) return null;
+    var W = pvn(def, 'W'), D = pvn(def, 'D'), H = pvn(def, 'H'); if (!(W > 0 && D > 0 && H > 0)) return null;
+    var num = function(x){ if (typeof x === 'number') return x; var t = String(x).replace(/\s/g, '').replace(/W/g, '(' + W + ')').replace(/D/g, '(' + D + ')').replace(/H/g, '(' + H + ')'); var v = evalExpr(t, function(){ throw new Error('?'); }); return typeof v === 'number' ? v : NaN; };
+    var lo = [-W / 2, 0, 0], hi = [W / 2, D, H];
+    (vv.ops || []).forEach(function(op){ if (!op || op.off || !op.pl || (op.t !== 'pp' && op.t !== 'ext') || op.d === 'thru') return;
+      try { var n = op.pl.n, ax = -1; for (var i = 0; i < 3; i++) if (Math.abs(n[i]) > 0.999) ax = i; if (ax < 0) return;
+        var o = op.pl.o.map(num), d = num(op.d); if (!(d > 0) || o.some(function(q){ return !isFinite(q); })) return;
+        var e = o[ax] + n[ax] * d; if (n[ax] > 0) hi[ax] = Math.max(hi[ax], e); else lo[ax] = Math.min(lo[ax], e); } catch (e) {} });
+    var r = function(v){ return Math.max(0, Math.round(v * 10) / 10); };
+    var g = { x0:r(-W / 2 - lo[0]), x1:r(hi[0] - W / 2), d0:r(-lo[1]), d1:r(hi[1] - D), h0:r(-lo[2]), h1:r(hi[2] - H) };
+    return g.x0 || g.x1 || g.d0 || g.d1 || g.h0 || g.h1 ? g : null; }
+  // 部材の 大きさ（3D の 外形）[幅, 奥行, 高さ]。手順が 無ければ params の まま
+  function outer(def){ var W = pvn(def, 'W'), D = pvn(def, 'D'), H = pvn(def, 'H'); if (!(W > 0 && D > 0 && H > 0)) return null; var g = grow(def);
+    return g ? [W + g.x0 + g.x1, D + g.d0 + g.d1, H + g.h0 + g.h1] : [W, D, H]; }
+  // 大きさ（3D の 外形）→ params（元の 箱）。def を 書き換える
+  function setOuter(def, w, d, h){ var g = grow(def), v = { W:w, D:d, H:h }; if (g) { v.W -= g.x0 + g.x1; v.D -= g.d0 + g.d1; v.H -= g.h0 + g.h1; }
+    ['W', 'D', 'H'].forEach(function(n){ if (def.params && def.params[n] && v[n] > 0) def.params[n].value = Math.round(v[n] * 10) / 10; }); return def; }
+  return { grow:grow, outer:outer, setOuter:setOuter, norm:norm, evalExpr:evalExpr, solve:solve, model:model, view:view, view6:view6, viewDims:viewDims, bbox:bbox, primPts:primPts, arcPts:arcPts,
            inset:inset, barrelOutline:barrelOutline, holePts:holePts, holeArcs:holeArcs, profilePts:profilePts, setValue:setValue, setRule:setRule, scaleViews:scaleViews, keepFail:keepFail, ruleText:ruleText, nameOf:nameOf };
 })();
 

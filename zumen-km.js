@@ -94,6 +94,7 @@ function kmPart(k){ return KM2.pay.parts.filter(function(p){ return p.k === k; }
 var KM_MOD = null;
 function kmHlr1(it, view, s, res){ var g = it.length === 1 && KM2 && KM2.geo[it[0].k], o = it.length === 1 && it[0].off;
   if (g && g.m && o && !o[0] && !o[1] && !o[2] && typeof occRM === 'function') { var r = occRM(KM_MOD, g.m, view, s); if (r && r.u1 > r.u0) return r; }
+  else if (g && g.m && o && typeof occRM === 'function' && KM_MOD && KM_MOD.occOn && KM_MOD.occOn()) { var r2 = occRM(KM_MOD, null, view, s, [{ m:g.m, off:o }]); if (r2 && r2.u1 > r2.u0) return r2; }   // 3D の 外形へ ずらした 部材（g.sh・v0.9.173）
   return kmHlr(it, view, s, res); }
 // 部材が 何個も ある 図（配置図・組の 斜め・展開図）：ためしの とき 全部の 部材を CAD の 立体で 並べて 隠れ線（1 つでも 作れなければ 前の kmHlr・v0.9.120）
 function kmHlrN(items, view, s, res){
@@ -101,7 +102,7 @@ function kmHlrN(items, view, s, res){
     var L = [], ok = items.every(function(it){ var g = KM2 && KM2.geo[it.k]; if (!g) return false; if (g.m) L.push({ m:g.m, off:it.off || [0, 0, 0] }); else if (g.bx) L.push({ box:g.bx, off:it.off || [0, 0, 0] }); else return false; return true; });
     if (ok) { var r = occRM(KM_MOD, null, view, s, L); if (r && r.u1 > r.u0) return r; } }
   return kmHlr(items, view, s, res); }
-function kmItem(k, world){ var p = kmPart(k), g = KM2.geo[k], b = p.box; return { k:k, tris:g.tris, edges:g.edges, soft:g.soft, tan:g.tan, off:world ? [(b.x0 + b.x1) / 2, b.y0, (b.z0 + b.z1) / 2] : [0, 0, 0] }; }
+function kmItem(k, world){ var p = kmPart(k), g = KM2.geo[k], b = p.box, sh = g.sh || [0, 0, 0]; return { k:k, tris:g.tris, edges:g.edges, soft:g.soft, tan:g.tan, off:world ? [(b.x0 + b.x1) / 2 + sh[0], b.y0 + sh[1], (b.z0 + b.z1) / 2 + sh[2]] : sh }; }   // sh：3D の 外形の 底面の 中心へ（v0.9.173）
 
 // ── 枠・表題欄（修正の △ の 一覧も）──
 function kmFrame(o, pg, title, kind){
@@ -224,13 +225,20 @@ function kmPgDetail(o, pg){
 // 図枠の 図を かいた ときの 大きさ（幅・奥行・高さ）：inf.wdh（v0.9.57〜）か、前の 図は 上の 欄の「1515×150×330 mm」から
 function kmSheetWdh(fr){ var inf = fr.sheet.inf || {}; if (inf.wdh && inf.wdh.length === 3) return inf.wdh;
   var m = /^\s*(\d+(?:\.\d+)?)×(\d+(?:\.\d+)?)×(\d+(?:\.\d+)?)\s*mm/.exec(inf.sub1 || ''); return m ? [+m[1], +m[2], +m[3]] : null; }
-function kmSizeDiff(g, z){ return !!z && [g.w, g.d, g.h].some(function(v, i){ return Math.abs(+v - z[i]) > 0.5; }); }
+// 部材の 元の 箱（params W・D・H）。g.w 等は 3D の 外形（v0.9.173）。保存した 図の 大きさ（inf.wdh）・views は 元の 箱で 比べる
+function kmBaseWdh(g){ var p = kmPart(g.ks[0]), s = p && p.shape, gr = s && window.BZ && BZ.grow ? BZ.grow(s) : null;
+  return gr ? [+g.w - gr.x0 - gr.x1, +g.d - gr.d0 - gr.d1, +g.h - gr.h0 - gr.h1] : [+g.w, +g.d, +g.h]; }
+// views の 穴（元の 箱の 座標）を 3D の 外形の 座標へ（左右の 中心・下・前 から）。3D の 手順で 箱より 外へ 出た 部材 だけ（v0.9.173）
+function kmGrowViews(p, v){ var gr = p && p.shape && window.BZ && BZ.grow ? BZ.grow(p.shape) : null; if (!gr || !v) return v;
+  var dx = (gr.x0 - gr.x1) / 2, mv = function(f, a, b){ var q = v[f]; if (!q || !(q.holes || []).length) return; v[f] = Object.assign({}, q, { holes:q.holes.map(function(h){ return Object.assign({}, h, { pts:h.pts.map(function(t){ return [t[0] + a, t[1] + b]; }) }); }) }); };
+  v = Object.assign({}, v); mv('front', dx, gr.h0); mv('side', gr.d0, gr.h0); mv('top', dx, gr.d0); return v; }
+function kmSizeDiff(g, z){ return !!z && kmBaseWdh(g).some(function(v, i){ return Math.abs(+v - z[i]) > 0.5; }); }
 // 保存した 加工図面（部材の sketch の 図枠）と モデリングの 大きさの ちがい（v0.9.59）
 // lock：加工図面で 🔒 鍵を かけた 値と 図の 大きさが 同じ（＝本人が わざと 加工図面の 大きさに して いる）
 var KM_AX = [['W', '幅'], ['D', '奥行'], ['H', '高さ']];
 function kmSheetInfo(g){ var p = kmPart(g.ks[0]), sk = p && p.shape && p.shape.sketch; if (!sk || !sk.ents) return null;
   var fr = sk.ents.filter(function(e){ return e.frame && e.t === 'pl' && e.sheet; })[0]; if (!fr) return null;
-  var z = kmSheetWdh(fr), lk = (p.shape && p.shape.lock) || {}, m = [g.w, g.d, g.h], diff = [];
+  var z = kmSheetWdh(fr), lk = (p.shape && p.shape.lock) || {}, m = kmBaseWdh(g), diff = [];
   if (z) KM_AX.forEach(function(a, i){ if (Math.abs(+m[i] - z[i]) > 0.5) diff.push({ ax:a[0], n:a[1], sheet:z[i], model:+m[i], lock:+lk[a[0]] > 0 && Math.abs(+lk[a[0]] - z[i]) < 0.5 }); });
   return { fr:fr, sk:sk, paper:fr.sheet.paper === 'A4h' ? 'A4h' : 'A4', n:fr.sheet.n, wdh:z, diff:diff, ver:p.shape.version || 0,
     from:p.shape.__from === 'job' ? 'job' : 'master' }; }
@@ -248,7 +256,7 @@ function kmSheetUse(g, S){ S = S || kmSheetInfo(g); if (!S) return null; if (!S.
   var C = KM2.sheetCache = KM2.sheetCache || {}; if (!C[g.type]) C[g.type] = kmStretchSheet(g, S) || 'x'; return C[g.type] === 'x' ? null : C[g.type]; }
 // 保存した 加工図面（図枠）を モデリングの 大きさに：面の 図は skStretch（近い 端からの mm の まま）、立体の 絵・寸法・▲は 今の 形で かき直す（加工図面の 画面と 同じ）
 function kmStretchSheet(g, S){ var k = g.ks[0], p = kmPart(k); if (!S.wdh || typeof skStretch !== 'function') return null;
-  var to = [g.w, g.d, g.h].map(function(v, i){ var d = S.diff.filter(function(x){ return x.ax === KM_AX[i][0]; })[0]; return d && d.lock ? d.sheet : +v; });
+  var to = kmBaseWdh(g).map(function(v, i){ var d = S.diff.filter(function(x){ return x.ax === KM_AX[i][0]; })[0]; return d && d.lock ? d.sheet : +v; });
   var sk = JSON.parse(JSON.stringify(S.sk)), mp = sk.info && sk.info.isoMap, had = sk.ents.some(function(e){ return e.iso && !e.mg; });
   if (mp && typeof isoMapFix === 'function') { mp = JSON.parse(JSON.stringify(mp)); sk.info.isoMap = mp; isoMapFix(sk); }   // 手で 動かした 立体の 絵の 位置（v0.9.173）
   var mk = mp && had && KM2.geo[k] ? kmMgPick(sk) : [];   // 手で 置いた 磨きの ▲・矢印（立体の 絵の 上）は skStretch で 動かさず、あとで 面に 合わせて 動かす
@@ -323,13 +331,13 @@ function kmAncSheet(sk0, g, n){ var k = g.ks[0], p = kmPart(k); if (!p || !p.sha
   var listOf = function(v){ var L = []; ((v.front && v.front.holes) || []).forEach(function(h){ if (!h.anc) return; var bk = h.from === 'back'; L.push({ pvs:bk ? ['back', 'front'] : ['front', 'back'], h:h, from:bk ? '背面から' : '前から' }); });
     ((v.side && v.side.holes) || []).forEach(function(h){ if (!h.anc) return; var lf = h.from === 'left'; L.push({ pvs:lf ? ['left', 'side'] : ['side', 'left'], h:h, from:lf ? '左の 面から' : '右の 面から' }); });
     ((v.top && v.top.holes) || []).forEach(function(h){ if (h.anc) L.push({ pvs:['top'], h:h, from:'上から' }); }); return L; };
-  var L = listOf(kmViews(p, g.w, g.d, g.h));
+  var bw = kmBaseWdh(g), L = listOf(kmViews(p, bw[0], bw[1], bw[2]));
   // 前の 位置の 穴（v0.9.84）：［〇〇家の 墓に 保存］した 図に かかれた 穴。金具を 動かした あと も 残って いた（2026-11-26 本人「金具の 位置を 変えたのに 加工図面が 変わらない」）
   //   モデリングが 外した 前の 穴（shape.__ancOld）を 同じ 写し方で 図に 置き、今の 穴と 重ならない ものは 円・中心線・位置の 寸法を 消す
   var Lo = [], AO = p.shape.__ancOld; if (AO) { var ps = JSON.parse(JSON.stringify(p.shape)), vv = ps.components && ps.components[0] && ps.components[0].shape && ps.components[0].shape.views;
     if (vv) { ['front', 'side', 'top'].forEach(function(f){ if (!AO[f] || !AO[f].length) return; vv[f] = vv[f] || {}; vv[f].holes = AO[f].map(function(h){ return Object.assign({}, h, { anc:1 }); }); });
       ['front', 'side', 'top'].forEach(function(f){ if (vv[f] && !AO[f]) vv[f].holes = []; });
-      Lo = listOf(kmViews({ shape:ps }, g.w, g.d, g.h)); } }
+      Lo = listOf(kmViews({ shape:ps }, bw[0], bw[1], bw[2])); } }
   if (!L.length && !Lo.length) return sk0;
   var sk = JSON.parse(JSON.stringify(sk0)), bbOf = function(pv){ var b = null;
     sk.ents.forEach(function(e){ if (e.pv !== pv || e.t !== 'pl' || !e.v || e.frame) return; var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -491,7 +499,7 @@ function kmDetail(o, pg, g, X, B){
   kT(o, X + 136, simple ? 186 : 102, '1/' + n, 2.2, { ha:2, aid:vI + '/scale' });
   if (simple) return;
   // 三面（正面・右側面・平面。左の 面から の 穴が あれば 左側面も）
-  var v = kmViews(p, W, D2, H), hasL = ((v.side && v.side.holes) || []).some(function(h){ return h.from === 'left'; });
+  var bw0 = kmBaseWdh(g), v = kmGrowViews(p, kmViews(p, bw0[0], bw0[1], bw0[2])), hasL = ((v.side && v.side.holes) || []).some(function(h){ return h.from === 'left'; });
   var needTop = !!(kmOut(k).top || (v.top && (((v.top.holes || []).length) || ((v.top.cuts || []).length))) || (v.side && (v.side.cuts || []).length));
   var rot = needTop && D2 > 2.5 * W;
   var area = { x0:X + 4, x1:X + 138, y0:106, y1:186 }, needW = W + D2 + (hasL ? D2 : 0), needH = H + (needTop ? (rot ? W : D2) : 0);
@@ -766,6 +774,10 @@ function kmPrepare(pay){
       var g = null, m = null;
       if (p.shape && window.BZ) { try { m = BZ.model(p.shape, BZ.solve(p.shape)); g = mod.partGeo(m); } catch (e) { g = null; } }
       if (!g || !g.tris.length) { g = kmBoxGeo(p.w, p.h, p.d); m = null; g.bx = [p.w, p.h, p.d]; }
+      // 3D の 手順で 箱より 外へ 出た 部材（v0.9.173）：置く 箱は 3D の 外形。形の 外形の 底面の 中心と 箱の 底面の 中心の ずれ（配置図で 使う）
+      if (m && p.shape && BZ.grow && BZ.grow(p.shape) && g.tris.length) { var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+        for (var i = 0; i < g.tris.length; i += 3) for (var a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], g.tris[i + a]); hi[a] = Math.max(hi[a], g.tris[i + a]); }
+        g.sh = [-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2]; }
       g.tan = kmTan(g.tris); g.m = m; geo[p.k] = g; });
     return geo; });
   });

@@ -230,6 +230,7 @@ var KM = (function(){
   }
   function solidOf(p, b){
     if (!p || !b || !p.shape || typeof BZ === 'undefined' || +p.rot || +p.tilt || +p.roll) return null;
+    var gw = growOf(p.shape); if (gw) b = { x0:b.x0 + gw.x0, x1:b.x1 - gw.x1, y0:b.y0 + gw.h0, y1:b.y1 - gw.h1, z0:b.z0 + gw.d1, z1:b.z1 - gw.d0 };   // 箱は 3D の 外形 → 元の 箱で 見る（v0.8.155）
     var c = SOL && SOL.get(p.shape), W = b.x1 - b.x0, H = b.y1 - b.y0, D = b.z1 - b.z0;
     if (!c || c.W !== W || c.H !== H || c.D !== D) {
       var v = null;
@@ -349,7 +350,7 @@ var KM = (function(){
       if ((p[k].setId || '') !== (sh.__set || '')) return;
       // きまり（外柵の 範囲・目地・拝石の 奥行・大きさを 変更）で 箱の 大きさが 変わった 石は、その 大きさで 形を 作る（形の 大きさに 戻すと 石が ずれて 見えた。v0.8.25）
       var q0 = p0[k], q = p[k], ch = q0 && ['w', 'd', 'h'].some(function(f){ return Math.abs(q0[f] - q[f]) > 0.5; });
-      if (ch && sh.params) { var nd = clone(sh); [['W', 'w'], ['D', 'd'], ['H', 'h']].forEach(function(a){ if (nd.params[a[0]]) nd.params[a[0]].value = q[a[1]]; });
+      if (ch && sh.params) { var nd = setSize(clone(sh), q.w, q.d, q.h);
         p[k] = Object.assign({}, q, { shape:nd, jobShape:sh }); }
       else p[k] = Object.assign({}, q, sz, { shape:sh, jobShape:sh }); });
     // 外柵の 石で 面を ずらした（st.mv）ものは、幅・奥行を fenceManual が 手の 大きさ＋面の ずれで 決めて いる ので ここで 戻さない
@@ -956,13 +957,21 @@ var KM = (function(){
       var q = p[k], def = q.shape; if (!def || (st.shapes && st.shapes[k]) || !def.params) return;
       if (q.rot || q.tilt || q.roll) return;   // 向けた 部材：箱は 向けた 形を 囲む 箱 なので 形の 幅・奥行・高さに 入れない（v0.8.100）
       var cur = shapeSize(def); if (cur && cur.w === q.w && cur.d === q.d && cur.h === q.h) return;
-      var nd = clone(def); [['W', 'w'], ['D', 'd'], ['H', 'h']].forEach(function(a){ if (nd.params[a[0]]) nd.params[a[0]].value = q[a[1]]; });
+      var nd = setSize(clone(def), q.w, q.d, q.h);
       p[k] = Object.assign({}, q, { shape:nd });
     });
   }
 
   function pv(def, id){ var q = def && def.params && def.params[id]; if (!q) return NaN; return +(q.value != null ? q.value : q.default); }
-  function shapeSize(def){ if (!def || def.schema !== 'buzai/1') return null; var w = pv(def, 'W'), d = pv(def, 'D'), h = pv(def, 'H'); return w > 0 && d > 0 && h > 0 ? { w:w, d:d, h:h } : null; }
+  // 3D の 手順（押し引き・押し出し）で 部材の 箱（params W・D・H）より 外へ 出た 分（v0.8.155 本人「3D で 大きく した 部材は 全部 3D の 外形に」）
+  //   { x0:左, x1:右, d0:前, d1:奥, h0:下, h1:上 }（mm・0 以上）。無ければ null。部材の 大きさ（shapeSize）＝箱＋この 分＝3D の 外形
+  //   params は 今まで どおり 元の 箱（3D の 手順の 式 W/2 など が 使う）。大きさ → params は setSize で 引いて 入れる
+  function growOf(def){ return BZ.grow ? BZ.grow(def) : null; }   // 3D の 手順で 箱より 外へ 出た 分（buzai-engine BZ.grow・v0.8.155）
+  function shapeSize(def){ if (!def || def.schema !== 'buzai/1') return null; var w = pv(def, 'W'), d = pv(def, 'D'), h = pv(def, 'H'); if (!(w > 0 && d > 0 && h > 0)) return null;
+    var g = growOf(def); if (g) { w += g.x0 + g.x1; d += g.d0 + g.d1; h += g.h0 + g.h1; } return { w:w, d:d, h:h }; }
+  // 大きさ（3D の 外形）→ params W・D・H（元の 箱）。nd は 書き換える 写し
+  function setSize(nd, w, d, h){ var g = growOf(nd), v = { W:w, D:d, H:h }; if (g) { v.W -= g.x0 + g.x1; v.D -= g.d0 + g.d1; v.H -= g.h0 + g.h1; }
+    ['W', 'D', 'H'].forEach(function(n){ if (nd.params && nd.params[n] && v[n] > 0) nd.params[n].value = Math.round(v[n] * 10) / 10; }); return nd; }
 
   // ── 足した 部材（部材マスターの 部材を 1 つずつ。セットに 入れない。2026-11-10 本人「支点を クリックで、2 点なら 中間が 接点、オフセット・回転は 手入力」）──
   // fr = { key, name, role, cg, shape（buzai/1 の 写し）, self:[{f:[fx,fy,fz]}], tgt:{ pts:[{key, f:[…]}] }, off:{x,y,z}, rot }
@@ -1292,7 +1301,7 @@ var KM = (function(){
       site:{ W:1500, D:1800, domeH:330, domeT:150, adj:0 }, over:{}, shapes:{}, stone:{ tower:'', fence:'', boshi:'' } };
   }
 
-  return { SHAKU:SHAKU, sai:sai, shapeSize:shapeSize, glOf:glOf, fixJoints:fixJoints, evalExpr:evalExpr, formula:formula, KINDS:KINDS, variants:variants, gather:gather, pos:pos,
+  return { SHAKU:SHAKU, sai:sai, shapeSize:shapeSize, growOf:growOf, setSize:setSize, glOf:glOf, fixJoints:fixJoints, evalExpr:evalExpr, formula:formula, KINDS:KINDS, variants:variants, gather:gather, pos:pos,
     applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, jointOf:jointOf, addSets:addSets, normFit:normFit, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
 })();
 if (typeof module !== 'undefined') module.exports = KM;

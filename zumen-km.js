@@ -406,7 +406,8 @@ function kmSheetPut(o, pg, g, X, B){
   var M = function(q){ return P(X + (q.x - fx0) * s, kY((fy1 - q.y) * s)); };
   var inF = function(q){ return q.x >= fx0 - 1e-6 && q.x <= fx1 + 1e-6 && q.y >= fy0 - 1e-6 && q.y <= fy1 + 1e-6; };
   var lay = sk.layers || {}, hidL = function(nm){ var L = lay[nm]; return L && L.on === false; };
-  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer)) return;
+  var labNo = kmLabOff(p);
+  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e)) return;
     var pts = e.t === 'line' ? [e.a, e.b] : e.t === 'pl' ? e.v : e.t === 'text' ? [e.p] : e.c ? [e.c] : []; if (!pts.length || !pts.every(inF)) return;
     var n2 = JSON.parse(JSON.stringify(e)); n2.id = SEQ++; n2.auto = true; n2.vid = vid; n2.aid = kmEntAid(vid, e, i); if (e.lt) n2.fol = { aid:vid + '/t' + e.lt, f:'b' }; delete n2.ak; delete n2.lt; delete n2.pv; delete n2.iso; delete n2.frame;
     if (e.t === 'line') { n2.a = M(e.a); n2.b = M(e.b); } else if (e.t === 'pl') n2.v = e.v.map(function(q){ var m = M(q); return { x:m.x, y:m.y, b:q.b || 0 }; });
@@ -428,6 +429,10 @@ function kmSheetPut(o, pg, g, X, B){
     var we = kT(o, X + dc.area.x0 + 2, dc.area.y0 + 3.2, wt, 2.6, { layer:'枠', aid:vid + '/sizewarn' }); we.css = lockOnly ? '#b45309' : '#d00'; }
   kView(o, vid, n, [[X + dc.area.x0, dc.area.y0], [X + dc.area.x1, dc.area.y1]], {}); pg.regions.push(kmRegion(o, vid));
 }
+// 部材の 図で 名前を 出さない 面（drawing.labOff・v0.9.183）の 面の 名前（正面図 など）
+function kmLabOff(p){ var lo = (p && p.shape && p.shape.drawing && p.shape.drawing.labOff) || {}, nm = {};
+  (typeof PD_FACES !== 'undefined' ? PD_FACES : []).forEach(function(f){ nm[f[1]] = f[0]; });
+  return function(e){ if (e.t !== 'text' || !e.lab) return false; var k = e.pv || nm[e.s]; return !!(k && lo[k]); }; }
 // （前の 形）部材の 図面に 加工図面の 範囲（e.frame）が あれば、その 枠の 中を そのまま 縮めて 入れる
 function kmSketch(o, pg, p, X, T, g){
   var sk = p && p.shape && p.shape.sketch; if (!sk || !sk.ents) return false;
@@ -439,7 +444,8 @@ function kmSketch(o, pg, p, X, T, g){
   var M = function(q){ return P(ox + (q.x - fx0) * s, kY(oy + (fy1 - q.y) * s)); }, vid = T + '/sk';
   var inF = function(q){ return q.x >= fx0 - 1e-6 && q.x <= fx1 + 1e-6 && q.y >= fy0 - 1e-6 && q.y <= fy1 + 1e-6; };
   var lay = sk.layers || {}, hidL = function(n){ var L = lay[n]; return L && L.on === false; };
-  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer)) return;
+  var labNo = kmLabOff(p);
+  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e)) return;
     var pts = e.t === 'line' ? [e.a, e.b] : e.t === 'pl' ? e.v : e.t === 'text' ? [e.p] : e.c ? [e.c] : []; if (!pts.length || !pts.every(inF)) return;
     var n2 = JSON.parse(JSON.stringify(e)); n2.id = SEQ++; n2.auto = true; n2.vid = vid; n2.aid = kmEntAid(vid, e, i); if (e.lt) n2.fol = { aid:vid + '/t' + e.lt, f:'b' }; delete n2.ak; delete n2.lt; delete n2.pv; delete n2.iso; delete n2.frame;
     if (e.t === 'line') { n2.a = M(e.a); n2.b = M(e.b); } else if (e.t === 'pl') n2.v = e.v.map(function(q){ var m = M(q); return { x:m.x, y:m.y, b:q.b || 0 }; });
@@ -584,7 +590,8 @@ function kmDetail(o, pg, g, X, B){
       var ta = vid + '/hole/' + key;   // 引出線にも 名前・文字を 動かすと ついて 行く（v0.9.99）
       kL(o, c, lp, vid, false, '文字', { aid:ta + '/l1', fol:{ aid:ta, f:'b' } }); kL(o, lp, [lp[0] + txt.length * 1.75, lp[1]], vid, false, '文字', { aid:ta + '/l2', fol:{ aid:ta, f:'ab' } }); kT(o, lp[0] + 0.5, lp[1] - 0.7, txt, 1.9, { vid:vid, aid:ta }); });
   });
-  var lb = function(txt, q, vid){ kT(o, q[0], q[1], txt, 2, { ha:1, vid:vid, aid:vid + '/name' }); };
+  var pdr = (p && p.shape && p.shape.drawing) || {}, lbH = pdr.labH > 0 ? pdr.labH / 2 : 2;   // 面の 名前の 大きさ・出さない 面は 部材の 図と 同じ（labH は 加工図面の 紙 mm、ここは その 半分・v0.9.183）
+  var lb = function(txt, q, vid){ var f = vid.split('/').pop(); if (pdr.labOff && pdr.labOff[f === 'right' ? 'side' : f]) return; kT(o, q[0], q[1], txt, lbH, { ha:1, vid:vid, aid:vid + '/name' }); };
   lb('正面', [Mf([0, 0])[0], fyb + 9], T + '/front'); lb('右側面', [Mr([0, 0])[0], fyb + 9], T + '/right'); if (rl) lb('左側面', [Ml([0, 0])[0], fyb + 9], T + '/left');
   if (rt) { if (rot) lb('平面（回して いる。左が 前）', [MtR([0, 0])[0], MtR([0, 0])[1] - W / 2 * t - 2.5], T + '/top'); else lb('平面', [Mt([0, 0])[0] - W / 2 * t - 6, Mt([0, 0])[1]], T + '/top'); }
   kT(o, X + 136, 186, '1/' + m, 2.2, { ha:2, aid:T + '/ortho/scale' });

@@ -2196,4 +2196,5 @@ dim : {id,a,b,off,mode:'h'|'v'|'a'|'r',ang, fmt, text（<> が 値）, th（文�
 - 本人「右上の 斜め図面（立体の 絵）が 移動して 正面図との 距離が 狭く なる」
   → 原因：図面化（kmStretchSheet）が 立体の 絵を info.isoMap（最初に かいた 位置）に かき直す。マスターで 手で 動かしても isoMap は 古い まま
   → 直し：isoMapFix（見える 線の 左下に 合わせ直す）を kmStretchSheet と 図を 開く ときに。新しい 絵も 見える 線の 左下で そろえる（skIso と 同じ）
+- 本人「石塔の 加工図面が マスター登録した 図面を 使って いない（切出水鉢）」→ 見立て：端末の 写しが 加工図面を 外した 物（__slim）で q.shape に sketch が 無く 部品詳細図に。図面化の 前（zmMake・zmFresh）に 使う 部材の 写しを SP から 読み直す（zmHeal）。未確認＝本人の JSON 待ち
 - PNG：project-files/sekkei/master-kv-hanei/

@@ -174,7 +174,7 @@ export function probeGone(shape, P){ if (!P || !P.length) return 0; var n = 0; P
 export function shellN(shape){ var oc = R.getOC(), ex = new oc.TopExp_Explorer(shape.wrapped, oc.TopAbs_ShapeEnum.TopAbs_SHELL, oc.TopAbs_ShapeEnum.TopAbs_SHAPE), n = 0; try { while (ex.More()) { n++; ex.Next(); } } finally { try { ex.delete(); } catch (e) {} } return n; }
 export function hasFace(shape, sg){ return shape.faces.some(function(f){ if (f.geomType !== sg.t) return false; var c = f.center; if (Math.hypot(c.x - sg.c[0], c.y - sg.c[1], c.z - sg.c[2]) > 0.5) return false;
   return Math.abs(R.measureArea(f) - sg.a) <= Math.max(1, sg.a * 0.01); }); }
-// 押し引き（Fusion の 押し引き・v0.9.137）：op = { t:'pp', pl:{ o, x, n }, c:[u, v], d }。面の 平面 pl に 乗る 平らな 面の うち、
+// 押し引き（Fusion の 押し引き・v0.9.137）：op = { t:'pp', pl:{ o, x, n }, c:[u, v], d }（面 いくつもは fs:[{ pl, c, nm }]・v0.9.175）。面の 平面 pl に 乗る 平らな 面の うち、
 //   面の 上の 点 o＋u·x＋v·(n×x) に いちばん 近い 面を その まま n の 向きに d だけ 押し出す（d＞0 は 足す・d＜0 は 中へ 削る）
 function ppTool(s, op, ev){ var pl = op.pl, o = pl.o.map(ev), n = pl.n, x = pl.x, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
   var c = op.c || [0, 0], cu = ev(c[0]), cv = ev(c[1]), P = [0, 1, 2].map(function(i){ return o[i] + x[i] * cu + y[i] * cv; }), bb = s.boundingBox.bounds,
@@ -193,6 +193,8 @@ function ppBase(base, op, ev){ try { var b = ppTool(base, op, ev); if (b.t !== '
     var pl = op.pl, o = pl.o.map(ev), n = pl.n, x = pl.x, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]], c = op.c || [0, 0], cu = ev(c[0]), cv = ev(c[1]), P = [0, 1, 2].map(function(i){ return o[i] + x[i] * cu + y[i] * cv; });
     var bb = b.tool.boundingBox.bounds; for (var i = 0; i < 3; i++) if (P[i] < bb[0][i] - 0.5 || P[i] > bb[1][i] + 0.5) return null;
     return b.tool; } catch (e) { return null; } }
+// 押し引きの 面の 一覧（v0.9.175）：op.pl・op.c が 1 つめ、op.fs＝[{ pl, c, nm }] が 足した 面。どれも 同じ 距離 d
+export function ppFaces(op){ return [op].concat((op && op.fs || []).map(function(f){ return { t:'pp', pl:f.pl, c:f.c, d:op.d, nm:f.nm }; })); }
 export function applyOps(ops, s, base, W, Dd, H, mg){
   var ev = function(x){ return evalNum(x, W, Dd, H); }, last = null;
   var run = function(t, tool, P, r, cf, btool){
@@ -206,6 +208,11 @@ export function applyOps(ops, s, base, W, Dd, H, mg){
       var cf = op.t === 'cha' && (op.k === 'two' || op.k === 'ang') ? { k:op.k, fl:!!op.fl, r2v:op.k === 'two' ? ev(op.r2) : 0, av:op.k === 'ang' ? ev(op.a) : 0 } : null;
       if (cf && !(cf.k === 'two' ? cf.r2v > 0 : cf.av > 0 && cf.av < 90)) throw new Error(cf.k === 'two' ? '距離 2 が 0' : '角度は 0〜90°');
       last = { t:op.t, P:P, r:r, cf:cf }; run(op.t, null, P, r, cf); }
+    else if (op.t === 'pp' && op.fs && op.fs.length) {   // 面 いくつも（v0.9.175 本人「押し引きは 複数の 面を」）：どの 面も 同じ 前の 形で 道具を 作り、1 つに まとめて 足す／削る
+      var FS = ppFaces(op), TL = FS.map(function(f){ return ppTool(s, f, ev); }), tt = TL[0].t, tool2 = TL[0].tool.clone(), bt2 = null;
+      for (var q = 1; q < TL.length; q++) tool2 = tool2.fuse(TL[q].tool.clone());
+      if (tt === 'ext') { FS.forEach(function(f, q){ var b = ppBase(base, f, ev) || TL[q].tool.clone(); bt2 = bt2 ? bt2.fuse(b) : b; }); }
+      last = { t:tt, tool:tool2.clone(), btool:bt2 ? bt2.clone() : null }; run(tt, tool2, null, null, null, bt2); }
     else if (op.t === 'pp') { var tl = ppTool(s, op, ev), bt = tl.t === 'ext' ? ppBase(base, op, ev) : null; last = { t:tl.t, tool:tl.tool.clone(), btool:bt ? bt.clone() : null }; run(tl.t, tl.tool, null, null, null, bt); }   // 押し引き（v0.9.137）：面を そのまま 押し出す／引っ込める
     else if (op.t === 'mir') { if (!last) throw new Error('鏡で 写す 前の 手順が ない'); var n = op.n || [1, 0, 0], mo = (op.o || [0, 0, 0]).map(ev);   // 前の 手順の 道具（形）か 辺を 鏡で 写して もう 1 度
       if (last.tool) run(last.t, last.tool.clone().mirror(n, mo), null, null, null, last.btool ? last.btool.clone().mirror(n, mo) : null); else run(last.t, null, last.P.map(function(q){ return mirP(q, n, mo); }), last.r, last.cf); last = null; }

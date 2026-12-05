@@ -1,7 +1,6 @@
 // 組み立て（kumitate.html）の 3D 表示（Three.js r160・同梱）。位置と 大きさは kumitate-engine.js の 答え（boxes）を 使う
 import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
-import { RoomEnvironment } from './lib/three-0.160.0/RoomEnvironment.js';
 import { partGroup, fusionMouse, useOcc, occOn } from './zumen-3d.js?v=0.9.150';
 
 export function create(box, onPick, onDbl, onCtx, onBox){
@@ -27,9 +26,20 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   ground.rotation.x = -Math.PI / 2; ground.position.y = -1; scene.add(ground);
   var grid = new THREE.GridHelper(12000, 120, 0xc4c4bc, 0xcbcbc4); scene.add(grid);
   var group = new THREE.Group(); scene.add(group);
-  // ── 写実（v0.8.164 本人「左の 様な 感じに」）：線なし・格子なし・単色の 背景・周りの 映り込み（RoomEnvironment）・やわらかい 影・ACES・磨きの 艶・下に 基礎の コンクリート ──
+  // ── 写実（v0.8.164 本人「左の 様な 感じに」）：線なし・格子なし・単色の 背景・周りの 映り込み（空の グラデーション＋光の 板）・やわらかい 影・ACES・磨きの 艶・下に 基礎の コンクリート ──
   var envTex = null, baseG = new THREE.Group(); scene.add(baseG);
-  function envOf(){ if (!envTex) { var pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(new RoomEnvironment(renderer), 0.04).texture; pm.dispose(); } return envTex; }
+  // 映り込む 周り：上が 明るい 空・横は 灰・下は 暗い ＋ 上の 前と 横に 白い 光の 板（磨いた 面に 照りが 出る）
+  function envOf(){ if (!envTex) { var pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene();
+      var sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({ side:THREE.BackSide, depthWrite:false,
+        vertexShader:'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader:'varying vec3 vP; void main(){ float y = vP.y; vec3 c = y > 0.0 ? mix(vec3(0.42,0.43,0.48), vec3(0.80,0.81,0.86), pow(y, 0.5)) : mix(vec3(0.42,0.43,0.48), vec3(0.03,0.03,0.035), pow(-y, 0.35)); gl_FragColor = vec4(c, 1.0); }' }));
+      es.add(sky);
+      [[-20, 26, -22, 24, 10, 5.0], [-16, 14, 26, 16, 5, 5.0], [26, 10, 8, 4, 12, 3.0]].forEach(function(q){ var pl = new THREE.Mesh(new THREE.PlaneGeometry(q[3], q[4]), new THREE.MeshBasicMaterial({ color:new THREE.Color(q[5], q[5], q[5]), side:THREE.DoubleSide })); pl.position.set(q[0], q[1], q[2]); pl.lookAt(0, 0, 0); es.add(pl); });
+      envTex = pm.fromScene(es, 0.02).texture; pm.dispose(); } return envTex; }
+  // 艶の 強さ（GLOSS 0＝弱・1＝中・2＝強）。磨いた 石は 色が 濃く 見える（濡れ色）ので 石目の 写真を 少し 濃く する
+  var GLOSS = 1, GL_P = [{ r:0.4, cc:0.6, ccr:0.08, env:0.7, wet:1.0 }, { r:0.32, cc:1, ccr:0.03, env:1.0, wet:1.15 }, { r:0.26, cc:1, ccr:0.012, env:1.25, wet:1.3 }];
+  var wetU = { value:1 };
+  function setGloss(g){ GLOSS = Math.max(0, Math.min(2, g | 0)); if (last && MODE === 'real') update(last.r, last.col, last.sel, last.site, false); }
   var CONC = null;
   function concTex(){ if (CONC) return CONC; var c = document.createElement('canvas'); c.width = c.height = 256; var x = c.getContext('2d'), im = x.createImageData(256, 256), sd = 7;
     function rnd(){ sd = (sd * 16807) % 2147483647; return sd / 2147483647; }
@@ -87,12 +97,12 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   function triMat(mat, src, k, world){
     var tex = texOf(src), sc = +src.scale > 0 ? +src.scale : 600, off = seedOf(k || ''), su = scOf(src.key, sc);
     mat.onBeforeCompile = function(sh){
-      sh.uniforms.triMap = { value:tex }; sh.uniforms.triScale = su; sh.uniforms.triOff = { value:off };
+      sh.uniforms.triMap = { value:tex }; sh.uniforms.triWet = wetU; sh.uniforms.triScale = su; sh.uniforms.triOff = { value:off };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTriP; varying vec3 vTriN;')
         .replace('#include <begin_vertex>', world ? '#include <begin_vertex>\nvTriP = (modelMatrix * vec4(position, 1.0)).xyz; vTriN = normal;' : '#include <begin_vertex>\nvTriP = position; vTriN = normal;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D triMap; uniform float triScale; uniform vec2 triOff; varying vec3 vTriP; varying vec3 vTriN;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D triMap; uniform float triWet; uniform float triScale; uniform vec2 triOff; varying vec3 vTriP; varying vec3 vTriN;')
         .replace('#include <color_fragment>', '#include <color_fragment>\n{ vec3 bw = pow(abs(normalize(vTriN)), vec3(4.0)); bw /= (bw.x + bw.y + bw.z + 1e-5); vec3 q = vTriP / triScale;' +
-          ' vec3 tc = texture2D(triMap, q.zy + triOff).rgb * bw.x + texture2D(triMap, q.xz + triOff.yx).rgb * bw.y + texture2D(triMap, q.xy + triOff * 1.7).rgb * bw.z; diffuseColor.rgb *= tc; }');
+          ' vec3 tc = texture2D(triMap, q.zy + triOff).rgb * bw.x + texture2D(triMap, q.xz + triOff.yx).rgb * bw.y + texture2D(triMap, q.xy + triOff * 1.7).rgb * bw.z; diffuseColor.rgb *= pow(tc, vec3(triWet)); }');
     };
     mat.customProgramCacheKey = function(){ return world ? 'ishime-w' : 'ishime'; };
     return mat;
@@ -150,6 +160,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
 
   // r = KM.compute の 答え（かくした 部材は 抜いて ある）、col(key) → '#rrggbb'、sel＝選んだ 部材の 鍵 か {鍵:1}、site＝{W,D}（null で 敷地の 線を 出さない）
   function update(r, col, sel, site, refit){
+    wetU.value = MODE === 'real' ? GL_P[GLOSS].wet : 1;
     last = { r:r, col:col, sel:sel, site:site };
     clear(); inUse = new Set();
     var hit = {}; if (MODE !== 'real') r.hits.forEach(function(h){ hit[h.a] = hit[h.b] = 1; });
@@ -160,7 +171,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var src = texFn && (MODE === 'tex' || MODE === 'real') ? texFn(k) : null; if (src) { var tint = hl ? new THREE.Color(hl) : bad ? new THREE.Color(0xd9534f) : null; c0 = new THREE.Color(0xffffff); if (tint) c0.lerp(tint, 0.6); }   // 石目：写真の 色を そのまま（✕・札の 部材は 色を 少し 重ねる）
       var g = new THREE.BoxGeometry(w, h, d), dark = src ? !!(src.dark) : c0.getHSL({}).l < 0.25;
       var sm = MODE === 'real'   // 写実：磨いた 石の 艶（塗りの 上に 薄い つや層・周りが 映る）
-        ? new THREE.MeshPhysicalMaterial({ color:c0, roughness:0.38, metalness:0, clearcoat:0.8, clearcoatRoughness:0.06, envMapIntensity:0.45, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide })
+        ? new THREE.MeshPhysicalMaterial({ color:c0, roughness:GL_P[GLOSS].r, metalness:0, clearcoat:GL_P[GLOSS].cc, clearcoatRoughness:GL_P[GLOSS].ccr, envMapIntensity:GL_P[GLOSS].env, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide })
         : new THREE.MeshStandardMaterial({ color:c0, roughness:src ? 0.32 : 0.4, metalness:0.05, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide });
       if (src) triMat(sm, src, k, false);
       if (MODE === 'line') { sm.colorWrite = false; sm.depthWrite = false; }   // 面は 描かない（奥の 線も 見える）。押す ための 面は 残す
@@ -243,7 +254,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     dirty = true;
   }
   // 写実の 基礎（地面の 下の コンクリート）と 影の 範囲：地面に 接する 部材の 外形の 下に 厚さ 350 mm
-  function realBase(){ while (baseG.children.length) { var o = baseG.children.pop(); o.geometry.dispose(); o.material.dispose(); }
+  function realBase(){ while (baseG.children.length) { var o = baseG.children.pop(); o.geometry.dispose(); [].concat(o.material).forEach(function(mt){ if (mt.map) mt.map.dispose(); mt.dispose(); }); }
     if (MODE !== 'real') { if (dl.target.position.lengthSq()) { dl.target.position.set(0, 0, 0); dl.target.updateMatrixWorld(); placeLight(); } return; } var bb = new THREE.Box3(), all = new THREE.Box3();
     meshes.forEach(function(m){ var b = new THREE.Box3().setFromObject(m); all.union(b); if (b.min.y < 5) bb.union(b); });
     if (bb.isEmpty()) return; var w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z, H = 350, t = concTex().clone(); t.needsUpdate = true; t.repeat.set(w / 900, d / 900);
@@ -537,5 +548,5 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     ground.visible = mode !== 'off' && MODE !== 'real';
     gm.transparent = mode === 'half'; gm.opacity = mode === 'half' ? 0.35 : 1; gm.depthWrite = mode !== 'half'; gm.needsUpdate = true; dirty = true;
   }
-  return { update:update, setMode:setMode, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ renderer.render(scene, cam); return renderer.domElement.toDataURL('image/png'); }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
+  return { update:update, setMode:setMode, setGloss:setGloss, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ renderer.render(scene, cam); return renderer.domElement.toDataURL('image/png'); }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
 }

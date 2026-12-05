@@ -406,8 +406,8 @@ function kmSheetPut(o, pg, g, X, B){
   var M = function(q){ return P(X + (q.x - fx0) * s, kY((fy1 - q.y) * s)); };
   var inF = function(q){ return q.x >= fx0 - 1e-6 && q.x <= fx1 + 1e-6 && q.y >= fy0 - 1e-6 && q.y <= fy1 + 1e-6; };
   var lay = sk.layers || {}, hidL = function(nm){ var L = lay[nm]; return L && L.on === false; };
-  var labNo = kmLabOff(p);
-  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e)) return;
+  var labNo = kmLabOff(p), hidNo = kmNoHid(p);
+  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e) || hidNo(e)) return;
     var pts = e.t === 'line' ? [e.a, e.b] : e.t === 'pl' ? e.v : e.t === 'text' ? [e.p] : e.c ? [e.c] : []; if (!pts.length || !pts.every(inF)) return;
     var n2 = JSON.parse(JSON.stringify(e)); n2.id = SEQ++; n2.auto = true; n2.vid = vid; n2.aid = kmEntAid(vid, e, i); if (e.lt) n2.fol = { aid:vid + '/t' + e.lt, f:'b' }; delete n2.ak; delete n2.lt; delete n2.pv; delete n2.iso; delete n2.frame;
     if (e.t === 'line') { n2.a = M(e.a); n2.b = M(e.b); } else if (e.t === 'pl') n2.v = e.v.map(function(q){ var m = M(q); return { x:m.x, y:m.y, b:q.b || 0 }; });
@@ -429,6 +429,8 @@ function kmSheetPut(o, pg, g, X, B){
     var we = kT(o, X + dc.area.x0 + 2, dc.area.y0 + 3.2, wt, 2.6, { layer:'枠', aid:vid + '/sizewarn' }); we.css = lockOnly ? '#b45309' : '#d00'; }
   kView(o, vid, n, [[X + dc.area.x0, dc.area.y0], [X + dc.area.x1, dc.area.y1]], {}); pg.regions.push(kmRegion(o, vid));
 }
+// 部材の 図で 点線（隠れ線）を 出さない 面（drawing.noHid）の 点線（v0.9.187・2026-12-05 本人「平面図の 点線が ずれて 出る。マスターは 点線 非表示」）
+function kmNoHid(p){ var nh = (p && p.shape && p.shape.drawing && p.shape.drawing.noHid) || {}; return function(e){ return !!(e.pv && nh[e.pv] && /隠れ/.test(e.layer || '')); }; }
 // 部材の 図で 名前を 出さない 面（drawing.labOff・v0.9.183）の 面の 名前（正面図 など）
 function kmLabOff(p){ var lo = (p && p.shape && p.shape.drawing && p.shape.drawing.labOff) || {}, nm = {};
   (typeof PD_FACES !== 'undefined' ? PD_FACES : []).forEach(function(f){ nm[f[1]] = f[0]; });
@@ -444,8 +446,8 @@ function kmSketch(o, pg, p, X, T, g){
   var M = function(q){ return P(ox + (q.x - fx0) * s, kY(oy + (fy1 - q.y) * s)); }, vid = T + '/sk';
   var inF = function(q){ return q.x >= fx0 - 1e-6 && q.x <= fx1 + 1e-6 && q.y >= fy0 - 1e-6 && q.y <= fy1 + 1e-6; };
   var lay = sk.layers || {}, hidL = function(n){ var L = lay[n]; return L && L.on === false; };
-  var labNo = kmLabOff(p);
-  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e)) return;
+  var labNo = kmLabOff(p), hidNo = kmNoHid(p);
+  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e) || hidNo(e)) return;
     var pts = e.t === 'line' ? [e.a, e.b] : e.t === 'pl' ? e.v : e.t === 'text' ? [e.p] : e.c ? [e.c] : []; if (!pts.length || !pts.every(inF)) return;
     var n2 = JSON.parse(JSON.stringify(e)); n2.id = SEQ++; n2.auto = true; n2.vid = vid; n2.aid = kmEntAid(vid, e, i); if (e.lt) n2.fol = { aid:vid + '/t' + e.lt, f:'b' }; delete n2.ak; delete n2.lt; delete n2.pv; delete n2.iso; delete n2.frame;
     if (e.t === 'line') { n2.a = M(e.a); n2.b = M(e.b); } else if (e.t === 'pl') n2.v = e.v.map(function(q){ var m = M(q); return { x:m.x, y:m.y, b:q.b || 0 }; });

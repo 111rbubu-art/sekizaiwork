@@ -444,7 +444,7 @@ var KM = (function(){
         role:q.role || '', partId:q.partId || (q.part && q.part.id) || '', mirror:!!q.mirror, stone:q.stone || '', kakou:q.kakou || '', added:!!q.added, kumi:q.kumi || '', kname:q.kumi && S.kname ? S.kname[q.kumi] || '' : '', oya:q.oya || '', nochk:q.nochk != null ? q.nochk : '' };
       if (q.rot || q.tilt || q.roll) Object.assign(parts[q.key], { rot:+q.rot || 0, tilt:+q.tilt || 0, roll:+q.roll || 0, ow:q.ow, od:q.od });   // 回した・倒した 金具（v0.8.100）
     });
-    return { label:S.name, colorGroup:S.kind === 'fence' ? 'fence' : 'tower', parts:parts, set:{ id:S.id, stretch:S.stretch || null, version:S.version || 0, size:S.size, place:S.place || null, waku:S.waku || null, fit:S.kind === 'fence' ? normFit(S) : null } };
+    return { label:S.name, colorGroup:S.kind === 'fence' ? 'fence' : 'tower', parts:parts, set:{ id:S.id, stretch:S.stretch || null, version:S.version || 0, size:S.size, place:S.place || null, waku:S.waku || null, range:S.range || null, fit:S.kind === 'fence' ? normFit(S) : null } };
   }
   // data に セットを 足した もの（元の data は 変えない）。位置の ルールは 基に した 種類（既定 和型 8 寸）の ものを 写す
   function addSets(data, sets){
@@ -739,6 +739,8 @@ var KM = (function(){
   function r100(v){ return Math.round(v / 100) * 100; }
   function r10(v){ return Math.round(v / 10) * 10; }
   function setH(S){ var h = 0; S.parts.forEach(function(q){ if (!(q.at.y > 0)) h = Math.max(h, q.h); }); return h || S.size.H || 0; }
+  // 部材ごとの 決まり（v0.8.182・2026-12-06 本人「ルールの 設定を できる ように」）：rx＝間口の 向き G 伸びる／L 左に 付く／C 真ん中／R 右に 付く、rz＝奥行の 向き G／F 前／C／B 後ろ。'' は 自動
+  var RX = /^[GLCR]$/, RZ = /^[GFCB]$/, RF = { L:0, C:0.5, R:1, F:0, B:1 };
   function normFit(S){
     var f = S.fit || {}, W = S.size.W, D = S.size.D, H = setH(S);
     function rg(o, std, lo, hi){ o = o || {}; return { auto:o.auto !== false, std:std, min:o.min != null ? o.min : lo, max:o.max != null ? o.max : hi }; }
@@ -748,7 +750,7 @@ var KM = (function(){
       var o = (f.parts || {})[q.key] || {};
       var ax = q.at.x <= 1 ? 'L' : q.at.x + q.w >= W - 1 ? 'R' : 'C', az = q.at.z <= 1 ? 'F' : q.at.z + q.d >= D - 1 ? 'B' : q.at.z + q.d / 2 > D / 2 ? 'B' : 'F';
       out.parts[q.key] = { w:o.w != null ? !!o.w : q.w >= W / 2, d:o.d != null ? !!o.d : q.d >= D / 2, h:o.h != null ? !!o.h : (!(q.at.y > 0) && q.h >= H - 40),
-        ax:/^[LCR]$/.test(o.ax) ? o.ax : ax, az:/^[FCB]$/.test(o.az) ? o.az : az, min:clone(o.min || {}), max:clone(o.max || {}) };
+        ax:/^[LCR]$/.test(o.ax) ? o.ax : ax, az:/^[FCB]$/.test(o.az) ? o.az : az, min:clone(o.min || {}), max:clone(o.max || {}), rx:RX.test(o.rx) ? o.rx : '', rz:RZ.test(o.rz) ? o.rz : '' };
     });
     return out;
   }
@@ -813,7 +815,8 @@ var KM = (function(){
       return { z:0, d:0 }; }
     function place(k, x, w){ var q = p[k], o = v.parts[k], fl = F.parts[k] || {}, a = q.setAt, y = a.y, z = a.z, d = q.d, h = q.h;
       var mv = fitMove(F, fs.size, k, { x:a.x, y:a.y, z:a.z, w:q.w, d:q.d });
-      if (stepBack != null) { var zs = zStep(k, a, o); z += zs.z; d += zs.d; }
+      if (fl.rz) { if (fl.rz === 'G') d += dD; else z += dD * RF[fl.rz]; }   // 決まり（v0.8.182）
+      else if (stepBack != null) { var zs = zStep(k, a, o); z += zs.z; d += zs.d; }
       else if (fl.d) d += dD; else z += dD * mv.fz;
       if (fl.h) h += dH; else if (mv.y) y += dH;
       if (dW || dD || dH) p[k] = Object.assign({}, q, { w:r1(w), d:r1(d), h:r1(h), offX:r1(x - c.W / 2), offY:r1(y), offZ:r1(c.D / 2 - (z + d)) });
@@ -823,9 +826,10 @@ var KM = (function(){
       if (kanaQ(q)) { kana.push(k); return; }   // 金具は 石を 動かした あとに 付く 石に ついて 動かす（v0.8.102）
       var fl = F.parts[k] || {}, a = q.setAt, x = a.x, w = q.w;
       b0[k] = { x0:a.x, x1:a.x + o.w, y0:a.y, y1:a.y + o.h, z0:a.z, z1:a.z + o.d };
-      if (/^敷石/.test(q.name || '')) { floor.push(k); return; }   // 中の 床（敷石）は 両隣の 石が 決まって から
+      if (/^敷石/.test(q.name || '') && !fl.rx) { floor.push(k); return; }   // 中の 床（敷石）は 両隣の 石が 決まって から
       var mv = fitMove(F, fs.size, k, { x:a.x, y:a.y, z:a.z, w:q.w, d:q.d });
-      if (fl.w) w += dW; else x += dW * mv.fx;
+      if (fl.rx) { if (fl.rx === 'G') w += dW; else x += dW * RF[fl.rx]; }   // 決まり（v0.8.182）
+      else if (fl.w) w += dW; else x += dW * mv.fx;
       place(k, x, w);
     });
     // ── 間口の 増減は 外柵の 中の 床で 受ける（2026-12-04 本人。砂利の 外柵は 砂利、敷石の 外柵は 敷石が 広がる）──
@@ -928,6 +932,9 @@ var KM = (function(){
       var sl = Object.keys(sup);
       gm[g] = sl.length === 1 ? { x:{ s:mv[sl[0]].x.s + mv[sl[0]].x.g / 2, g:0 }, z:{ s:mv[sl[0]].z.s + mv[sl[0]].z.g / 2, g:0 } } : { x:{ s:dl.x / 2, g:0 }, z:{ s:dl.z / 2, g:0 } }; }
     rest.forEach(function(k){ mv[k] = gm[grp[k]]; });
+    var RU = (ts.range && ts.range.parts) || {};   // 部材ごとの 決まり（v0.8.182）
+    ks.forEach(function(k){ var ru = RU[k]; if (!ru || !mv[k]) return; var m = mv[k] = { x:mv[k].x, z:mv[k].z };
+      [['x', 'rx', RX], ['z', 'rz', RZ]].forEach(function(e){ var r = ru[e[1]], D = dl[e[0]]; if (!e[2].test(r || '')) return; m[e[0]] = r === 'G' ? { s:0, g:D } : { s:D * RF[r], g:0 }; }); });
     var out = { W:c.W, D:c.D, dW:dl.x, dD:dl.z, parts:[] };
     ks.forEach(function(k){ var q = p[k], b = B[k], m = mv[k]; if (!m) return;
       var w = r1(q.w + m.x.g), d = r1(q.d + m.z.g), x = b.x0 + m.x.s, z = b.z0 + m.z.s;

@@ -979,27 +979,57 @@ var KM = (function(){
     var fw = f.set.waku || {}, fs0 = fw.front ? ks.filter(function(k){ return k === fw.front; }) : [], ov = fw.over != null && fw.over !== '' ? +fw.over : jointOf(st).kakari;
     var nk = fs0.length ? fs0 : nm(/^中仕切/), z1 = nk.length ? Math.min.apply(null, nk.map(function(k){ return boxes[k].z0; })) + (fs0.length ? ov : jointOf(st).kakari) : fr.length ? Math.min.apply(null, fr.map(function(k){ return boxes[k].z0; })) : Z1, z1x = 0, y = Math.max.apply(null, bk.map(function(k){ return boxes[k].y1; }));
     var toba = Object.keys(p).some(function(k){ return p[k].visible !== false && boxes[k] && tobaQ(p[k]); });
-    return { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0), y:r1(y), front:nk.length ? p[nk[0]].name || '' : '', toba:toba, ext:toba ? null : { z0:r1(zb), D:r1(z1 - zb) } };
+    var o = { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0), y:r1(y), front:nk.length ? p[nk[0]].name || '' : '', toba:toba, ext:toba ? null : { z0:r1(zb), z1:r1(z1), D:r1(z1 - zb) } };
+    return wakuRule(fw, o, p, boxes, toba, (X0 + X1) / 2);
+  }
+  // ── 外柵の セットに 登録した 石塔設置枠の 条件（v0.8.187・2026-12-06 本人「前は 中仕切の 後ろから 前へ 30、後ろは 腰石の 前側、横は 最小 カロートの 外側・最大 腰石の 内側。
+  //    固定と 最小・最大を 選べる ように。塔婆建が 無く なると 腰石の 後ろ側まで。条件を 追加できる ように」）
+  //   S.waku.e = { F|B|S:{ m:'fix'|'rng', a:{ k:石の 鍵, f:面, o:広げる mm }, b:{…} } }（fix＝a だけ、rng＝a 最小・b 最大）
+  //   面：前後＝'f' 前の 面／'b' 後ろの 面、横＝'i' 内側／'o' 外側。o＝枠が 広がる 向きに mm（−で 狭める）。横は 外柵の 真ん中で 左右 対称
+  //   S.waku.c = [ { w:'notoba'|'toba', e:'F'|'B'|'S', m, a, b } ]：条件に 合えば その 辺を 置きかえる（後ろの ものが 先）
+  //   どこも 登録 なし＝前の 自動（中仕切＋かかり・腰石後の 前・腰石横の 内側・塔婆立なしは 腰石後の 上まで）
+  var WK_EDGE = { F:1, B:1, S:1 };
+  function wakuRule(fw, o, p, boxes, toba, cx){
+    var E = {}, has = false; Object.keys(WK_EDGE).forEach(function(k){ var e = fw.e && fw.e[k]; if (e && e.m && e.a && e.a.k) { E[k] = e; has = true; } });
+    (fw.c || []).forEach(function(c){ if (!c || !WK_EDGE[c.e] || !c.a || !c.a.k) return; if ((c.w === 'notoba' && !toba) || (c.w === 'toba' && toba)) { E[c.e] = c; has = true; } });
+    if (!has) return o;
+    function pos(ed, r){ var b = boxes[r.k]; if (!b || !p[r.k] || p[r.k].visible === false) return null; var g = +r.o || 0;
+      if (ed === 'F') return (r.f === 'b' ? b.z0 : b.z1) + g;
+      if (ed === 'B') return (r.f === 'f' ? b.z1 : b.z0) - g;
+      var dl = Math.abs(b.x0 - cx), dr = Math.abs(b.x1 - cx), inn = Math.min(dl, dr), out = Math.max(dl, dr);
+      if (b.x0 < cx && b.x1 > cx) inn = 0;   // 真ん中を またぐ 石：内側＝0
+      return (r.f === 'o' ? out : inn) + g; }
+    function rng(ed){ var e = E[ed]; if (!e) return null; var a = pos(ed, e.a), b = e.m === 'rng' && e.b && e.b.k ? pos(ed, e.b) : null; if (a == null) return null; return { lo:a, hi:b == null ? a : b }; }
+    var F = rng('F'), B = rng('B'), S = rng('S'), z1 = F ? F.lo : o.z1, z0 = B ? B.lo : o.z0, z1x = F ? F.hi : null, z0x = B ? B.hi : null;
+    if (S) { var hmin = Math.min(S.lo, S.hi), hmax = Math.max(S.lo, S.hi); o.x0 = r1(cx - hmax); o.x1 = r1(cx + hmax); o.W = r1(2 * hmax); o.wmin = hmin < hmax - 0.5 ? r1(2 * hmin) : null; o.cx = r1(cx); }
+    o.z0 = r1(z0); o.z1 = r1(z1); o.D = r1(z1 - z0);
+    if (B || F) { var ez0 = z0x != null ? Math.min(z0x, z0) : (B ? z0 : o.ext ? o.ext.z0 : z0), ez1 = z1x != null ? Math.max(z1x, z1) : z1;
+      o.ext = ez0 < z0 - 0.5 || ez1 > z1 + 0.5 ? { z0:r1(ez0), z1:r1(ez1), D:r1(ez1 - ez0) } : null; }
+    else if (o.ext) o.ext = { z0:o.ext.z0, z1:o.z1, D:r1(o.z1 - o.ext.z0) };
+    o.rule = true; return o;
   }
   // 石塔の セットの 必要な 奥行（拝石・開口 込み）と 最小設置奥行（S.waku = { need, min }。無ければ 芝台の 奥行＋拝石（最小 開口＋かかり 30。セットの 拝石が 長ければ それ）、最小は 伸び縮みの 範囲から）
   function towerNeed(data, st, tk){
     var t = (data.partsData.TOWER_VARIANTS || {})[tk], ts = t && t.set; if (!ts || !ts.size) return null;
-    var w = ts.waku || {}, hai = 0, z0 = Infinity, z1 = -Infinity, op = jointOf(st).open;
+    var w = ts.waku || {}, hai = 0, z0 = Infinity, z1 = -Infinity, x0 = Infinity, x1 = -Infinity, op = jointOf(st).open;
     Object.keys(t.parts || {}).forEach(function(k){ var q = t.parts[k], a = q.setAt; if (!a || (a.y || 0) > 0.5 || kanaQ(q)) return;
+      x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x + q.w);
       if (/^拝石(?!台)/.test(q.name || '')) { hai = Math.max(hai, q.d); return; }
       z0 = Math.min(z0, a.z); z1 = Math.max(z1, a.z + q.d); });
     var hmin = r1(op + jointOf(st).kakari), shiba = z1 > z0 ? r1(z1 - z0) : ts.size.D, calc = hai > 0 ? r1(shiba + Math.max(hmin, hai)) : shiba,   // 石塔は 拝石が ある もの と パッカー（拝石なし＝芝台の 寸法が 設置寸法）の 2 種類（2026-12-05 本人）
          // 拝石は 開口の 上に かかる：最小の 拝石＝開口 270＋かかり 30（2026-12-05 本人）。セットの 拝石が 長ければ それ
        need = +w.need > 0 ? +w.need : calc;
     var sd = ts.stretch && ts.stretch.depth, min = +w.min > 0 ? +w.min : sd && sd.min != null && sd.std ? r1(need - (sd.std - sd.min)) : need;
-    return { need:need, min:Math.min(min, need), calc:calc, shiba:shiba, hai:hai > 0 ? Math.max(hmin, hai) : 0, hmin:hmin, set:!!(+w.need > 0), setMin:!!(+w.min > 0) };
+    return { need:need, min:Math.min(min, need), calc:calc, shiba:shiba, hai:hai > 0 ? Math.max(hmin, hai) : 0, hmin:hmin, set:!!(+w.need > 0), setMin:!!(+w.min > 0), wd:x1 > x0 ? r1(x1 - x0) : ts.size.W };
   }
   // 石塔が 枠に 入るか：入る＝そのまま（小さい 石塔は 伸ばさない）／塔婆立なしは 腰石後へ のせる（back）／最小設置奥行までなら 芝台を 縮める（shrink）／入らない＝非推奨（lv 2・short）
   function wakuJudge(wk, nd){
     if (!wk || !nd) return null;
-    var A = wk.D, o = { need:nd.need, min:nd.min, waku:A, back:0, shrink:0, short:0, lv:0 };
+    var A = wk.D, o = { need:nd.need, min:nd.min, waku:A, back:0, shrink:0, short:0, lv:0, wide:0, narrow:0 };
+    // 横（v0.8.187）：枠の 横 最大より 広い／最小より 狭い ときは 知らせる だけ（2026-12-06 本人「アラートを 上げる だけ。設置した 後 手で 調整する ことも ある」）
+    if (wk.rule && nd.wd > 0) { if (nd.wd > wk.W + 0.5) o.wide = r1(nd.wd - wk.W); if (wk.wmin && nd.wd < wk.wmin - 0.5) o.narrow = r1(wk.wmin - nd.wd); }
     if (nd.need <= A + 0.5) return o;
-    if (wk.ext) { var E = wk.ext.D; o.back = r1(Math.min(nd.need, E) - A); if (nd.need <= E + 0.5) return o; A = E; }
+    if (wk.ext) { var E = wk.ext.D, bk = wk.ext.z0 != null ? wk.z0 - wk.ext.z0 : E - A; o.back = r1(Math.max(0, Math.min(nd.need - A, bk))); if (nd.need <= E + 0.5) return o; A = E; }
     if (nd.min <= A + 0.5) { o.shrink = r1(nd.need - A); return o; }
     o.back = 0; o.lv = 2; o.short = r1(nd.need - A); return o;
   }
@@ -1305,7 +1335,9 @@ var KM = (function(){
         s2.wfit = clone(s2.wfit || {}); delete s2.wfit[ts.id];
         var r0 = compute(data, s2), nd = towerNeed(data, s2, tk); wj = wakuJudge(r0.waku, nd);
         if (wj) {
-          if (wj.lv === 2) say(2, '石塔 非推奨：' + wj.short + ' mm 長い（必要な 奥行 ' + wj.need + (wj.min < wj.need ? '・最小 ' + wj.min : '') + '・石塔設置枠 ' + (r0.waku.ext ? r0.waku.ext.D + '（腰石後の 上まで）' : r0.waku.D) + '）');
+          if (wj.wide) say(1, '石塔の 横 ' + nd.wd + ' が 石塔設置枠の 横 ' + r0.waku.W + ' より ' + wj.wide + ' mm 広い');
+          if (wj.narrow) say(1, '石塔の 横 ' + nd.wd + ' が 石塔設置枠の 横 最小 ' + r0.waku.wmin + ' より ' + wj.narrow + ' mm 狭い');
+          if (wj.lv === 2) say(2, '石塔 非推奨：' + wj.short + ' mm 長い（必要な 奥行 ' + wj.need + (wj.min < wj.need ? '・最小 ' + wj.min : '') + '・石塔設置枠 ' + (r0.waku.ext ? r0.waku.ext.D + (r0.waku.rule ? '（最大）' : '（腰石後の 上まで）') : r0.waku.D) + '）');
           else {
             if (wj.back || wj.shrink) s2.wfit[ts.id] = { back:wj.back || 0, D:wj.shrink ? r1((towerExt(t, null) || ts.size).D - wj.shrink) : 0 };
             if (wj.back) { var ty = Infinity; Object.keys(t.parts || {}).forEach(function(k){ var b = r0.boxes[k]; if (b) ty = Math.min(ty, b.y0); });

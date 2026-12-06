@@ -368,7 +368,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     ray.setFromCamera(new THREE.Vector2(mx / rc.width * 2 - 1, -(my / rc.height) * 2 + 1), cam);
     var hs = ray.intersectObjects(meshes, false), k = null;
     for (var i = 0; i < hs.length; i++) { var kk = hs[i].object.userData.key; if (kk && (!PM.ok || PM.ok(kk))) { k = kk; break; } }   // 押せない 部材は 透かして 奥を 見る
-    if (!k) return null;
+    if (!k) return pmLastHit(mx, my, rc);   // 部材から 外れても 前の 候補の 点に 近ければ 吸い付く（v0.8.176 下の 中央の 点が 部材の 外で 消えた）
     var F = frame(k); if (!F) return null;
     // 光線を 部材の 座標へ（回転を 戻す）
     var inv = new THREE.Vector3(0, 1, 0), o = ray.ray.origin.clone().sub(F.c).applyAxisAngle(inv, -F.rot), dv = ray.ray.direction.clone().applyAxisAngle(inv, -F.rot);
@@ -383,17 +383,25 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     var best = null, bd = 26;
     cands.forEach(function(c){ c.p = toWorld(F, c.f); var s2 = scr(c.p, rc), dist = Math.hypot(s2.x - mx, s2.y - my); if (dist < bd) { bd = dist; best = c; } });
     var info = best ? { key:k, face:face, f:best.f, snap:best.snap, p:best.p } : { key:k, face:face, f:f, snap:'', p:toWorld(F, f) };
-    info.cands = cands; info.p = { x:info.p.x, y:info.p.y, z:info.p.z }; return info;
+    info.cands = cands; info.p = { x:info.p.x, y:info.p.y, z:info.p.z }; pmLast = { key:k, face:face, cands:cands }; return info;
+  }
+  var pmLast = null;   // 最後に 出した 面の 候補（部材の 外へ 出ても 出し続ける）
+  function pmLastHit(mx, my, rc){
+    if (!pmLast) return null; var best = null, bd = 26;
+    pmLast.cands.forEach(function(c){ var s2 = scr(c.p, rc), dist = Math.hypot(s2.x - mx, s2.y - my); if (dist < bd) { bd = dist; best = c; } });
+    if (!best) return null;
+    return { key:pmLast.key, face:pmLast.face, f:best.f, snap:best.snap, p:{ x:best.p.x, y:best.p.y, z:best.p.z }, cands:pmLast.cands };
   }
   var hovT = 0;
   renderer.domElement.addEventListener('pointermove', function(e){
     if (!PM || e.buttons) return; var now = performance.now(); if (now - hovT < 30) return; hovT = now;
     var inf = pmHit(e); clearG(hoverG);
+    if (!inf && pmLast) hoverG.add(pts(pmLast.cands.map(function(c){ return c.p; }), '#475569', 9, false));   // 候補の 点は 消さない
     if (inf) { hoverG.add(pts(inf.cands.map(function(c){ return c.p; }), '#475569', 9, false)); hoverG.add(pts([inf.p], PM.color || '#e07a1f', 18, true)); }
     renderer.domElement.style.cursor = inf ? 'crosshair' : '';
     if (PM.onHover) PM.onHover(inf); dirty = true;
   });
-  function pickMode(opts){ PM = opts || null; clearG(hoverG); if (!PM) renderer.domElement.style.cursor = ''; dirty = true; }
+  function pickMode(opts){ PM = opts || null; pmLast = null; clearG(hoverG); if (!PM) renderer.domElement.style.cursor = ''; dirty = true; }
   // 選んだ 支点の 印：[{p:{x,y,z}, color, ring}]
   function setMarks(list){ clearG(marks); (list || []).forEach(function(m){ marks.add(pts([m.p], m.color || '#e07a1f', m.ring ? 22 : 14, !!m.ring)); }); dirty = true; }
 

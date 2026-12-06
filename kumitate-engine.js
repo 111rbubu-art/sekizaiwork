@@ -1037,12 +1037,14 @@ var KM = (function(){
       // 相手の 部材が 無く なった（消した・セットを 替えた など）：前は 墓所の 前に 並べて 動かせ なかった（部材構成に「→（無い 部材）」）。
       //   v0.8.98：最後に 置いた 置く 先の 点（fr.lastT・世界の 座標）に 止めて、移動の 矢印（off）で 動かせる ように。lastT が 無い 古い データは 今の 並べた 場所に 止める
       var miss = !!(fr.tgt && fr.tgt.pts && fr.tgt.pts.length && tp.length < fr.tgt.pts.length), hasSelf = !!(fr.self && fr.self.length);
+      var fix = !miss && !tp.length && hasSelf && fr.fixT && isFinite(+fr.fixT.x);   // 親から 外した 足した 部材：その 場所に 止める（v0.8.177）
+      if (fix) fr.lastT = fr.fixT;
       var f = hasSelf ? meanF(fr.self) : [0.5, 0, 0.5], r = rotY((f[0] - 0.5) * w, (f[2] - 0.5) * d, rot);
       if (!miss && tp.length && hasSelf) {
         var T = { x:0, y:0, z:0 }; tp.forEach(function(q){ var P = framePt(frameOf(res, q.key), q.f); T.x += P.x / tp.length; T.y += P.y / tp.length; T.z += P.z / tp.length; });
         fr.lastT = { x:r1(T.x), y:r1(T.y), z:r1(T.z) };
         C = { x:T.x + (+o.x || 0) - r.x, y:T.y + (+o.y || 0) - f[1] * h, z:T.z - (+o.z || 0) - r.z };
-      } else if (miss && hasSelf) {
+      } else if ((miss || fix) && hasSelf) {
         var L = fr.lastT;
         if (!L || !isFinite(+L.x) || !isFinite(+L.y) || !isFinite(+L.z)) {   // 古い データ：墓所の 前の 並べた 場所を 置く 先に する
           var R = { x:fi * 500, y:0, z:zmax + 400 + d / 2 };   // 並びの 順（ほかの 部材と 重ならない ように 足した 順の 場所）
@@ -1057,7 +1059,9 @@ var KM = (function(){
       res.boxes[fr.key] = { x0:r1(C.x - ex), y0:r1(C.y), z0:r1(C.z - ez), x1:r1(C.x + ex), y1:r1(C.y + h), z1:r1(C.z + ez) };
       var cat = fr.cat && fr.cat.kind ? fr.cat : null, CG = { tower:'tower', fence:'fence', boshi:'boshi', toba:'fence', crypt:'crypt' }, cg = cat ? CG[cat.kind] || 'tower' : fr.cg || 'tower';   // 部材構成で 移した 分類（石塔・外柵…）
       res.parts[fr.key] = { name:fr.name || (fr.shape && fr.shape.name) || '部材', kind:cat ? cat.kind : 'free', tgroup:cat && cat.group || '', cg:cg, grp:cg, role:fr.role || '', w:w, d:d, h:h, rot:rot, tilt:(+fr.tilt || 0) & 3, roll:(+fr.roll || 0) & 3,
-        shape:fr.shape || null, partId:fr.shape && fr.shape.id || '', kakou:fr.shape && fr.shape.kakou || '', free:true, placed:!!(hasSelf && (tp.length || miss)), lost:miss, visible:true };
+        shape:fr.shape || null, partId:fr.shape && fr.shape.id || '', kakou:fr.shape && fr.shape.kakou || '', free:true, placed:!!(hasSelf && (tp.length || miss || fix)), lost:miss, visible:true };
+      var hk = tp.length && tp.every(function(q){ return q.key === tp[0].key; }) ? tp[0].key : '';   // 親＝置く 先が 1 つの 部材（v0.8.177）
+      if (hk && !miss) { res.parts[fr.key].host = hk; res.parts[fr.key].hostMan = true; }
       res.free[fr.key] = fr;
     });
     anchorHoles(res);

@@ -380,23 +380,33 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     f[ax] = val;
     var cands = [];
     [0, 0.5, 1].forEach(function(u){ [0, 0.5, 1].forEach(function(v){ var g = [0, 0, 0]; g[ax] = val; g[oth[0]] = u; g[oth[1]] = v; var n = (u === 0.5) + (v === 0.5); cands.push({ f:g, snap:n === 0 ? 'corner' : n === 1 ? 'edge' : 'center' }); }); });
+    [[0.5, 0, 0.5], [0.5, 1, 0.5], [0.5, 0.5, 0.5]].forEach(function(g){ if (!cands.some(function(c){ return c.f[0] === g[0] && c.f[1] === g[1] && c.f[2] === g[2]; })) cands.push({ f:g, snap:'center', face:g[1] === 0 ? 'bottom' : g[1] === 1 ? 'top' : face }); });   // 下・上の 中心と 真ん中も（円筒の 花立など・v0.8.180）
     var best = null, bd = 26;
     cands.forEach(function(c){ c.p = toWorld(F, c.f); var s2 = scr(c.p, rc), dist = Math.hypot(s2.x - mx, s2.y - my); if (dist < bd) { bd = dist; best = c; } });
-    var info = best ? { key:k, face:face, f:best.f, snap:best.snap, p:best.p } : { key:k, face:face, f:f, snap:'', p:toWorld(F, f) };
+    var info = best ? { key:k, face:best.face || face, f:best.f, snap:best.snap, p:best.p } : { key:k, face:face, f:f, snap:'', p:toWorld(F, f) };
     info.cands = cands; info.p = { x:info.p.x, y:info.p.y, z:info.p.z }; pmLast = { key:k, face:face, cands:cands }; return info;
   }
   var pmLast = null;   // 最後に 出した 面の 候補（部材の 外へ 出ても 出し続ける）
+  // 部材の 外の 点（円筒の 花立の 箱の 角・下の 中心 など）：押せる 部材が 4 個 まで なら その 箱の 27 点（角・辺の 中点・面の 中心・真ん中）ぜんぶに 吸い付く（v0.8.180 本人「そこの 点を クリック できる ように」）
+  var FN = ['left', 'right', 'bottom', 'top', 'back', 'front'];
+  function boxCands(k){ var F = frame(k); if (!F) return []; var o = [];
+    [0, 0.5, 1].forEach(function(a){ [0, 0.5, 1].forEach(function(b){ [0, 0.5, 1].forEach(function(c){ var g = [a, b, c], n = g.filter(function(v){ return v === 0.5; }).length;
+      var fi = b === 0 ? 2 : b === 1 ? 3 : c === 1 ? 5 : c === 0 ? 4 : a === 0 ? 0 : a === 1 ? 1 : 2;   // 点の 面（下・上を 先に）
+      o.push({ f:g, snap:n === 0 ? 'corner' : n === 1 ? 'edge' : 'center', face:FN[fi], key:k, p:toWorld(F, g) }); }); }); });
+    return o; }
+  function okKeys(){ var r = last && last.r; if (!r || !PM) return []; var ks = Object.keys(r.boxes).filter(function(k){ return !PM.ok || PM.ok(k); }); return ks.length <= 4 ? ks : []; }
   function pmLastHit(mx, my, rc){
-    if (!pmLast) return null; var best = null, bd = 26;
-    pmLast.cands.forEach(function(c){ var s2 = scr(c.p, rc), dist = Math.hypot(s2.x - mx, s2.y - my); if (dist < bd) { bd = dist; best = c; } });
+    var best = null, bd = 26, all = [];
+    okKeys().forEach(function(k){ all = all.concat(boxCands(k)); });
+    (pmLast ? pmLast.cands.map(function(c){ return { f:c.f, snap:c.snap, p:c.p, face:pmLast.face, key:pmLast.key }; }) : []).concat(all).forEach(function(c){ var s2 = scr(c.p, rc), dist = Math.hypot(s2.x - mx, s2.y - my); if (dist < bd - 0.01) { bd = dist; best = c; } });
     if (!best) return null;
-    return { key:pmLast.key, face:pmLast.face, f:best.f, snap:best.snap, p:{ x:best.p.x, y:best.p.y, z:best.p.z }, cands:pmLast.cands };
+    return { key:best.key, face:best.face, f:best.f, snap:best.snap, p:{ x:best.p.x, y:best.p.y, z:best.p.z }, cands:all.length ? all : pmLast ? pmLast.cands : [best] };
   }
   var hovT = 0;
   renderer.domElement.addEventListener('pointermove', function(e){
     if (!PM || e.buttons) return; var now = performance.now(); if (now - hovT < 30) return; hovT = now;
     var inf = pmHit(e); clearG(hoverG);
-    if (!inf && pmLast) hoverG.add(pts(pmLast.cands.map(function(c){ return c.p; }), '#475569', 9, false));   // 候補の 点は 消さない
+    if (!inf) { var ac = []; okKeys().forEach(function(k){ ac = ac.concat(boxCands(k)); }); if (!ac.length && pmLast) ac = pmLast.cands; if (ac.length) hoverG.add(pts(ac.map(function(c){ return c.p; }), '#475569', 9, false)); }   // 候補の 点は 消さない
     if (inf) { hoverG.add(pts(inf.cands.map(function(c){ return c.p; }), '#475569', 9, false)); hoverG.add(pts([inf.p], PM.color || '#e07a1f', 18, true)); }
     renderer.domElement.style.cursor = inf ? 'crosshair' : '';
     if (PM.onHover) PM.onHover(inf); dirty = true;

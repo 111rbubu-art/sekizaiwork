@@ -126,6 +126,7 @@
   }
   // ── 新しい 形の セット ＋ 部材ライブラリ → 組み立てエンジンが 読む 形（parts[].part） ──
   // lib＝{ id: 部材 }。部材が 無い 枠は 箱（枠の w・d・h）。adds＝この 案件だけ 足した 枠
+  function outerOf(d){ var Z = root.BZ || (typeof BZ !== 'undefined' ? BZ : null); return Z && Z.outer ? Z.outer(d) : null; }
   function resolve(S, lib, adds){
     if (!isNew(S)) return S;
     var R = clone(S); delete R.slots; R.schema = 'buzai-set/1'; R.parts = []; R.missing = [];
@@ -137,9 +138,9 @@
       if (sl.nochk != null) q.nochk = !!sl.nochk;   // 干渉・目地の 確認を しない（v0.8.178）   // 親（この 石と 一緒に 動く・v0.8.175）   // 色の グループ（'tower'・'fence'・'boshi'・'crypt' か 色 '#rrggbb'）
       if (p) { var d = sl.mirror ? mirror(p) : clone(p); delete d.thumb; q.part = d;
         var pv = function(k){ var x = d.params && d.params[k]; return x ? +(x.value != null ? x.value : x.default) : null; };
-        if (pv('W') > 0) { q.w = pv('W'); q.d = pv('D'); q.h = pv('H'); }
+        if (pv('W') > 0) { var ou = outerOf(d); q.w = ou ? ou[0] : pv('W'); q.d = ou ? ou[1] : pv('D'); q.h = ou ? ou[2] : pv('H'); }   // 3D の 手順で 伸ばした 部材は 3D の 外形（前は 元の 箱で、エンジンが 伸びた 分を もう 一度 引いて 縮んだ。2026-12-06 点検 1）
         // 大きさ違いを まとめた 部材：セットの 枠の 大きさ（sl.size）で 使う。形の 中は 部材の 決まりで 伸びる（buzai-engine の scaleViews）
-        var zs = sl.size; if (zs && zs.W > 0 && zs.D > 0 && zs.H > 0) { q.w = +zs.W; q.d = +zs.D; q.h = +zs.H; ['W', 'D', 'H'].forEach(function(k){ if (d.params && d.params[k]) d.params[k].value = +zs[k]; if (d.lock && d.lock[k] > 0) d.lock[k] = +zs[k]; }); q.size = { W:+zs.W, D:+zs.D, H:+zs.H }; }
+        var zs = sl.size; if (zs && zs.W > 0 && zs.D > 0 && zs.H > 0) { q.w = +zs.W; q.d = +zs.D; q.h = +zs.H; ['W', 'D', 'H'].forEach(function(k){ if (d.params && d.params[k]) d.params[k].value = +zs[k]; if (d.lock && d.lock[k] > 0) d.lock[k] = +zs[k]; }); var Zs = root.BZ || (typeof BZ !== 'undefined' ? BZ : null); if (Zs && Zs.setOuter) Zs.setOuter(d, +zs.W, +zs.D, +zs.H); q.size = { W:+zs.W, D:+zs.D, H:+zs.H }; }   // 枠の 大きさは 3D の 外形 → 元の 箱へ（点検 1）
         if (!q.finish) q.finish = d.finish || ''; q.kakou = d.kakou || '';   // 書き込みは マスターの 部材が 先（2026-11-25 本人「A」：セットの「×4」より 部材の「×8,左右対称」。穴は φ20 を 打つ 回数で 数える）
         //   v0.8.118 本人「腰石の マスター図面には 何も 書かれて いない」：マスターの 部材が ある 枠は マスターの「加工」だけ（空なら 空。セットの 古い 書き込みは 使わない）
         // 向き（回した・倒した 金具。v0.8.100 本人「L 金具が 2 個しか 保存できて いない」）：sl.ori＝{ rot（上から 90° 単位）, tilt, roll }。

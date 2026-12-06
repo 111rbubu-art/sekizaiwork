@@ -381,21 +381,36 @@ var KM = (function(){
   //   セットの 図面の 置き場所（setAt）で その 品と いちばん 重なる（接する）同じ セットの 石＝置いて ある 石。
   //   石が 図面の 置き場所から 動いた ぶん（幅・奥行の 中心と 天端）だけ 品も 動かす（石の 手の 移動・きまりの 移動・大きさ変更 どれでも）
   function followHost(st, p, p0, boxes){
+    // v0.8.175 本人「金具 だけ では なく 一般的に 位置関係に 親と 子を 設けて 登録」：親（案件 st.oya[子]＝親、なければ セットの 枠の oya）が 動いた ぶん 子も 動く。
+    //   st.oya[子]＝'' は「親なし」（自動も しない）。親が 決まって いない 既製品は 前の とおり いちばん 重なる 石が 親（自動）
     var isK = function(q){ var s = q && q.shape; return !!q && (!!q.kisei || q.role === '香炉皿' || !!(s && s.kisei)) && !(s && s.bolts && s.bolts.length); };
-    var raw = function(k){ var q = p[k], a = q.setAt, z = p0[k] || q; return a ? { x0:a.x, y0:a.y || 0, z0:-(a.z + z.d), x1:a.x + z.w, y1:(a.y || 0) + z.h, z1:-a.z } : null; };
-    Object.keys(boxes).forEach(function(k){ var q = p[k]; if (!q.setId || !isK(q)) return; var F = raw(k); if (!F) return; var o = (st.osh || {})[k] || {};
-      F = { x0:F.x0 + (+o.x || 0), x1:F.x1 + (+o.x || 0), y0:F.y0 + (+o.y || 0), y1:F.y1 + (+o.y || 0), z0:F.z0 + (+o.z || 0), z1:F.z1 + (+o.z || 0) };   // 品を 手で 置いた 所（図面の 置き場所＋st.osh）で 置いて ある 石を 決める
+    var raw = function(k, own){ var q = p[k], a = q.setAt, z = p0[k] || q; if (!a) return null; var o = own ? (st.osh || {})[k] || {} : {}, ox = +o.x || 0, oy = +o.y || 0, oz = +o.z || 0;
+      return { x0:a.x + ox, y0:(a.y || 0) + oy, z0:-(a.z + z.d) + oz, x1:a.x + z.w + ox, y1:(a.y || 0) + z.h + oy, z1:-a.z + oz }; };
+    var has = function(o, k){ return !!o && Object.prototype.hasOwnProperty.call(o, k); };
+    var host = {}, man = {};
+    Object.keys(boxes).forEach(function(k){ var q = p[k]; if (!q.setId || !q.setAt) return;
+      var ex = has(st.oya, k) ? st.oya[k] : (q.oya || null);
+      if (ex === '') return;
+      if (ex) { if (p[ex] && boxes[ex] && p[ex].setId === q.setId && p[ex].setAt && ex !== k) { host[k] = ex; man[k] = 1; } return; }
+      if (!isK(q)) return; var F = raw(k, true);
       var best = null, bv = 0, E = 2;
-      Object.keys(boxes).forEach(function(h){ var r = p[h]; if (h === k || r.setId !== q.setId || isK(r) || BLK(r)) return; var B = raw(h); if (!B) return;
+      Object.keys(boxes).forEach(function(h){ var r = p[h]; if (h === k || r.setId !== q.setId || isK(r) || BLK(r) || !r.setAt) return; var B = raw(h, false);
         var ox = Math.min(F.x1, B.x1) - Math.max(F.x0, B.x0), oy = Math.min(F.y1 + E, B.y1 + E) - Math.max(F.y0 - E, B.y0 - E), oz = Math.min(F.z1, B.z1) - Math.max(F.z0, B.z0);
         if (!(ox > 0 && oy > 0 && oz > 0)) return; var v = ox * oz * Math.min(oy, E * 4); if (v > bv) { bv = v; best = h; } });
-      if (!best) return; var B0 = raw(best), Bn = boxes[best], b = boxes[k];
+      if (best) host[k] = best; });
+    // 輪に なった 親子（A の 親が B、B の 親が A）は 切る
+    Object.keys(host).forEach(function(k){ var seen = {}, c = k; while (host[c]) { if (seen[c]) { delete host[k]; delete man[k]; return; } seen[c] = 1; c = host[c]; } });
+    var done = {};
+    function go(k){ if (done[k]) return; done[k] = 1; var hk = host[k]; if (!hk) return; go(hk);
+      var q = p[k], F = raw(k, true), B0 = raw(hk, false), Bn = boxes[hk], b = boxes[k];
       var dx = ((Bn.x0 + Bn.x1) - (B0.x0 + B0.x1)) / 2, dz = ((Bn.z0 + Bn.z1) - (B0.z0 + B0.z1)) / 2, dy = Bn.y1 - B0.y1;
       var nx = r1(F.x0 + dx), nz = r1(F.z0 + dz), ny = r1(F.y0 + dy);
+      p[k] = Object.assign({}, q, { host:hk, hostMan:!!man[k] });
       if (Math.abs(nx - b.x0) < 0.05 && Math.abs(ny - b.y0) < 0.05 && Math.abs(nz - b.z0) < 0.05) return;
       var w = b.x1 - b.x0, hh = b.y1 - b.y0, d = b.z1 - b.z0, mx = nx - b.x0, my = ny - b.y0, mz = nz - b.z0;
       boxes[k] = { x0:nx, y0:ny, z0:nz, x1:r1(nx + w), y1:r1(ny + hh), z1:r1(nz + d) };
-      p[k] = Object.assign({}, q, { offX:r1((q.offX || 0) + mx), offY:r1((q.offY || 0) + my), offZ:r1((q.offZ || 0) + mz), host:best }); });
+      p[k] = Object.assign({}, p[k], { offX:r1((q.offX || 0) + mx), offY:r1((q.offY || 0) + my), offZ:r1((q.offZ || 0) + mz) }); }
+    Object.keys(host).forEach(go);
   }
   function BLK(q){ var s = q && q.shape; return !!(s && s.bolts && s.bolts.length); }   // 金具（ボルト）は 置く 石に しない
   // ── 石塔の セットの 石の 手で 変えた 大きさ・位置（st.over・この お墓の 形・st.osh）を 拝石の きまりより 先に 入れる ──
@@ -420,7 +435,7 @@ var KM = (function(){
     S.parts.forEach(function(q){
       parts[q.key] = { name:q.name, no:String(q.no), grp:S.kind, w:q.w, h:q.h, d:q.d, visible:true, parent:null,
         offX:r1(q.at.x - W / 2), offY:q.at.y, offZ:r1(Dd / 2 - (q.at.z + q.d)), shape:q.part || null, finish:q.finish || '', setId:S.id, setAt:{ x:q.at.x, y:q.at.y || 0, z:q.at.z },
-        role:q.role || '', partId:q.partId || (q.part && q.part.id) || '', mirror:!!q.mirror, stone:q.stone || '', kakou:q.kakou || '', added:!!q.added, kumi:q.kumi || '', kname:q.kumi && S.kname ? S.kname[q.kumi] || '' : '' };
+        role:q.role || '', partId:q.partId || (q.part && q.part.id) || '', mirror:!!q.mirror, stone:q.stone || '', kakou:q.kakou || '', added:!!q.added, kumi:q.kumi || '', kname:q.kumi && S.kname ? S.kname[q.kumi] || '' : '', oya:q.oya || '' };
       if (q.rot || q.tilt || q.roll) Object.assign(parts[q.key], { rot:+q.rot || 0, tilt:+q.tilt || 0, roll:+q.roll || 0, ow:q.ow, od:q.od });   // 回した・倒した 金具（v0.8.100）
     });
     return { label:S.name, colorGroup:S.kind === 'fence' ? 'fence' : 'tower', parts:parts, set:{ id:S.id, stretch:S.stretch || null, version:S.version || 0, size:S.size, place:S.place || null, waku:S.waku || null, fit:S.kind === 'fence' ? normFit(S) : null } };

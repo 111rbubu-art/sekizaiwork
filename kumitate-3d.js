@@ -106,7 +106,13 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     // 3D の 手順（加工図面の［3D］で 足した 押し出し・押し引き など・views.ops）が ある 部材は CAD の しくみ（OpenCascade）で 作る（段階 4・v0.8.134）。
     //   しくみを 読む 間は 前の 形で 出し、読めたら 作り直す。手順の ない 部材は 今まで どおり
     var m = window.BZ.model(shp, window.BZ.solve(shp)), ops = hasOps(m);
-    if (ops && !occOn()) { loadOcc(); var pg0 = partGroup(m, true, phMat, phLine); pg0.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; }); return pg0; }
+    if (ops && !occOn()) { loadOcc(); var pg0 = partGroup(m, true, phMat, phLine); pg0.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; });
+      // v0.8.184 本人「切出水鉢だけ 小さい サイズで 読み込まれてから 大きさが 変わる」：しくみ（約 23 MB）を 読む 間の 仮の 形は 手順（押し引きで 外へ 出す 耳・高さ）を 入れて いない ので
+      //   2D の 大きさ（394×348×142）で 出て いた。仮の 形を 3D の 外形（BZ.grow・424×378×151）に 伸ばして 置く（しくみが 読めたら 本物に 差し替わる）
+      var g0 = window.BZ.grow && window.BZ.grow(shp), bb0 = g0 && new THREE.Box3().setFromObject(pg0);
+      if (g0 && isFinite(bb0.min.y)) { var sz = bb0.getSize(new THREE.Vector3()), W0 = sz.x + g0.x0 + g0.x1, H0 = sz.y + g0.h0 + g0.h1, D0 = sz.z + g0.d0 + g0.d1, wr0 = new THREE.Group();
+        pg0.scale.set(W0 / sz.x, H0 / sz.y, D0 / sz.z); pg0.position.set(-(bb0.min.x + bb0.max.x) / 2 * W0 / sz.x, -bb0.min.y * H0 / sz.y, -(bb0.min.z + bb0.max.z) / 2 * D0 / sz.z); wr0.add(pg0); pg0 = wr0; }
+      return pg0; }
     var pg = partGroup(m, true, phMat, phLine, ops ? phMat : null);
     pg.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; });
     // 3D の 手順で 箱より 外へ 出た 部材（v0.8.155）：置く 箱は 3D の 外形 なので、形の 外形の 底面の 中心を 0 に 合わせる

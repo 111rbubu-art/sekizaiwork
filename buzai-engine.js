@@ -176,7 +176,7 @@ var BZ = (function(){
       holes:(v.side.holes || []).map(function(h){ return hole(h, AZ, AY, b.W, W); }),
       cuts:(v.side.cuts || []).map(function(h){ return { pts:keep(h.pts, b.D, Dd, b.H, H, kd, ky), x0:h.x0 * kx, x1:h.x1 * kx, taper:h.taper ? h.taper * kx : 0, apex:h.apex }; }) };
     if (v.top && (v.top.out || (v.top.holes || []).length || (v.top.cuts || []).length)) o.top = { out:v.top.out ? mp(v.top.out, X, Z) : null, holes:(v.top.holes || []).map(function(h){ return hole(h, AX, AZ, b.H, H); }),
-      cuts:(v.top.cuts || []).map(function(h){ return { pts:m(h.pts, kx, kd), y0:h.y0 * ky, y1:h.y1 * ky }; }) };
+      cuts:(v.top.cuts || []).map(function(h){ return { pts:m(h.pts, kx, kd), y0:Y(h.y0), y1:Y(h.y1) }; }) };   // 高さは 正面・側面の 外形と 同じ 伸び縮み（v0.9.192：前は 比で 縮め、香皿の 底 0.8 が 外形の 段 6 より 下に なって 底が 抜けた）
     if (v.ops && v.ops.length) o.ops = JSON.parse(JSON.stringify(v.ops));   // 3D の 手順（段階 3）：数は W・D・H の 式の まま（形を 作る ときに 今の 大きさで）
     if (v.lathe && v.lathe.out && v.lathe.out.length > 2) o.lathe = { out:v.lathe.out.map(function(q){ return [q[0] * kx, q[1] * ky]; }) };   // 回転体（旋盤形・ステンレス花立など）：[半径, 高さ] の 閉じた 断面を 真ん中の 縦の 軸で 回す
     if (v.kobako && v.kobako.k > 0) o.kobako = { k:v.kobako.k, y0:Y(v.kobako.y0), y1:Y(v.kobako.y1) };   // 香箱（v0.9.145）：寄せは mm の まま・高さは 外形と 同じ 伸び縮み

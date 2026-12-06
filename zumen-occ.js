@@ -184,6 +184,11 @@ function ppTool(s, op, ev){ var pl = op.pl, o = pl.o.map(ev), n = pl.n, x = pl.x
   var best = null, bd = Infinity; s.faces.forEach(function(f){ if (f.geomType !== 'PLANE') return; var q = f.center, m = f.normalAt(q);
     if (Math.abs(m.x * n[0] + m.y * n[1] + m.z * n[2]) < 0.999) return; if (Math.abs((q.x - o[0]) * n[0] + (q.y - o[1]) * n[1] + (q.z - o[2]) * n[2]) > 0.2) return;
     var k = Math.hypot(q.x - P[0], q.y - P[1], q.z - P[2]); if (k < bd) { bd = k; best = f; } });
+  if (!best) {   // 大きさを 変えた 部材（セットの 枠の 大きさ・v0.9.192）：数で 書いた 面の 高さが 少し ずれる → 同じ 向きの いちばん 近い 平らな 面（ずれが 形の 大きさの 2 割 まで）
+    var ext = Math.abs((bb[1][0] - bb[0][0]) * n[0]) + Math.abs((bb[1][1] - bb[0][1]) * n[1]) + Math.abs((bb[1][2] - bb[0][2]) * n[2]), lim = Math.max(1, ext * 0.2), bs = Infinity;
+    s.faces.forEach(function(f){ if (f.geomType !== 'PLANE') return; var q = f.center, m = f.normalAt(q);
+      if (m.x * n[0] + m.y * n[1] + m.z * n[2] < 0.999) return; var pd = Math.abs((q.x - o[0]) * n[0] + (q.y - o[1]) * n[1] + (q.z - o[2]) * n[2]); if (pd > lim) return;
+      var sc = pd * 100 + Math.hypot(q.x - P[0], q.y - P[1], q.z - P[2]); if (sc < bs) { bs = sc; best = f; } }); }
   if (!best) throw new Error('押す 面が 見つからない');
   var t = R.basicFaceExtrusion(best, new R.Vector([n[0] * d, n[1] * d, n[2] * d]));
   return { t:d > 0 ? 'ext' : 'cut', tool:t }; }

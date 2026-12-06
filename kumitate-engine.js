@@ -383,9 +383,9 @@ var KM = (function(){
   //   セットの 図面の 置き場所（setAt）で その 品と いちばん 重なる（接する）同じ セットの 石＝置いて ある 石。
   //   石が 図面の 置き場所から 動いた ぶん（幅・奥行の 中心と 天端）だけ 品も 動かす（石の 手の 移動・きまりの 移動・大きさ変更 どれでも）
   // 干渉・目地の 確認を しない 部材（v0.8.178 本人「部材の 設定に 干渉確認の ON/OFF・金具なので 目地も 不要」）：
-  //   先に 見る 順 ① お墓ごと st.nochk[鍵]（true/false）→ ② セットの 枠 slot.nochk → ③ 部材マスター shape.nochk → ④ 既定＝既製品（花立金具・香皿など）は しない
+  //   先に 見る 順 ① お墓ごと st.nochk[鍵]（true/false）→ ② セットの 枠 slot.nochk → ③ 部材マスター shape.nochk → ④ 既定＝確認する
   function nochkOf(m, k, q){ if (m && Object.prototype.hasOwnProperty.call(m, k)) return !!m[k]; if (!q) return false;
-    if (q.nochk != null && q.nochk !== '') return !!q.nochk; var s = q.shape; if (s && s.nochk != null) return !!s.nochk; return BL_KISEI(q); }
+    if (q.nochk != null && q.nochk !== '') return !!q.nochk; var s = q.shape; if (s && s.nochk != null) return !!s.nochk; return false; }   // 既定は 確認する（v0.8.179 本人「基本的に 確認するが デフォルト」）
   function followHost(st, p, p0, boxes){
     // v0.8.175 本人「金具 だけ では なく 一般的に 位置関係に 親と 子を 設けて 登録」：親（案件 st.oya[子]＝親、なければ セットの 枠の oya）が 動いた ぶん 子も 動く。
     //   st.oya[子]＝'' は「親なし」（自動も しない）。親が 決まって いない 既製品は 前の とおり いちばん 重なる 石が 親（自動）

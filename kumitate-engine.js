@@ -295,6 +295,7 @@ var KM = (function(){
       var a = boxes[ks[i]], b = boxes[ks[j]];
       if (pairs[[ks[i], ks[j]].sort().join('|')]) continue;
       var A = parts[ks[i]], Bp = parts[ks[j]];
+      if (A.nck || Bp.nck) continue;   // 確認しない 部材（v0.8.178）
       if (A.setId && A.setId === Bp.setId) {   // 同じ セットの 中
         if (A.grp === 'fence' || !p0 || !A.setAt || !Bp.setAt || !p0[ks[i]] || !p0[ks[j]]) continue;
         var a0 = p0[ks[i]], b0 = p0[ks[j]], sa = A.setAt, sb = Bp.setAt;
@@ -373,13 +374,18 @@ var KM = (function(){
       var o = pos(k, p); boxes[k] = { x0:o.ox, y0:r1(o.oy - dy), z0:o.oz, x1:o.ox + q.w, y1:r1(o.oy + q.h - dy), z1:o.oz + q.d };   // 外柵が 埋まる ぶん 下げる（GL＝0）
     });
     followHost(st, p, p0, boxes);
+    Object.keys(p).forEach(function(k){ p[k].nck = nochkOf(st.nochk, k, p[k]) ? 1 : 0; });
     var jerr = jointCheck(data, st, p, ng), waku = wakuOf(data, st, p, boxes);
-    return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku };
+    return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), nochkM:st.nochk || {}, errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku };
   }
 
   // ── 既製品（ステンレス花立・香炉皿など）は 置いて ある 石に ついて 行く（v0.8.174 本人「花立や 香皿は 取り付けられて いる 石に 置いて いるので、石が 動いたら 自動的に 動く ように」）──
   //   セットの 図面の 置き場所（setAt）で その 品と いちばん 重なる（接する）同じ セットの 石＝置いて ある 石。
   //   石が 図面の 置き場所から 動いた ぶん（幅・奥行の 中心と 天端）だけ 品も 動かす（石の 手の 移動・きまりの 移動・大きさ変更 どれでも）
+  // 干渉・目地の 確認を しない 部材（v0.8.178 本人「部材の 設定に 干渉確認の ON/OFF・金具なので 目地も 不要」）：
+  //   先に 見る 順 ① お墓ごと st.nochk[鍵]（true/false）→ ② セットの 枠 slot.nochk → ③ 部材マスター shape.nochk → ④ 既定＝既製品（花立金具・香皿など）は しない
+  function nochkOf(m, k, q){ if (m && Object.prototype.hasOwnProperty.call(m, k)) return !!m[k]; if (!q) return false;
+    if (q.nochk != null && q.nochk !== '') return !!q.nochk; var s = q.shape; if (s && s.nochk != null) return !!s.nochk; return BL_KISEI(q); }
   function followHost(st, p, p0, boxes){
     // v0.8.175 本人「金具 だけ では なく 一般的に 位置関係に 親と 子を 設けて 登録」：親（案件 st.oya[子]＝親、なければ セットの 枠の oya）が 動いた ぶん 子も 動く。
     //   st.oya[子]＝'' は「親なし」（自動も しない）。親が 決まって いない 既製品は 前の とおり いちばん 重なる 石が 親（自動）
@@ -435,7 +441,7 @@ var KM = (function(){
     S.parts.forEach(function(q){
       parts[q.key] = { name:q.name, no:String(q.no), grp:S.kind, w:q.w, h:q.h, d:q.d, visible:true, parent:null,
         offX:r1(q.at.x - W / 2), offY:q.at.y, offZ:r1(Dd / 2 - (q.at.z + q.d)), shape:q.part || null, finish:q.finish || '', setId:S.id, setAt:{ x:q.at.x, y:q.at.y || 0, z:q.at.z },
-        role:q.role || '', partId:q.partId || (q.part && q.part.id) || '', mirror:!!q.mirror, stone:q.stone || '', kakou:q.kakou || '', added:!!q.added, kumi:q.kumi || '', kname:q.kumi && S.kname ? S.kname[q.kumi] || '' : '', oya:q.oya || '' };
+        role:q.role || '', partId:q.partId || (q.part && q.part.id) || '', mirror:!!q.mirror, stone:q.stone || '', kakou:q.kakou || '', added:!!q.added, kumi:q.kumi || '', kname:q.kumi && S.kname ? S.kname[q.kumi] || '' : '', oya:q.oya || '', nochk:q.nochk != null ? q.nochk : '' };
       if (q.rot || q.tilt || q.roll) Object.assign(parts[q.key], { rot:+q.rot || 0, tilt:+q.tilt || 0, roll:+q.roll || 0, ow:q.ow, od:q.od });   // 回した・倒した 金具（v0.8.100）
     });
     return { label:S.name, colorGroup:S.kind === 'fence' ? 'fence' : 'tower', parts:parts, set:{ id:S.id, stretch:S.stretch || null, version:S.version || 0, size:S.size, place:S.place || null, waku:S.waku || null, fit:S.kind === 'fence' ? normFit(S) : null } };
@@ -538,6 +544,7 @@ var KM = (function(){
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence]; if (!f || !f.set) return [];
     var J = jointOf(st), T = 20, B = fenceBoxes(f, p), ks = Object.keys(B), out = [];
     for (var i = 0; i < ks.length; i++) for (var j = i + 1; j < ks.length; j++) {
+      if (p[ks[i]].nck || p[ks[j]].nck) continue;   // 確認しない 部材（v0.8.178）
       var a = B[ks[i]], b = B[ks[j]], ox = ovl(a, b, 'x'), oy = ovl(a, b, 'y'), oz = ovl(a, b, 'z'), na = p[ks[i]].name, nb = p[ks[j]].name;
       if (ox > 0.5 && oy > 0.5 && oz > 0.5) { out.push({ a:ks[i], b:ks[j], kind:'hit' }); ng.push(na + ' と ' + nb + ' が 重なる（' + (ox <= oz ? '横 ' + r1(ox) : '奥行 ' + r1(oz)) + ' mm）'); continue; }
       if (oy <= 1 || tobaQ(p[ks[i]]) || tobaQ(p[ks[j]]) || kanaQ(p[ks[i]]) || kanaQ(p[ks[j]])) continue;   // 金具は 重なりだけ 見る
@@ -1062,6 +1069,7 @@ var KM = (function(){
         shape:fr.shape || null, partId:fr.shape && fr.shape.id || '', kakou:fr.shape && fr.shape.kakou || '', free:true, placed:!!(hasSelf && (tp.length || miss || fix)), lost:miss, visible:true };
       var hk = tp.length && tp.every(function(q){ return q.key === tp[0].key; }) ? tp[0].key : '';   // 親＝置く 先が 1 つの 部材（v0.8.177）
       if (hk && !miss) { res.parts[fr.key].host = hk; res.parts[fr.key].hostMan = true; }
+      res.parts[fr.key].nochk = fr.nochk != null ? fr.nochk : ''; res.parts[fr.key].nck = nochkOf(res.nochkM, fr.key, res.parts[fr.key]) ? 1 : 0;
       res.free[fr.key] = fr;
     });
     anchorHoles(res);
@@ -1344,6 +1352,6 @@ var KM = (function(){
   }
 
   return { SHAKU:SHAKU, sai:sai, shapeSize:shapeSize, growOf:growOf, setSize:setSize, glOf:glOf, fixJoints:fixJoints, evalExpr:evalExpr, formula:formula, KINDS:KINDS, variants:variants, gather:gather, pos:pos,
-    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, jointOf:jointOf, addSets:addSets, normFit:normFit, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
+    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, jointOf:jointOf, addSets:addSets, normFit:normFit, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, nochkOf:nochkOf, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
 })();
 if (typeof module !== 'undefined') module.exports = KM;

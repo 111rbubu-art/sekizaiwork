@@ -133,7 +133,8 @@
       var p = sl.part && lib[sl.part.id], q = { key:sl.key, no:sl.no, name:sl.name, at:clone(sl.at || { x:0, y:0, z:0 }), w:sl.w, d:sl.d, h:sl.h, finish:sl.finish || '', kakou:sl.kakou || '', role:sl.role || '', partId:sl.part ? sl.part.id : '', mirror:!!sl.mirror, added:!!sl.added };
       if (sl.stone) q.stone = sl.stone;
       if (sl.kumi) q.kumi = sl.kumi;
-      if (sl.oya) q.oya = sl.oya;   // 親（この 石と 一緒に 動く・v0.8.175）   // 色の グループ（'tower'・'fence'・'boshi'・'crypt' か 色 '#rrggbb'）
+      if (sl.oya) q.oya = sl.oya;
+      if (sl.nochk != null) q.nochk = !!sl.nochk;   // 干渉・目地の 確認を しない（v0.8.178）   // 親（この 石と 一緒に 動く・v0.8.175）   // 色の グループ（'tower'・'fence'・'boshi'・'crypt' か 色 '#rrggbb'）
       if (p) { var d = sl.mirror ? mirror(p) : clone(p); delete d.thumb; q.part = d;
         var pv = function(k){ var x = d.params && d.params[k]; return x ? +(x.value != null ? x.value : x.default) : null; };
         if (pv('W') > 0) { q.w = pv('W'); q.d = pv('D'); q.h = pv('H'); }

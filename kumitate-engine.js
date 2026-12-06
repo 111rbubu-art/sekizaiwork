@@ -751,6 +751,7 @@ var KM = (function(){
       var ax = q.at.x <= 1 ? 'L' : q.at.x + q.w >= W - 1 ? 'R' : 'C', az = q.at.z <= 1 ? 'F' : q.at.z + q.d >= D - 1 ? 'B' : q.at.z + q.d / 2 > D / 2 ? 'B' : 'F';
       out.parts[q.key] = { w:o.w != null ? !!o.w : q.w >= W / 2, d:o.d != null ? !!o.d : q.d >= D / 2, h:o.h != null ? !!o.h : (!(q.at.y > 0) && q.h >= H - 40),
         ax:/^[LCR]$/.test(o.ax) ? o.ax : ax, az:/^[FCB]$/.test(o.az) ? o.az : az, min:clone(o.min || {}), max:clone(o.max || {}), rx:RX.test(o.rx) ? o.rx : '', rz:RZ.test(o.rz) ? o.rz : '' };
+    out.rule = { step:!(f.rule && f.rule.step === false), floor:!(f.rule && f.rule.floor === false) };   // 全体の 決まり（v0.8.183）：奥行は 階段で 受ける・間口は 床で 受ける
     });
     return out;
   }
@@ -805,8 +806,8 @@ var KM = (function(){
     var b0 = {}, b1 = {}, kana = [], floor = [];   // セットの 座標（左・前・下）での 箱：図面の まま／いま
     // ── 奥行の 増減は 階段（前の 石）で 受ける（2026-12-04 本人「1B」。例 1705 → 1805 なら 階段が ＋100）──
     // 地面に 置く 前の 階段が ある 外柵だけ：階段の 奥行が 伸び、階段を またぐ 石（腰石横）も 同じ だけ 伸び、階段より 後ろの 石は 後ろへ 動く。中（石塔設置枠）の 奥行は 変わらない
-    var stepBack = null;
-    Object.keys(v.parts || {}).forEach(function(k){ var q = p[k], o = v.parts[k]; if (!q || !q.setAt || !/^階段/.test(q.name || '') || (q.setAt.y || 0) > 0.5 || q.setAt.z > 1) return;
+    var stepBack = null, NR = !!st.noRule, RL = F.rule || { step:true, floor:true };   // NR＝部材ごとの 決まりを 見ない（自動の 中身を 調べる とき）
+    if (RL.step !== false) Object.keys(v.parts || {}).forEach(function(k){ var q = p[k], o = v.parts[k]; if (!q || !q.setAt || !/^階段/.test(q.name || '') || (q.setAt.y || 0) > 0.5 || q.setAt.z > 1) return;
       stepBack = Math.max(stepBack == null ? 0 : stepBack, q.setAt.z + o.d); });
     function zStep(k, a, o){ var z0 = a.z, z1 = a.z + o.d;
       if (/^階段/.test(p[k].name || '') && z0 <= 1) return { z:0, d:dD };
@@ -815,7 +816,7 @@ var KM = (function(){
       return { z:0, d:0 }; }
     function place(k, x, w){ var q = p[k], o = v.parts[k], fl = F.parts[k] || {}, a = q.setAt, y = a.y, z = a.z, d = q.d, h = q.h;
       var mv = fitMove(F, fs.size, k, { x:a.x, y:a.y, z:a.z, w:q.w, d:q.d });
-      if (fl.rz) { if (fl.rz === 'G') d += dD; else z += dD * RF[fl.rz]; }   // 決まり（v0.8.182）
+      if (fl.rz && !NR) { if (fl.rz === 'G') d += dD; else z += dD * RF[fl.rz]; }   // 決まり（v0.8.182）
       else if (stepBack != null) { var zs = zStep(k, a, o); z += zs.z; d += zs.d; }
       else if (fl.d) d += dD; else z += dD * mv.fz;
       if (fl.h) h += dH; else if (mv.y) y += dH;
@@ -826,9 +827,9 @@ var KM = (function(){
       if (kanaQ(q)) { kana.push(k); return; }   // 金具は 石を 動かした あとに 付く 石に ついて 動かす（v0.8.102）
       var fl = F.parts[k] || {}, a = q.setAt, x = a.x, w = q.w;
       b0[k] = { x0:a.x, x1:a.x + o.w, y0:a.y, y1:a.y + o.h, z0:a.z, z1:a.z + o.d };
-      if (/^敷石/.test(q.name || '') && !fl.rx) { floor.push(k); return; }   // 中の 床（敷石）は 両隣の 石が 決まって から
+      if (/^敷石/.test(q.name || '') && (!fl.rx || NR) && RL.floor !== false) { floor.push(k); return; }   // 中の 床（敷石）は 両隣の 石が 決まって から
       var mv = fitMove(F, fs.size, k, { x:a.x, y:a.y, z:a.z, w:q.w, d:q.d });
-      if (fl.rx) { if (fl.rx === 'G') w += dW; else x += dW * RF[fl.rx]; }   // 決まり（v0.8.182）
+      if (fl.rx && !NR) { if (fl.rx === 'G') w += dW; else x += dW * RF[fl.rx]; }   // 決まり（v0.8.182）
       else if (fl.w) w += dW; else x += dW * mv.fx;
       place(k, x, w);
     });
@@ -932,7 +933,7 @@ var KM = (function(){
       var sl = Object.keys(sup);
       gm[g] = sl.length === 1 ? { x:{ s:mv[sl[0]].x.s + mv[sl[0]].x.g / 2, g:0 }, z:{ s:mv[sl[0]].z.s + mv[sl[0]].z.g / 2, g:0 } } : { x:{ s:dl.x / 2, g:0 }, z:{ s:dl.z / 2, g:0 } }; }
     rest.forEach(function(k){ mv[k] = gm[grp[k]]; });
-    var RU = (ts.range && ts.range.parts) || {};   // 部材ごとの 決まり（v0.8.182）
+    var RU = (!st.noRule && ts.range && ts.range.parts) || {};   // 部材ごとの 決まり（v0.8.182）
     ks.forEach(function(k){ var ru = RU[k]; if (!ru || !mv[k]) return; var m = mv[k] = { x:mv[k].x, z:mv[k].z };
       [['x', 'rx', RX], ['z', 'rz', RZ]].forEach(function(e){ var r = ru[e[1]], D = dl[e[0]]; if (!e[2].test(r || '')) return; m[e[0]] = r === 'G' ? { s:0, g:D } : { s:D * RF[r], g:0 }; }); });
     var out = { W:c.W, D:c.D, dW:dl.x, dD:dl.z, parts:[] };

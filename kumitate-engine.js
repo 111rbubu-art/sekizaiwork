@@ -372,10 +372,32 @@ var KM = (function(){
       var q = p[k]; if (q.visible === false) return;
       var o = pos(k, p); boxes[k] = { x0:o.ox, y0:r1(o.oy - dy), z0:o.oz, x1:o.ox + q.w, y1:r1(o.oy + q.h - dy), z1:o.oz + q.d };   // 外柵が 埋まる ぶん 下げる（GL＝0）
     });
+    followHost(st, p, p0, boxes);
     var jerr = jointCheck(data, st, p, ng), waku = wakuOf(data, st, p, boxes);
     return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku };
   }
 
+  // ── 既製品（ステンレス花立・香炉皿など）は 置いて ある 石に ついて 行く（v0.8.174 本人「花立や 香皿は 取り付けられて いる 石に 置いて いるので、石が 動いたら 自動的に 動く ように」）──
+  //   セットの 図面の 置き場所（setAt）で その 品と いちばん 重なる（接する）同じ セットの 石＝置いて ある 石。
+  //   石が 図面の 置き場所から 動いた ぶん（幅・奥行の 中心と 天端）だけ 品も 動かす（石の 手の 移動・きまりの 移動・大きさ変更 どれでも）
+  function followHost(st, p, p0, boxes){
+    var isK = function(q){ var s = q && q.shape; return !!q && (!!q.kisei || q.role === '香炉皿' || !!(s && s.kisei)) && !(s && s.bolts && s.bolts.length); };
+    var raw = function(k){ var q = p[k], a = q.setAt, z = p0[k] || q; return a ? { x0:a.x, y0:a.y || 0, z0:-(a.z + z.d), x1:a.x + z.w, y1:(a.y || 0) + z.h, z1:-a.z } : null; };
+    Object.keys(boxes).forEach(function(k){ var q = p[k]; if (!q.setId || !isK(q)) return; var F = raw(k); if (!F) return; var o = (st.osh || {})[k] || {};
+      F = { x0:F.x0 + (+o.x || 0), x1:F.x1 + (+o.x || 0), y0:F.y0 + (+o.y || 0), y1:F.y1 + (+o.y || 0), z0:F.z0 + (+o.z || 0), z1:F.z1 + (+o.z || 0) };   // 品を 手で 置いた 所（図面の 置き場所＋st.osh）で 置いて ある 石を 決める
+      var best = null, bv = 0, E = 2;
+      Object.keys(boxes).forEach(function(h){ var r = p[h]; if (h === k || r.setId !== q.setId || isK(r) || BLK(r)) return; var B = raw(h); if (!B) return;
+        var ox = Math.min(F.x1, B.x1) - Math.max(F.x0, B.x0), oy = Math.min(F.y1 + E, B.y1 + E) - Math.max(F.y0 - E, B.y0 - E), oz = Math.min(F.z1, B.z1) - Math.max(F.z0, B.z0);
+        if (!(ox > 0 && oy > 0 && oz > 0)) return; var v = ox * oz * Math.min(oy, E * 4); if (v > bv) { bv = v; best = h; } });
+      if (!best) return; var B0 = raw(best), Bn = boxes[best], b = boxes[k];
+      var dx = ((Bn.x0 + Bn.x1) - (B0.x0 + B0.x1)) / 2, dz = ((Bn.z0 + Bn.z1) - (B0.z0 + B0.z1)) / 2, dy = Bn.y1 - B0.y1;
+      var nx = r1(F.x0 + dx), nz = r1(F.z0 + dz), ny = r1(F.y0 + dy);
+      if (Math.abs(nx - b.x0) < 0.05 && Math.abs(ny - b.y0) < 0.05 && Math.abs(nz - b.z0) < 0.05) return;
+      var w = b.x1 - b.x0, hh = b.y1 - b.y0, d = b.z1 - b.z0, mx = nx - b.x0, my = ny - b.y0, mz = nz - b.z0;
+      boxes[k] = { x0:nx, y0:ny, z0:nz, x1:r1(nx + w), y1:r1(ny + hh), z1:r1(nz + d) };
+      p[k] = Object.assign({}, q, { offX:r1((q.offX || 0) + mx), offY:r1((q.offY || 0) + my), offZ:r1((q.offZ || 0) + mz), host:best }); });
+  }
+  function BLK(q){ var s = q && q.shape; return !!(s && s.bolts && s.bolts.length); }   // 金具（ボルト）は 置く 石に しない
   // ── 石塔の セットの 石の 手で 変えた 大きさ・位置（st.over・この お墓の 形・st.osh）を 拝石の きまりより 先に 入れる ──
   // 芝台の 前を 伸ばすと 拝石・拝石台が ついてくる ように（v0.8.28 本人「芝台の 奥行を 変更して 調整する ことも ある」）。幅は 中心・奥行は 前の 面を そろえ、osh で 引いた 面の ぶん ずらす
   function preTower(st, p){

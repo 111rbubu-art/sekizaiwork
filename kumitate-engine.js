@@ -425,7 +425,7 @@ var KM = (function(){
     var done = {};
     Object.keys(p).forEach(function(k){ var q = p[k]; if (!q.setId || q.grp === 'fence') return;
       var n = Object.assign({}, q), sh = st.shapes && st.shapes[k], sz = sh && (q.setId || '') === (sh.__set || '') ? shapeSize(sh) : null, o = (st.over || {})[k], m = (st.osh || {})[k];
-      if (sz) { n.w = sz.w; n.d = sz.d; n.h = sz.h; }
+      if (sz) { n.w = sz.w; n.d = sz.d; n.h = sz.h; if (q.tfg) { n.w = r1(n.w + q.tfg.w); n.d = r1(n.d + q.tfg.d); } }   // 差し替えた 形でも 石塔の 合わせ（towerFit）で 伸びた 分は 足す（v0.8.186・本人「芝台後ろが 伸びない」）
       else if (o) ['w', 'd', 'h'].forEach(function(f){ if (o[f] > 0) n[f] = o[f]; });
       if (!sz && !o && !m) return;
       n.offX = r1((q.offX || 0) + (q.w - n.w) / 2 + (m ? +m.x || 0 : 0)); n.offZ = r1((q.offZ || 0) + (q.d - n.d) + (m ? +m.z || 0 : 0)); if (m && +m.y) n.offY = r1((q.offY || 0) + (+m.y));
@@ -940,7 +940,7 @@ var KM = (function(){
     ks.forEach(function(k){ var q = p[k], b = B[k], m = mv[k]; if (!m) return;
       var w = r1(q.w + m.x.g), d = r1(q.d + m.z.g), x = b.x0 + m.x.s, z = b.z0 + m.z.s;
       if (m.x.g || m.z.g) { out.parts.push(k); chg.push(q.name + ' ' + [m.x.g ? '幅 ' + q.w + ' → ' + w : '', m.z.g ? '奥行 ' + q.d + ' → ' + d : ''].filter(Boolean).join('・') + (fen ? '（石塔設置枠に 入れる）' : '（敷地に 接する）')); }
-      p[k] = Object.assign({}, q, { w:w, d:d, offX:r1(x - c.W / 2), offZ:r1(c.D / 2 - (z + d)) }); });
+      p[k] = Object.assign({}, q, { w:w, d:d, offX:r1(x - c.W / 2), offZ:r1(c.D / 2 - (z + d)) }, m.x.g || m.z.g ? { tfg:{ w:m.x.g, d:m.z.g } } : {}); });
     return out;
   }
   // 外柵を 合わせて ぶつかった 組（fitFence の hitP）を、手で 動かした 位置（st.mv・st.over）と 目地の きまりの あとで 見直す。

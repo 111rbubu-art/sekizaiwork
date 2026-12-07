@@ -190,8 +190,8 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   // v0.8.189 本人「スマホでは 不要な もの 読み込みは 無しに」「どの 程度 経過して いるか 表示」：
   //   スマホ（window.KM_LITE）は 3D の しくみ（約 23 MB）を 読まず 仮の 形の まま。帯の［読む］で 読む（window.kmOccLoad）。読む 間は 下の 欄に 経った 秒
   function loadOcc(force){ if (occLoading) return; if (window.KM_LITE && !force) { if (window.kmOccAsk) window.kmOccAsk(); return; } occLoading = true;
-    var t0 = Date.now(), lb = '3D の 細かい 形の しくみを 読み込み中（約 23 MB・初回だけ）', say = function(){ if (window.ldSet) window.ldSet('occ', lb + '・' + Math.floor((Date.now() - t0) / 1000) + ' 秒'); }, iv = setInterval(say, 1000); say();
-    var end = function(){ clearInterval(iv); if (window.ldDone) window.ldDone('occ'); };
+    if (window.ldSet) window.ldSet('occ', '3D の 細かい 形の しくみを 読み込み中（約 23 MB・初回だけ）');   // 経った 秒と 流れる メーターは ldg が 出す（v0.8.190）
+    var end = function(){ if (window.ldDone) window.ldDone('occ'); };
     useOcc(true).then(function(){ end(); if (alive && last) update(last.r, last.col, last.sel, last.site); }).catch(function(e){ end(); occLoading = false; console.error('3D の しくみを 読めません', e); }); }
   window.kmOccLoad = function(){ loadOcc(true); };
   function trim(){

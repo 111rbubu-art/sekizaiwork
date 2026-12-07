@@ -22,7 +22,7 @@ function skPartTake(){ if (!SKP) return null; try { var s = SKP.zpart; SKP.zpart
 //   今：判定は ここ 1 つ（SPLINK.host()）。① 開いた 窓を さかのぼる（今まで どおり）
 //       ② 切れて いたら、同じ PC で 開いて いる 業務アプリ（ログイン済み）に BroadcastChannel で 頼む（業務アプリ v1.9.690 以降）
 //   host() は *FromTekkyo の 関数を 持つ もの（窓 または 代わりの 窓口）を 返す。無ければ null
-var SPLINK = (function(){
+var SPLINK = (function(){   // v0.3.0：業務アプリの タブが 止まって いても この 画面で 読む（下の LOCAL）
   var NEED = ['listItemsInFolderPassFromTekkyo', 'downloadJsonFromFolderPassFromTekkyo', 'uploadJsonToFolderPassFromTekkyo'];
   function ok(w){ try { return !!(w && !w.closed && NEED.every(function(n){ return typeof w[n] === 'function'; })); } catch (e) { return false; } }
   function direct(){
@@ -55,8 +55,92 @@ var SPLINK = (function(){
   var last = null;
   function fire(){ var now = !!(direct() || viaBc()); if (now === last) return; last = now; subs.forEach(function(f){ try { f(now); } catch (e) {} }); }
   setInterval(fire, 3000);
+  // ── 業務アプリの 窓が 止まって いても 読める ように（v0.3.0・2026-12-07 本人「読み込めず この状態で 止まる ことが 多い」）
+  //   スマホでは 業務アプリの タブが 後ろに 回ると 止められ（凍結）、その タブの fetch を 使う *FromTekkyo が いつまでも 返らない
+  //   （「案件の 図面ファイルを 読み込み中… 208 秒」）。同じ サイトなので サインインの 札（MSAL の localStorage）は この 画面からも 読める。
+  //   札が 生きて いれば、Graph／SharePoint への 呼び出しを この 画面の fetch で する。無い・古い ときだけ 業務アプリに 頼み、20 秒で 打ち切る
+  var CFGK = 'sekizai.spcfg', cfg = null;
+  function getCfg(w){ try { if (w && !w.__spBc && w.DRIVE_ID) { var c = { drive: w.DRIVE_ID, cid: w.CLIENT_ID || '', tid: w.TENANT_ID || '', stone: w.STONE_PRICE_LIST_ID || '' };
+      if (!cfg || cfg.drive !== c.drive || cfg.cid !== c.cid) { cfg = c; try { localStorage.setItem(CFGK, JSON.stringify(c)); } catch (e) {} } } } catch (e) {}
+    if (!cfg) { try { cfg = JSON.parse(localStorage.getItem(CFGK) || 'null'); } catch (e) { cfg = null; } }
+    return cfg; }
+  // 札を 探す：scopes の 名前（/ の 後ろ）が 全部 入って いて、あと 2 分 以上 使える もの
+  function cachedTok(scopes){ var now = Date.now() / 1000, best = null;
+    var want = (scopes || []).map(function(x){ x = String(x).toLowerCase(); var i = x.lastIndexOf('/'); return { name: i >= 0 ? x.slice(i + 1) : x, res: i >= 0 ? x.slice(0, i) : '' }; });
+    var sp = want.some(function(x){ return /sharepoint\.com/.test(x.res); });
+    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (!k || k.toLowerCase().indexOf('accesstoken') < 0) continue;
+      var v; try { v = JSON.parse(localStorage.getItem(k)); } catch (e) { continue; }
+      if (!v || !v.secret || !/accesstoken/i.test(v.credentialType || '')) continue;
+      if (cfg && cfg.cid && v.clientId && v.clientId !== cfg.cid) continue;
+      var tg = String(v.target || '').toLowerCase(), ex = +v.expiresOn || 0; if (ex < now + 120) continue;
+      if (sp !== /sharepoint\.com/.test(tg)) continue;
+      if (!want.every(function(x){ return tg.indexOf(x.name) >= 0; })) continue;
+      if (!best || ex > best.ex) best = { tok: v.secret, ex: ex }; } } catch (e) {}
+    return best ? best.tok : null; }
+  // 札が 古い とき：この 画面で MSAL を 読み、同じ 札入れ（localStorage）から 静かに 取り直す（業務アプリの タブは 使わない）
+  var myMsal = null;
+  function ownMsal(){ if (myMsal) return myMsal; var c = cfg; if (!c || !c.cid || !c.tid) return Promise.reject(new Error('no cfg'));
+    myMsal = new Promise(function(res, rej){
+      var go = function(){ try { var app = new window.msal.PublicClientApplication({ auth: { clientId: c.cid, authority: 'https://login.microsoftonline.com/' + c.tid, redirectUri: location.origin + location.pathname.replace(/[^\/]*$/, '') }, cache: { cacheLocation: 'localStorage' } });
+        var acc = app.getAllAccounts(); if (!acc.length) { rej(new Error('サインインが 見つかりません')); return; } app.setActiveAccount(acc[0]); res(app); } catch (e) { rej(e); } };
+      if (window.msal && window.msal.PublicClientApplication) { go(); return; }
+      var s = document.createElement('script'); s.src = 'https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js'; s.onload = go; s.onerror = function(){ rej(new Error('MSAL を 読めません')); }; document.head.appendChild(s);
+      setTimeout(function(){ rej(new Error('MSAL の 読み込みが 時間切れ')); }, 20000); });
+    myMsal.catch(function(){ myMsal = null; }); return myMsal; }
+  function limit(p, ms, why){ return new Promise(function(res, rej){ var tm = setTimeout(function(){ rej(new Error(why)); }, ms); Promise.resolve(p).then(function(v){ clearTimeout(tm); res(v); }, function(e){ clearTimeout(tm); rej(e); }); }); }
+  var STOP = '業務アプリの タブが 止まって いて 返事が ありません。業務アプリの タブを 一度 前に 出して から 戻って ください';
+  // 札を 取る：① 札入れ ② この 画面の MSAL ③ 業務アプリ（20 秒で 打ち切り）
+  var stopAt = 0;
+  function stopErr(){ var e = new Error(STOP); e.spStop = true; return e; }
+  function token(base, scopes){ var t = cachedTok(scopes); if (t) return Promise.resolve(t);
+    if (Date.now() - stopAt < 30000) return Promise.reject(stopErr());   // 続けて 待たせない
+    return ownMsal().then(function(app){ return limit(app.acquireTokenSilent({ scopes: scopes, account: app.getActiveAccount() }), 25000, 'サインインの 取り直しが 時間切れ'); }).then(function(r){ return r.accessToken; })
+      .catch(function(){ if (!base || !base.msalApp) { stopAt = Date.now(); throw stopErr(); }
+        return limit(base.msalApp.acquireTokenSilent({ scopes: scopes, account: base.msalApp.getActiveAccount() }), 20000, STOP).then(function(r){ return r.accessToken; }, function(e){ if (e && e.message === STOP) { stopAt = Date.now(); throw stopErr(); } throw e; }); }); }
+  var GS = ['https://graph.microsoft.com/Sites.Read.All', 'https://graph.microsoft.com/Sites.ReadWrite.All', 'https://graph.microsoft.com/Files.ReadWrite.All'];
+  var GRAPH = 'https://graph.microsoft.com/v1.0/', SITE = 'shojisekizai.sharepoint.com,c99bde29-d526-4356-9835-91d935ef69dc,68843c66-a8c6-40d6-8ea5-02505dc86c03';
+  function gUrl(fp, fn, tail){ return GRAPH + 'drives/' + cfg.drive + '/root:' + String(fp).split('/').map(encodeURIComponent).join('/') + (fn != null ? '/' + encodeURIComponent(fn) : '') + (tail || ''); }
+  function gf(base, url, opt){ return token(base, GS).then(function(t){ opt = opt || {}; opt.headers = Object.assign({ Authorization: 'Bearer ' + t }, opt.headers || {}); return fetch(url, opt); }); }
+  function okJ(r){ if (!r.ok) return r.text().then(function(t){ throw new Error(t.substring(0, 200)); }); return r.json(); }
+  function needFp(fp){ if (!fp) throw new Error('Folder_Passが未設定です'); }
+  var LOCAL = {
+    fileExistsInFolderPassFromTekkyo: function(b, fp, fn){ needFp(fp); return gf(b, gUrl(fp, fn, '?$select=name,file')).then(function(r){ if (r.status === 404) return false; if (!r.ok) return r.text().then(function(t){ throw new Error(t.substring(0, 200)); }); return true; }); },
+    downloadJsonFromFolderPassFromTekkyo: function(b, fp, fn){ needFp(fp); return gf(b, gUrl(fp, fn, ':/content')).then(function(r){ if (!r.ok) return r.text().then(function(t){ throw new Error(t.substring(0, 200)); }); return r.text(); }); },
+    downloadBinaryFromFolderPassFromTekkyo: function(b, fp, fn){ needFp(fp); return gf(b, gUrl(fp, fn, ':/content')).then(function(r){ if (!r.ok) return r.text().then(function(t){ throw new Error(t.substring(0, 200)); }); return r.arrayBuffer(); }); },
+    listItemsInFolderPassFromTekkyo: function(b, fp){ needFp(fp); return gf(b, gUrl(fp, null, ':/children?$select=name,file,folder,size,lastModifiedDateTime&$top=500')).then(function(r){ if (r.status === 404) return { value: [] }; return okJ(r); })
+      .then(function(d){ return (d.value || []).map(function(it){ return { name: it.name, folder: !!it.folder, size: it.size || 0, modified: it.lastModifiedDateTime }; }); }); },
+    listJsonInFolderPassFromTekkyo: function(b, fp){ needFp(fp); return gf(b, gUrl(fp, null, ':/children?$select=name,file,lastModifiedDateTime&$orderby=lastModifiedDateTime desc&$top=200')).then(okJ)
+      .then(function(d){ return (d.value || []).filter(function(it){ return it.file && /\.json$/i.test(it.name); }).map(function(it){ return { name: it.name, modified: it.lastModifiedDateTime }; }); }); },
+    uploadJsonToFolderPassFromTekkyo: function(b, js, fn, fp){ needFp(fp); return gf(b, gUrl(fp, fn, ':/content'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: js }).then(okJ); },
+    uploadBlobToFolderPassFromTekkyo: function(b, bl, fn, fp, ct){ needFp(fp); return gf(b, gUrl(fp, fn, ':/content'), { method: 'PUT', headers: { 'Content-Type': ct || 'application/octet-stream' }, body: bl }).then(okJ); },
+    uploadPdfToFolderPassFromTekkyo: function(b, bl, fn, fp){ needFp(fp); return gf(b, gUrl(fp, fn, ':/content'), { method: 'PUT', headers: { 'Content-Type': 'application/pdf' }, body: bl }).then(okJ); },
+    renameInFolderPassFromTekkyo: function(b, fp, on, nn){ needFp(fp); return gf(b, gUrl(fp, on), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nn }) })
+      .then(function(r){ if (r.status === 409) throw new Error('同じ 名前の ファイルが もう あります：' + nn); return okJ(r); }); },
+    _fetchStonePriceListItems: function(b){ if (!cfg.stone) return null; var all = [];
+      var next = function(u){ return gf(b, u).then(function(r){ return r.json(); }).then(function(d){ if (d.error) throw new Error(d.error.message);
+        all = all.concat((d.value || []).map(function(it){ var f = it.fields || {}; f.id = it.id || f.id || ''; if (!f.ID) f.ID = it.id || ''; return f; })); return d['@odata.nextLink'] ? next(d['@odata.nextLink']) : all; }); };
+      return next(GRAPH + 'sites/' + SITE + '/lists/' + cfg.stone + '/items?$expand=fields&$top=500'); }
+  };
+  // 業務アプリの 窓（または 代わりの 窓口）を 包む：上の 関数は この 画面で、fetch も この 画面の もの、msalApp は 札入れから
+  var wrapped = null, wrapBase = null;
+  function wrap(base){ if (!base) return null; if (!getCfg(base) || !cfg.drive || typeof Proxy !== 'function') return base;
+    if (wrapped && wrapBase === base) return wrapped;
+    var shimMsal = { acquireTokenSilent: function(req){ return token(base, req && req.scopes || GS).then(function(t){ return { accessToken: t }; }); },
+      getActiveAccount: function(){ try { return base.msalApp ? base.msalApp.getActiveAccount() : null; } catch (e) { return null; } } };
+    wrapBase = base;
+    wrapped = new Proxy({}, {
+      get: function(t, n){
+        if (n === '__spLocal') return true;
+        if (n === 'fetch') return function(u, o){ return fetch(u, o); };
+        if (n === 'msalApp') return shimMsal;
+        if (LOCAL.hasOwnProperty(n) && typeof base[n] === 'function') return function(){ var a = [base].concat(Array.prototype.slice.call(arguments)), p; try { p = LOCAL[n].apply(null, a); } catch (e) { return Promise.reject(e); } return p || base[n].apply(base, arguments); };
+        var v; try { v = base[n]; } catch (e) { return undefined; }
+        return typeof v === 'function' ? function(){ return v.apply(base, arguments); } : v; },
+      has: function(t, n){ try { return n in base; } catch (e) { return false; } }
+    });
+    return wrapped; }
   return {
-    host: function(){ return direct() || viaBc(); },
+    host: function(){ return wrap(direct() || viaBc()); },
     on: function(){ return !!(direct() || viaBc()); },
     how: function(){ return direct() ? 'opener' : viaBc() ? 'bc' : ''; },
     // つながり が 変わったら 呼ぶ（画面の 表示を 合わせる）

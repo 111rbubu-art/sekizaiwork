@@ -8277,7 +8277,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.695';
+var APP_VERSION = 'v1.9.696';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -25827,6 +25827,9 @@ function toggleKoujiEdit(d, tabIdx) {
       var _kjNeedRename = !!_kjOldPass && _kjFolderFields.some(function(f){ return _patchBody[f] !== undefined; });
 
       var siteId = 'shojisekizai.sharepoint.com,c99bde29-d526-4356-9835-91d935ef69dc,68843c66-a8c6-40d6-8ea5-02505dc86c03';
+      _ueFail[itemId] = null; _ueSaving[itemId] = true; _ueSoon();
+      /* 失敗したら 入力は localEdits に 残したまま 赤で 知らせる（v1.9.696） */
+      var _ueKjFail = function (m) { _ueSaving[itemId] = false; _ueFail[itemId] = m; _ueMode[itemId] = 'kouji'; showSaveToast(false, m); _ueSoon(); };
       getToken().then(function(resp) {
         return fetch('https://graph.microsoft.com/v1.0/sites/' + siteId +
           '/lists/' + KOUJI_LIST_ID + '/items/' + itemId + '/fields',
@@ -25835,6 +25838,7 @@ function toggleKoujiEdit(d, tabIdx) {
             body: JSON.stringify(_patchBody) });
       }).then(function(r) {
         if (r.ok) {
+          _ueSaving[itemId] = false; _ueFail[itemId] = null;
           // currentItemに反映して再描画
           Object.keys(_patchBody).forEach(function(k){ d[k] = _patchBody[k]; currentItem[k] = _patchBody[k]; });
           localEdits[itemId] = {};
@@ -25863,9 +25867,9 @@ function toggleKoujiEdit(d, tabIdx) {
           // SharePointのフォルダー名・場所・リンクを新しい内容に合わせる
           if (_kjNeedRename) _renameKoujiFolder(currentItem || d, _kjOldPass);
         } else {
-          r.json().then(function(e){ showSaveToast(false, 'エラー: ' + (e.error&&e.error.message||r.status)); });
+          r.json().then(function(e){ _ueKjFail('エラー: ' + (e.error&&e.error.message||r.status)); }, function(){ _ueKjFail('エラー: ' + r.status); });
         }
-      }).catch(function(){ showSaveToast(false, 'ネットワークエラー'); });
+      }).catch(function(){ if (_ueSaving[itemId]) _ueKjFail('ネットワークエラー'); });
     }
   }
 }
@@ -25874,8 +25878,9 @@ function cancelKoujiEdit(tabIdx) {
   editMode = false;
   _kjMk = { id: null, rows: null };   // 手配先の 編集中の 並びも 捨てる（v1.9.532）
   var itemId = currentItem ? currentItem['id'] : null;
-  if (itemId) localEdits[itemId] = {};
+  if (itemId) { localEdits[itemId] = {}; _ueFail[itemId] = null; }
   showKoujiTab(tabIdx || 0, currentItem);
+  _ueSoon();
 }
 
 // ============================================================
@@ -33336,7 +33341,174 @@ function getEdit(itemId, field, defaultVal) {
 function setEdit(itemId, field, value) {
   if (!localEdits[itemId]) localEdits[itemId] = {};
   localEdits[itemId][field] = value;
+  _ueMode[itemId] = currentListMode;
+  _ueSoon();
 }
+/* ───── **保存していない 入力を 目立たせる**（v1.9.696。本人「納骨リストや工事関連で入力した後、保存ボタンを押していない、又は、通信不良で
+   保存されていないことがあります。ポカヨケとして、保存されていない情報はハイラインで表示させ保存していないことが分かるようにして」）
+   ・localEdits に 入って いて 元の 値と 違う 欄＝未保存。欄を 黄色、ラベルに「未保存」
+   ・詳細の 上に 帯：編集中は「未保存 n 件」、編集を 抜けた（タブを 替えた 等）のに 残って いれば 橙の 帯＋［✅ 保存する］［入力を 消す］
+   ・保存が 通信エラー等で 失敗 → 欄と 帯を 赤（保存済みに 見えない）。成功で 消える
+   ・左の 一覧の カードにも「未保存」。リロード・ページを 閉じる ときは 確かめる
+   保存の しくみ（saveEditsToSP・toggleKoujiEdit）は そのまま。見た目を 足す だけ ───── */
+var _ueMode = {};    // {itemId: 'noukotsu'|'kouji'|'customer'} どの 画面の 入力か（納骨と 工事の id が 重なる ため）
+var _ueFail = {};    // {itemId: 失敗の 理由}
+var _ueSaving = {};  // {itemId: true} 保存中
+function _ueAttr(field, val) {
+  var o = (val === undefined || val === null) ? '' : (typeof val === 'object' ? '' : String(val));
+  return ' data-uf="' + _esc(field) + '" data-uo="' + _esc(o) + '"';
+}
+function _ueNorm(v) {
+  if (v === undefined || v === null) return '';
+  if (v === true) return 'true';
+  if (v === false) return 'false';
+  var s = String(v).trim();
+  var iso = parseDateToISO(s);
+  if (iso && /^\d{4}[\/\-年]\d{1,2}[\/\-月]\d{1,2}日?(?:[T ]|$)/.test(s)) return iso;
+  if (/^[¥￥]?-?[\d,]+(\.\d+)?$/.test(s)) return s.replace(/[,¥￥]/g, '');
+  return s;
+}
+function _ueFindItem(id) {
+  if (currentItem && String(currentItem['id']) === String(id)) return currentItem;
+  if (Array.isArray(allItems)) { for (var i = 0; i < allItems.length; i++) if (String(allItems[i]['id']) === String(id)) return allItems[i]; }
+  return null;
+}
+/* 未保存の 欄の 名前の 並び */
+function _uePending(id) {
+  var le = localEdits[id]; if (!le) return [];
+  var body = document.getElementById('det-body');
+  var it = _ueFindItem(id), isCur = currentItem && String(currentItem['id']) === String(id);
+  return Object.keys(le).filter(function (k) {
+    var v = le[k], o;
+    var fi = (isCur && body) ? body.querySelector('[data-uf="' + (window.CSS && CSS.escape ? CSS.escape(k) : k) + '"]') : null;
+    if (fi) o = fi.getAttribute('data-uo');
+    else if (it && (k in it)) o = it[k];
+    else o = '';
+    return _ueNorm(v) !== _ueNorm(o);
+  });
+}
+var _ueT = 0;
+function _ueSoon() { clearTimeout(_ueT); _ueT = setTimeout(_ueRefresh, 60); }
+var _ueObs = null;
+function _ueRefresh() {
+  if (_ueObs) _ueObs.disconnect();
+  try { _ueDraw(); } catch (e) { console.warn('[未保存]', e); }
+  _ueWatch();
+}
+function _ueWatch() {
+  if (!window.MutationObserver) return;
+  if (!_ueObs) _ueObs = new MutationObserver(function () { _ueSoon(); });
+  ['det-body', 'list-content'].forEach(function (i) { var el = document.getElementById(i); if (el) _ueObs.observe(el, { childList: true, subtree: true }); });
+}
+function _ueDraw() {
+  var body = document.getElementById('det-body');
+  /* 欄 */
+  if (body) {
+    Array.prototype.forEach.call(body.querySelectorAll('.ue-on'), function (el) { el.classList.remove('ue-on', 'ue-fail'); });
+    var old = document.getElementById('ue-bar'); if (old) old.remove();
+  }
+  var id = currentItem ? String(currentItem['id'] || '') : '';
+  var detOpen = body && id && !(document.getElementById('det-screen') || {}).classList.contains('hidden');
+  if (detOpen) {
+    var keys = _uePending(id), fail = _ueFail[id], saving = _ueSaving[id];
+    keys.forEach(function (k) {
+      var q = (window.CSS && CSS.escape) ? CSS.escape(k) : k;
+      var els = body.querySelectorAll('[data-uf="' + q + '"]');
+      if (!els.length) els = Array.prototype.map.call(body.querySelectorAll('[data-id="' + id + '"][data-field="' + q + '"]'), function (x) { return x.closest('.fi') || x.parentNode; });
+      Array.prototype.forEach.call(els, function (el) { if (el) { el.classList.add('ue-on'); if (fail) el.classList.add('ue-fail'); } });
+    });
+    /* 保存ボタンに 件数 */
+    Array.prototype.forEach.call(body.querySelectorAll('button.edit-btn'), function (b) {
+      var oc = b.getAttribute('onclick') || '';
+      var isSave = editMode && /toggleEditMode|toggleKoujiEdit/.test(oc);
+      b.classList.toggle('ue-btn', isSave && keys.length > 0);
+      if (isSave && keys.length) b.setAttribute('data-ue', '未保存 ' + keys.length); else b.removeAttribute('data-ue');
+    });
+    /* 上の 帯 */
+    if (keys.length || fail || saving) {
+      var bar = document.createElement('div');
+      bar.id = 'ue-bar';
+      var n = keys.length;
+      if (saving && !fail) { bar.className = 'ue-bar ue-saving'; bar.innerHTML = '⏳ 保存中…（終わるまで 画面を 閉じないで ください）'; }
+      else if (fail && n) {
+        bar.className = 'ue-bar ue-bar-fail';
+        bar.innerHTML = '<span>❌ <b>保存できませんでした</b>　赤い 欄（' + n + ' 件）は SharePoint に 入って いません<small>' + _esc(String(fail)) + '</small></span>' +
+          '<span class="ue-acts"><button type="button" onclick="_ueSaveNow()">🔁 もう一度 保存</button><button type="button" class="ue-x" onclick="_ueDiscard()">入力を 消す</button></span>';
+      } else if (n && editMode) {
+        bar.className = 'ue-bar';
+        bar.innerHTML = '<span>✏️ <b>未保存 ' + n + ' 件</b>　［✅ 保存］を 押すまで SharePoint に 入りません</span>' +
+          '<span class="ue-acts"><button type="button" onclick="_ueSaveNow()">✅ 保存</button></span>';
+      } else if (n) {
+        bar.className = 'ue-bar ue-bar-left';
+        bar.innerHTML = '<span>⚠️ <b>保存していない 入力が ' + n + ' 件</b> あります（黄色の 欄）</span>' +
+          '<span class="ue-acts"><button type="button" onclick="_ueSaveNow()">✅ 保存する</button><button type="button" class="ue-x" onclick="_ueDiscard()">入力を 消す</button></span>';
+      }
+      if (bar.innerHTML) body.insertBefore(bar, body.firstChild);
+    }
+  }
+  /* 左の 一覧の カード */
+  Array.prototype.forEach.call(document.querySelectorAll('#list-content .card[data-item-id]'), function (c) {
+    var cid = c.getAttribute('data-item-id');
+    var on = !!cid && !!localEdits[cid] && (_ueMode[cid] || 'noukotsu') === currentListMode && _uePending(cid).length > 0;
+    c.classList.toggle('ue-card', on);
+    c.classList.toggle('ue-card-fail', on && !!_ueFail[cid]);
+  });
+}
+function _ueSaveNow() {
+  if (!currentItem) return;
+  editMode = true;
+  if (currentListMode === 'kouji') toggleKoujiEdit(currentItem, currentTab);
+  else toggleEditMode(currentItem, currentTab);
+}
+function _ueDiscard() {
+  if (!currentItem) return;
+  if (!confirm('保存していない 入力を 消して、元の 値に 戻しますか？')) return;
+  var id = String(currentItem['id']);
+  _ueFail[id] = null; _ueSaving[id] = false;
+  if (currentListMode === 'kouji') { cancelKoujiEdit(currentTab); return; }
+  localEdits[id] = {};
+  cancelEdit(currentTab);
+  _ueSoon();
+}
+/* リロード・閉じる ときに 未保存が あれば ブラウザの 確かめを 出す */
+window.addEventListener('beforeunload', function (e) {
+  if (typeof _PV_HOST !== 'undefined' && _PV_HOST) return;
+  var any = Object.keys(localEdits).some(function (id) { return _uePending(id).length > 0; });
+  if (any) { e.preventDefault(); e.returnValue = ''; return ''; }
+});
+(function () {
+  var st = document.createElement('style');
+  st.textContent =
+    '.fi.ue-on{background:#fff6bf !important;outline:2px solid #f0a500;outline-offset:-1px;border-radius:8px}' +
+    '.fi.ue-on>label{background:#ffe680 !important;color:#6b4a00 !important}' +
+    '.fi.ue-on>label::after{content:"未保存";margin-left:6px;padding:0 6px;border-radius:8px;background:#e08a00;color:#fff;font-size:10px;font-weight:700;line-height:16px;display:inline-block}' +
+    '.fi.ue-on .fv,.fi.ue-on input,.fi.ue-on textarea,.fi.ue-on select{background:#fffbe0 !important}' +
+    '.fi.ue-on.ue-fail{background:#ffe3e3 !important;outline-color:#d32f2f}' +
+    '.fi.ue-on.ue-fail>label{background:#ffc9c9 !important;color:#8b0000 !important}' +
+    '.fi.ue-on.ue-fail>label::after{content:"未保存";background:#d32f2f}' +
+    '.fi.ue-on.ue-fail .fv,.fi.ue-on.ue-fail input,.fi.ue-on.ue-fail textarea,.fi.ue-on.ue-fail select{background:#fff2f2 !important}' +
+    '.ue-bar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;border-radius:8px;' +
+      'background:#fff3c4;border:2px solid #f0a500;color:#5a3d00;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.12)}' +
+    '.ue-bar small{display:block;font-size:11px;opacity:.8;margin-top:2px}' +
+    '.ue-bar.ue-bar-left{background:#ffe0b2;border-color:#e67e22;color:#6b3300}' +
+    '.ue-bar.ue-bar-fail{background:#ffe3e3;border-color:#d32f2f;color:#8b0000}' +
+    '.ue-bar.ue-saving{background:#eceff1;border-color:#90a4ae;color:#37474f}' +
+    '.ue-bar .ue-acts{display:flex;gap:6px}' +
+    '.ue-bar button{font-family:inherit;font-size:13px;font-weight:700;padding:5px 12px;border-radius:16px;border:none;cursor:pointer;background:#1a2535;color:#fff}' +
+    '.ue-bar.ue-bar-fail button{background:#d32f2f}' +
+    '.ue-bar button.ue-x{background:#fff;color:#555;border:1px solid #bbb;font-weight:400}' +
+    'button.edit-btn.ue-btn{background:#e08a00 !important;color:#fff !important;animation:uePulse 1.4s ease-in-out infinite}' +
+    'button.edit-btn.ue-btn::after{content:attr(data-ue);margin-left:6px;padding:0 6px;border-radius:8px;background:#fff;color:#c06000;font-size:11px}' +
+    '@keyframes uePulse{0%,100%{box-shadow:0 0 0 0 rgba(224,138,0,.55)}50%{box-shadow:0 0 0 6px rgba(224,138,0,0)}}' +
+    '.card.ue-card{outline:3px solid #f0a500;outline-offset:-3px;background:#fff8d6 !important;position:relative}' +
+    '.card.ue-card::after{content:"未保存";position:absolute;bottom:4px;right:6px;padding:1px 7px;border-radius:8px;background:#e08a00;color:#fff;font-size:10px;font-weight:700}' +
+    '.card.ue-card.ue-card-fail{outline-color:#d32f2f;background:#ffecec !important}' +
+    '.card.ue-card.ue-card-fail::after{content:"保存失敗";background:#d32f2f}' +
+    'textarea.ue-ta-fail{background:#ffe3e3 !important;border-color:#d32f2f !important}';
+  (document.head || document.documentElement).appendChild(st);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _ueWatch); else _ueWatch();
+})();
+
 // SharePointへ編集内容をPATCH保存
 // ===== 添付ファイル → Lists フォルダー同期 =====
 function syncAttachmentsToListsFolder(d, listId, onProgress) {
@@ -33523,7 +33695,7 @@ function saveEditsToSP(d, edits, listName, callback) {
       } else {
         r.json().then(function(e) {
           if (callback) callback(false, 'エラー: ' + (e.error && e.error.message || r.status), null);
-        });
+        }, function () { if (callback) callback(false, 'エラー: ' + r.status, null); });
       }
     })
     .catch(function(e) {
@@ -33988,7 +34160,7 @@ function bfld(label, itemId, field, val) {
   var currentVal = getEdit(itemId, field, val);
   var isChecked = currentVal === true || currentVal === 'true';
   if (editMode) {
-    return '<div class="fi"><label class="edit-label" title="' + _esc(label) + '">✏️ ' + label + '</label>' +
+    return '<div class="fi"' + _ueAttr(field, val) + '><label class="edit-label" title="' + _esc(label) + '">✏️ ' + label + '</label>' +
       '<label style="display:flex;align-items:center;gap:8px;padding:6px 0;cursor:pointer">' +
       '<input type="checkbox" data-id="' + itemId + '" data-field="' + field + '" data-bool="1"' +
       (isChecked ? ' checked' : '') +
@@ -33996,7 +34168,7 @@ function bfld(label, itemId, field, val) {
       '<span style="font-size:13px">' + (isChecked ? label : '未') + '</span>' +
       '</label></div>';
   } else {
-    return '<div class="fi"><label title="' + _esc(label) + '">' + label + '</label>' +
+    return '<div class="fi"' + _ueAttr(field, val) + '><label title="' + _esc(label) + '">' + label + '</label>' +
       '<div class="fv"><span class="pill ' + (isChecked ? 'pg' : 'py') + '">' +
       (isChecked ? '✅ ' + label : '未') + '</span></div></div>';
   }
@@ -34247,14 +34419,14 @@ function efld(label, itemId, field, val, wide, multiline, span, labelToday) {
     } else {
       inputHtml = '<input class="edit-field" type="text" data-id="' + itemId + '" data-field="' + field + '" value="' + (currentVal||'').replace(/"/g,'&quot;') + '">';
     }
-    return '<div class="' + cls + '">' + labelTodayBtn + '<label class="edit-label" title="' + _esc(label) + '">✏️ ' + label + (ZIP_ADDR_PAIRS[field] ? zipAddrBtnHtml() : '') + (ADDR_ZIP_PAIRS[field] ? addrZipBtnHtml() : '') + '</label>' + inputHtml + '</div>';
+    return '<div class="' + cls + '"' + _ueAttr(field, val) + '>' + labelTodayBtn + '<label class="edit-label" title="' + _esc(label) + '">✏️ ' + label + (ZIP_ADDR_PAIRS[field] ? zipAddrBtnHtml() : '') + (ADDR_ZIP_PAIRS[field] ? addrZipBtnHtml() : '') + '</label>' + inputHtml + '</div>';
   } else {
     var dispVal = AMOUNT_FIELDS.indexOf(field) >= 0 ? fmtAmount(field, currentVal) : currentVal;
     var edited = localEdits[itemId] && localEdits[itemId][field] !== undefined && localEdits[itemId][field] !== val;
     var isDateFld = isDateField(label, field);
     var vcls = 'fv' + (isDateFld ? ' date-val' : '') + (multiline ? ' pre' : '') + (dispVal ? '' : ' em') + (edited ? '' : '');
-    var editMark = edited ? '<span style="color:#e67e22;font-size:10px;margin-left:4px">✏️編集済</span>' : '';
-    return '<div class="' + cls + '"><label title="' + _esc(label) + '">' + label + editMark + '</label><div class="' + vcls + '" id="fv-' + field + '-' + itemId + '">' + (dispVal || '未入力') + '</div></div>';
+    var editMark = '';   /* 未保存は 欄ごと 黄色（_ueRefresh・v1.9.696）。前の 小さな「✏️編集済」は やめた */
+    return '<div class="' + cls + '"' + _ueAttr(field, val) + '><label title="' + _esc(label) + '">' + label + editMark + '</label><div class="' + vcls + '" id="fv-' + field + '-' + itemId + '">' + (dispVal || '未入力') + '</div></div>';
   }
 }
 
@@ -34306,12 +34478,14 @@ function saveNaiuchiInline(ta) {
       if (ai >= 0) { allItems[ai]['InternalCommunication'] = val; _naiItem = allItems[ai]; }
     }
     if (statusEl) { statusEl.textContent = '✅ 保存済'; statusEl.style.color = '#1a7a3a'; setTimeout(function(){ if (statusEl) statusEl.textContent = ''; }, 2000); }
+    ta.classList.remove('ue-ta-fail');
     // 社内連絡は左の一覧のカードにも出る。ここは編集ボタンを通らない保存なので、
     // 自分で描き直しを呼ぶ。（フォロー絞り込みの対象も変わるため一覧を組み直す）
     refreshListCardFor(_naiItem, ['InternalCommunication']);
     loadMenuNauchi();          // トップ画面の社内連絡一覧も合わせる
   }).catch(function(e) {
-    if (statusEl) { statusEl.textContent = '❌ 失敗'; statusEl.style.color = '#c00'; }
+    if (statusEl) { statusEl.textContent = '❌ 保存できていません（もう一度 外を 押すと やり直し）'; statusEl.style.color = '#c00'; }
+    ta.classList.add('ue-ta-fail');   /* 失敗した ときは 欄を 赤く 残す（v1.9.696） */
     showSaveToast(false, '社内連絡の保存に失敗: ' + e.message);
   });
 }
@@ -34552,6 +34726,21 @@ function toggleEditMode(d, tabIdx) {
       // d[]を先に正しい値で更新（boolean変換含む）してから再描画
       var boolFields = ['_x524a__x9664_', 'check', 'DelRedText', 'FinDelRedText', '_x6731__x6709__x7121_'];
       var processedEdits = {};
+      /* 保存に 失敗したら 元に 戻すため、書き換える 前の 値を 控える（v1.9.696。前は 先に 書き換えた ままで、
+         通信エラーでも 保存済みに 見えて いた） */
+      var _ueBack = { d: {}, c: {}, a: {} };
+      var _ueAi0 = Array.isArray(allItems) ? allItems.findIndex(function(x){ return String(x['id']) === String(itemId) || String(x['ID']) === String(itemId); }) : -1;
+      Object.keys(edits).forEach(function(k) {
+        _ueBack.d[k] = [k in d, d[k]];
+        if (currentItem) _ueBack.c[k] = [k in currentItem, currentItem[k]];
+        if (_ueAi0 >= 0) _ueBack.a[k] = [k in allItems[_ueAi0], allItems[_ueAi0][k]];
+      });
+      var _ueRestore = function () {
+        function put(o, bk) { if (!o) return; Object.keys(bk).forEach(function (k) { if (bk[k][0]) o[k] = bk[k][1]; else delete o[k]; }); }
+        put(d, _ueBack.d); put(currentItem, _ueBack.c); if (_ueAi0 >= 0) put(allItems[_ueAi0], _ueBack.a);
+      };
+      _ueFail[itemId] = null;
+      _ueSaving[itemId] = true;
       Object.keys(edits).forEach(function(k) {
         var val = edits[k];
         if (boolFields.indexOf(k) >= 0) val = (val === 'true' || val === true);
@@ -34572,7 +34761,9 @@ function toggleEditMode(d, tabIdx) {
       refreshListCardFor(d, Object.keys(processedEdits));
       saveEditsToSP(d, edits, _saveList, function(ok, msg, savedBody) {
         showSaveToast(ok, msg);
+        _ueSaving[itemId] = false;
         if (ok) {
+          _ueFail[itemId] = null;
           if (savedBody) {
             Object.keys(savedBody).forEach(function(k) {
               d[k] = savedBody[k];
@@ -34650,9 +34841,14 @@ function toggleEditMode(d, tabIdx) {
             refreshListCardFor(currentItem || d, Object.keys(_chgKeys));
           })();
         } else {
-          // 保存失敗時は元の値に戻す
+          // 保存失敗時は元の値に戻す。入力は localEdits に 残し、赤で 知らせる（v1.9.696）
+          _ueRestore();
           localEdits[itemId] = edits;
+          _ueMode[itemId] = currentListMode;
+          _ueFail[itemId] = msg || '保存できませんでした';
+          if (Array.isArray(allItems) && _ueAi0 >= 0) { try { refreshListCardFor(allItems[_ueAi0], Object.keys(edits)); } catch (e) {} }
           redraw(currentItem);
+          _ueSoon();
         }
       });
     } else {

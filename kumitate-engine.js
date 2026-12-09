@@ -455,7 +455,7 @@ var KM = (function(){
         role:q.role || '', partId:q.partId || (q.part && q.part.id) || '', mirror:!!q.mirror, stone:q.stone || '', kakou:q.kakou || '', added:!!q.added, kumi:q.kumi || '', kname:q.kumi && S.kname ? S.kname[q.kumi] || '' : '', oya:q.oya || '', nochk:q.nochk != null ? q.nochk : '' };
       if (q.rot || q.tilt || q.roll) Object.assign(parts[q.key], { rot:+q.rot || 0, tilt:+q.tilt || 0, roll:+q.roll || 0, ow:q.ow, od:q.od });   // 回した・倒した 金具（v0.8.100）
     });
-    return { label:S.name, colorGroup:S.kind === 'fence' ? 'fence' : 'tower', parts:parts, set:{ id:S.id, stretch:S.stretch || null, version:S.version || 0, size:S.size, place:S.place || null, waku:S.waku || null, range:S.range || null, fit:S.kind === 'fence' ? normFit(S) : null } };
+    return { label:S.name, colorGroup:S.kind === 'fence' ? 'fence' : 'tower', parts:parts, set:{ id:S.id, stretch:S.stretch || null, version:S.version || 0, size:S.size, place:S.place || null, waku:S.waku || null, range:S.range || null, cons:S.cons || null, fit:S.kind === 'fence' ? normFit(S) : null } };
   }
   // data に セットを 足した もの（元の data は 変えない）。位置の ルールは 基に した 種類（既定 和型 8 寸）の ものを 写す
   function addSets(data, sets){
@@ -913,6 +913,62 @@ var KM = (function(){
     return X1 > X0 && Z1 > Z0 ? { x0:X0, z0:Z0, W:r1(X1 - X0), D:r1(Z1 - Z0) } : null; }
   // 差し替えた 形も 入れた 石塔の 外形（自動設計・設置寸法の 標準。点検 3）
   function towerExtSt(v, st){ if (!v || !v.parts) return null; var p = {}; Object.keys(v.parts).forEach(function(k){ p[k] = Object.assign({}, v.parts[k]); }); swapEarly(st || {}, p); return towerExt(v, p); }
+  // ── 条件で 自動設計（v0.8.210・2026-12-09 本人「ある程度 条件は 入れられた ので 自動設計を 詰めたい。伸ばす 順序を 無効化して 今 ある 条件で 自動で 設計」）──
+  //   石塔の セットが ts.range.strict（大きさの 範囲を 入れた）の とき。変数＝各 石の 左右・前後の 面（中心が 原点・+z が 前）。
+  //   守る：大きさの 範囲（空欄＝標準・両方 空欄＝不変・金具／既製品は 不変）、位置の 決まり（ts.cons・左右の 組も）、標準で 敷地の 線に 接して いた 面は 新しい 線に、
+  //   標準で 接して いた（目地 0〜30）石どうしの 間は そのまま。なるべく：1 つの 石に 載る 石は その 石との 中心の ずれを 保つ。
+  //   解き方：標準の 形を 新しい 敷地へ 比例で 広げて から、条件を 少しずつ 満たす 方へ 直す（平均して 動かす ので 左右は 対に なる）。守れない 条件は ✕（consCheck・rngCheck）
+  function towerSolve(v, ts, B, ks, ring, S, c, p, chg){
+    var Wn = c.W, Dn = c.D, V = {}, V0 = {}, K = [], CS = [], RNG = (ts.range && ts.range.parts) || {};
+    ks.forEach(function(k){ var b = B[k]; V0[k] = { x0:b.x0 - S.x / 2, x1:b.x1 - S.x / 2, z0:S.z / 2 - b.z1, z1:S.z / 2 - b.z0, y0:b.y0, y1:b.y1 };
+      V[k] = { x0:V0[k].x0 * Wn / S.x, x1:V0[k].x1 * Wn / S.x, z0:V0[k].z0 * Dn / S.z, z1:V0[k].z1 * Dn / S.z }; K.push(k); });
+    function add(t, terms, cst, w){ CS.push({ t:t, a:terms, c:cst, w:w || 1 }); }
+    function ovl(a, b, X){ return Math.min(a[X + '1'], b[X + '1']) - Math.max(a[X + '0'], b[X + '0']); }
+    var EDGE = { x0:-Wn / 2, x1:Wn / 2, z0:-Dn / 2, z1:Dn / 2 }, EDGE0 = { x0:-S.x / 2, x1:S.x / 2, z0:-S.z / 2, z1:S.z / 2 };
+    K.forEach(function(k){ var q = p[k], o = RNG[k] || {}, fixd = kanaQ(q) || kiseiQ(q);
+      [['x', 'w'], ['z', 'd']].forEach(function(e){ var A = e[0], f = e[1], std = V0[k][A + '1'] - V0[k][A + '0'], lo = o.min && +o.min[f] > 0 ? +o.min[f] : null, hi = o.max && +o.max[f] > 0 ? +o.max[f] : null;
+        if (fixd || o.fix) { lo = hi = std; } else { if (lo == null) lo = Math.min(std, hi != null ? hi : std); if (hi == null) hi = Math.max(std, lo); }
+        if (Math.abs(hi - lo) < 0.5) add('eq', [[k, A + '1', 1], [k, A + '0', -1]], lo, 1);
+        else { add('ge', [[k, A + '1', 1], [k, A + '0', -1]], lo, 1); add('ge', [[k, A + '1', -1], [k, A + '0', 1]], -hi, 1); } });
+      if (ring[k]) ['x0', 'x1', 'z0', 'z1'].forEach(function(F){ if (Math.abs(V0[k][F] - EDGE0[F]) <= 1) add('eq', [[k, F, 1]], EDGE[F], 1); }); });
+    // 接して いた 石どうし（横・前後。高さも 重なる）の 間は 保つ
+    K.forEach(function(i){ K.forEach(function(j){ if (i >= j) return; var a = V0[i], b = V0[j];
+      ['x', 'z'].forEach(function(A){ var O = A === 'x' ? 'z' : 'x'; if (ovl(a, b, O) <= 1 || ovl(a, b, 'y') <= 1) return;
+        var g1 = b[A + '0'] - a[A + '1'], g2 = a[A + '0'] - b[A + '1'];
+        if (g1 >= -1 && g1 <= 30) add('eq', [[j, A + '0', 1], [i, A + '1', -1]], g1, 1);
+        else if (g2 >= -1 && g2 <= 30) add('eq', [[i, A + '0', 1], [j, A + '1', -1]], g2, 1); }); }); });
+    // 1 つの 石に 載る 石は その 石との 中心の ずれを 保つ（弱い）
+    K.forEach(function(k){ var a = V0[k]; if (a.y0 <= 1) return; var sup = K.filter(function(j){ var b = V0[j]; return j !== k && Math.abs(a.y0 - b.y1) <= 1 && ovl(a, b, 'x') > 1 && ovl(a, b, 'z') > 1; }); if (sup.length !== 1) return; var s0 = V0[sup[0]];
+      ['x', 'z'].forEach(function(A){ add('eq', [[k, A + '0', 0.5], [k, A + '1', 0.5], [sup[0], A + '0', -0.5], [sup[0], A + '1', -0.5]], (a[A + '0'] + a[A + '1'] - s0[A + '0'] - s0[A + '1']) / 2, 0.05); }); });
+    // 位置の 決まり（kumitate.html の csEval と 同じ 向き）
+    var CF = { F:'z1', B:'z0', L:'x0', R:'x1' }, CD = { F:1, B:-1, R:1, L:-1 }, MK = function(k){ var m = /^(.*)_([LR])$/.exec(k || ''); return m ? m[1] + '_' + (m[2] === 'L' ? 'R' : 'L') : k; }, SW = function(x){ return { L:'R', R:'L' }[x] || x; };
+    var CL = []; (ts.cons || []).forEach(function(c0){ CL.push(c0); if (c0.lr) { var m = JSON.parse(JSON.stringify(c0)); m.a.k = MK(m.a.k); m.a.f = SW(m.a.f); if (m.b.site) m.b.site = SW(m.b.site); else { m.b.k = MK(m.b.k); m.b.f = SW(m.b.f); } m.dir = SW(m.dir); if (m.a.k !== c0.a.k || (m.b.k && m.b.k !== c0.b.k)) CL.push(m); } });
+    CL.forEach(function(r){ if (!r.a || !V[r.a.k] || !CF[r.a.f] || r.op === 'size') return; var fa = CF[r.a.f], A = fa[0], terms = [[r.a.k, fa, 1]], cb = 0, cb0 = 0, mm = +r.mm || 0;
+      if (r.b.site) { var fs = CF[r.b.site]; if (!fs || fs[0] !== A) return; cb = EDGE[fs]; cb0 = EDGE0[fs]; } else { var fb = CF[r.b.f]; if (!V[r.b.k] || !fb || fb[0] !== A) return; terms.push([r.b.k, fb, -1]); cb0 = V0[r.b.k][fb]; }
+      if (r.op === 'eq') { var sg = V0[r.a.k][fa] - cb0 >= -0.5 ? 1 : -1; add('eq', terms.map(function(t){ return [t[0], t[1], t[2] * sg]; }), mm + sg * cb, 1); return; }
+      var d = CD[r.dir]; if (!d || CSA(r.dir) !== A) return; var sgn = r.op === 'le' ? -1 : 1;   // (a − b)·d ≥ mm ／ ≤ mm
+      add('ge', terms.map(function(t){ return [t[0], t[1], t[2] * d * sgn]; }), sgn * mm + d * sgn * cb, 1); });
+    function CSA(dir){ return dir === 'F' || dir === 'B' ? 'z' : 'x'; }
+    // 少しずつ 直す（Gauss-Seidel：条件を 順に 満たす 方へ 動かす。行き・帰りを 交互に、左右の 組と 真ん中の 石は 毎回 左右を そろえる）
+    var PR = [], MID = [], out0 = 0;
+    K.forEach(function(k){ var m = /^(.*)_L$/.exec(k); if (m && V[m[1] + '_R']) { var R0 = V0[m[1] + '_R'], L0 = V0[k]; if (Math.abs(L0.x0 + R0.x1) < 1 && Math.abs(L0.x1 + R0.x0) < 1) PR.push([k, m[1] + '_R']); }
+      else if (!/_[LR]$/.test(k) && Math.abs(V0[k].x0 + V0[k].x1) < 1) MID.push(k); });
+    function sym(){ PR.forEach(function(q){ var L = V[q[0]], R = V[q[1]], a = (L.x0 - R.x1) / 2, b = (L.x1 - R.x0) / 2, z0 = (L.z0 + R.z0) / 2, z1 = (L.z1 + R.z1) / 2; L.x0 = a; R.x1 = -a; L.x1 = b; R.x0 = -b; L.z0 = R.z0 = z0; L.z1 = R.z1 = z1; });
+      MID.forEach(function(k){ var h = (V[k].x1 - V[k].x0) / 2; V[k].x0 = -h; V[k].x1 = h; }); }
+    sym();
+    var HARD = CS.filter(function(C){ return C.w >= 1; });
+    for (var it = 0; it < 6000; it++) { var worst = 0, ph = it < 1500 ? CS : HARD, L2 = it % 2 ? ph.slice().reverse() : ph;   // 1500 回 まで 弱い 条件も、あとは 守る 条件だけ
+      L2.forEach(function(C){ var r = -C.c, n2 = 0; C.a.forEach(function(t){ r += t[2] * V[t[0]][t[1]]; n2 += t[2] * t[2]; }); if (C.t === 'ge' && r >= 0) return; if (!n2 || Math.abs(r) < 0.001) return; if (C.w >= 1) worst = Math.max(worst, Math.abs(r));
+        C.a.forEach(function(t){ V[t[0]][t[1]] -= C.w * r * t[2] / n2; }); });
+      sym(); if (worst < 0.05 && it > 1500) break; }
+    out0 = worst; var RD = function(x){ return (x < 0 ? -1 : 1) * Math.round(Math.abs(x) * 2) / 2; }; K.forEach(function(k){ ['x', 'z'].forEach(function(A){ var a = V[k][A + '0'], z = V[k][A + '1'], sz = Math.round((z - a) * 2) / 2; if (A === 'x' && a < 0 && z > 0) { V[k].x0 = -sz / 2; V[k].x1 = sz / 2; return; } if (A === 'x' && z <= 0) { V[k].x1 = RD(z); V[k].x0 = V[k].x1 - sz; } else { V[k][A + '0'] = RD(a); V[k][A + '1'] = V[k][A + '0'] + sz; } }); });   // 0.5 mm 単位（標準の 位置に 0.5 が ある ため）
+    var out = { W:Wn, D:Dn, dW:r1(Wn - S.x), dD:r1(Dn - S.z), parts:[], solve:true, left:r1(out0) };
+    if (out0 >= 0.5) chg.push('条件を 全部は 守れない（範囲・決まりを 見直す。✕ の 所）');
+    K.forEach(function(k){ var q = p[k], x = V[k], w = r1(x.x1 - x.x0), d = r1(x.z1 - x.z0), w0 = r1(V0[k].x1 - V0[k].x0), d0 = r1(V0[k].z1 - V0[k].z0), gw = r1(w - w0), gd = r1(d - d0);
+      if (Math.abs(gw) >= 0.5 || Math.abs(gd) >= 0.5) { out.parts.push(k); chg.push(q.name + ' ' + [Math.abs(gw) >= 0.5 ? '幅 ' + w0 + ' → ' + w : '', Math.abs(gd) >= 0.5 ? '奥行 ' + d0 + ' → ' + d : ''].filter(Boolean).join('・') + '（条件で 自動）'); }
+      p[k] = Object.assign({}, q, { w:Math.abs(gw) >= 0.5 ? w : q.w, d:Math.abs(gd) >= 0.5 ? d : q.d, offX:r1(x.x0), offZ:r1(x.z0) }, (Math.abs(gw) >= 0.5 || Math.abs(gd) >= 0.5) ? { tfg:{ w:gw, d:gd } } : {}); });
+    return out;
+  }
   function towerFit(data, st, p, chg){
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], fen = !!(f && f.set);   // 外柵の セットが ある ときは 外柵（fitFence）が 合わせる
     var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set; if (!ts || !ts.size) return null;
@@ -928,6 +984,7 @@ var KM = (function(){
       B[k] = { x0:a.x - E.x0, x1:a.x + o.w - E.x0, y0:a.y || 0, y1:(a.y || 0) + o.h, z0:a.z - E.z0, z1:a.z + o.d - E.z0 }; ks.push(k);
       if (B[k].y0 <= 1 && !kanaQ(q) && !kiseiQ(q) && (B[k].x0 <= 1 || B[k].x1 >= S.x - 1 || B[k].z0 <= 1 || B[k].z1 >= S.z - 1)) ring[k] = 1; });
     function ov(a, b, X){ return Math.min(a[X + '1'], b[X + '1']) - Math.max(a[X + '0'], b[X + '0']); }
+    if (!fen && ts.range && ts.range.strict && !st.noRule && (dl.x || dl.z)) { return towerSolve(v, ts, B, ks, ring, S, c, p, chg); }   // v0.8.210 条件で 自動（伸ばす 順番は 使わない）
     var mv = {};   // 鍵 → { x:{ s:ずれ, g:伸び }, z:{…} }
     Object.keys(ring).forEach(function(k){ var b = B[k], m = mv[k] = {};
       ['x', 'z'].forEach(function(A){ var O = A === 'x' ? 'z' : 'x', D = dl[A], lo = b[A + '0'] <= 1, hi = b[A + '1'] >= S[A] - 1;

@@ -917,13 +917,13 @@ var KM = (function(){
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], fen = !!(f && f.set);   // 外柵の セットが ある ときは 外柵（fitFence）が 合わせる
     var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set; if (!ts || !ts.size) return null;
     // 外柵の 中では 石塔設置枠に 入らない ときだけ 奥行を 縮める（st.wfit[セットの id].D。枠より 小さい 石塔は 伸ばさない。2026-12-05 本人）
-    var E0 = towerExt(v, null), c = fen ? (st.wfit && st.wfit[ts.id] && st.wfit[ts.id].D > 0 && E0 ? { W:E0.W, D:st.wfit[ts.id].D } : null) : st.tfit && st.tfit[ts.id];
+    var E0 = towerExt(v, null), c = fen ? (st.wfit && st.wfit[ts.id] && st.wfit[ts.id].D > 0 && E0 ? { W:E0.W, D:st.wfit[ts.id].D } : null) : (st.tfit && st.tfit[ts.id]) || (E0 ? { W:E0.W, D:E0.D } : null);   // 外柵なしで 合わせない ときも 敷地の 中心へ（v0.8.205：標準で 芝台が 設置寸法の 線から 前へ 27 ずれて いた）
     if (!c || !(c.W > 0) || !(c.D > 0)) return null;
     // 大きさは セットに 登録した size では なく、地面に 置く 石の 実際の 外形で 見る（v0.8.154：和型9寸パッカーは size 850 だが 芝台は 910 で、
     // 敷地 900 に 合わせると 850 → 900 の ＋50 を 910 に 足して 960 に なり 敷地から はみ出した）
     // 合わせ方（どの 石が 伸びるか・どれだけ）は セットの 図面の 大きさ・置き場所で 決める。差し替えた 石は 伸びる 向きでは 元の 石と 同じ 大きさに なる（点検 3）
     var B = {}, ring = {}, ks = [], E = towerExt(v, null); if (!E) return null;
-    var S = { x:E.W, z:E.D }, dl = { x:r1(c.W - S.x), z:r1(c.D - S.z) }; if (!dl.x && !dl.z) return null;
+    var S = { x:E.W, z:E.D }, dl = { x:r1(c.W - S.x), z:r1(c.D - S.z) }; if (!dl.x && !dl.z && fen) return null;
     Object.keys(v.parts || {}).forEach(function(k){ var q = p[k], o = v.parts[k]; if (!q || !o.setAt) return; var a = o.setAt;
       B[k] = { x0:a.x - E.x0, x1:a.x + o.w - E.x0, y0:a.y || 0, y1:(a.y || 0) + o.h, z0:a.z - E.z0, z1:a.z + o.d - E.z0 }; ks.push(k);
       if (B[k].y0 <= 1 && !kanaQ(q) && !kiseiQ(q) && (B[k].x0 <= 1 || B[k].x1 >= S.x - 1 || B[k].z0 <= 1 || B[k].z1 >= S.z - 1)) ring[k] = 1; });
@@ -987,7 +987,7 @@ var KM = (function(){
       var sw = q.swd || { w:0, d:0 }, w = m.x.g ? r1(q.w - sw.w + m.x.g) : q.w, d = m.z.g ? r1(q.d - sw.d + m.z.g) : q.d, x = b.x0 + m.x.s + (m.x.g ? 0 : m.x.al === 'lo' ? 0 : m.x.al === 'hi' ? -sw.w : -sw.w / 2), z = b.z0 + m.z.s + (m.z.al === 'hi' ? -sw.d : 0);   // 差し替えた 石：伸びない 向きは 形の 大きさで 幅の 中心・前の 面 そろえ
       if (m.x.g || m.z.g) { out.parts.push(k); chg.push(q.name + ' ' + [m.x.g ? '幅 ' + q.w + ' → ' + w : '', m.z.g ? '奥行 ' + q.d + ' → ' + d : ''].filter(Boolean).join('・') + (fen ? '（石塔設置枠に 入れる）' : '（敷地に 接する）')); }
       p[k] = Object.assign({}, q, { w:w, d:d, offX:r1(x - c.W / 2), offZ:r1(c.D / 2 - (z + d)) }, m.x.g || m.z.g ? { tfg:{ w:m.x.g, d:m.z.g } } : {}); });
-    return out;
+    return dl.x || dl.z ? out : null;
   }
   // 外柵を 合わせて ぶつかった 組（fitFence の hitP）を、手で 動かした 位置（st.mv・st.over）と 目地の きまりの あとで 見直す。
   // まだ ぶつかって いる 組だけ ✕。前は 手で 動かす 前の 位置で 見て いて、敷石を 10 寄せて 目地 6 に しても「横 4 mm ぶつかる」と 出た（v0.8.90）

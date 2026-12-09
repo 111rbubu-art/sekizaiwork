@@ -119,7 +119,7 @@ html.sef .skb{display:none}.kbox.sef{border:2px solid #e07a1f;background:#fff8ef
 <script src="buzai-lib.js?v=0.3.53"></script>
 <script src="zumen-hlr.js?v=0.9.22"></script>
 <script>
-var APP_VER = 'v0.3.56';
+var APP_VER = 'v0.3.57';
 // 部材マスター：部材ライブラリ（buzai/1）の 一覧・名前や 役目の 直し・複製・新しく・保存（版と 履歴）。
 // 形と 図面は 図面アプリ（zumen.html#pd）で 直し、ここへ 戻す。加工図面の 見本は zumen.html#km（この 部材 だけ）。
 // 部材は この 端末（kumitate.lib・組み立てと 同じ）と SharePoint（/業務アプリ/部材ライブラリ/部材/<id>.json、履歴/<id>_v<n>.json）
@@ -326,7 +326,11 @@ function renderDet(){
 var ZT = lsGet('buzai.zt') || '', FOLD = lsGet('buzai.fold') || {};
 function kzSig(sk){ if (!sk) return ''; var t = JSON.stringify(sk), h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + '.' + t.length; }
 function foldHtml(k, ttl, hint, body){ return '<details class="fold" data-fold="' + k + '"' + (FOLD[k] ? ' open' : '') + '><summary><b>' + ttl + '</b><span class="muted">' + (hint || '') + '</span></summary><div class="fb">' + body + '</div></details>'; }
-function partHtml(p){
+// 目次の 軽い 写し（__slim）の 部材を 開いたら、その 部材だけ SP から 中身（加工図面・画像）を 読む（v0.3.57）。1 回だけ 試す
+var HEAL = {};
+function healOpen(p){ if (!p || !p.__slim || HEAL[p.id] || !spHost()) return; HEAL[p.id] = 1;
+  healSlim(p).then(function(ok){ if (ok && !p.__slim) { if (LIB[p.id] !== p && LIB[p.id] && LIB[p.id].__slim) LIB[p.id] = p; libSave(); if (CUR.sel === p.id) render(); } }); }
+function partHtml(p){ healOpen(p);
   var s = sizeOf(p), r = roleOfP(p), out = (p.drawing && p.drawing.out) || {}, sp = !!spHost();
   var h = insBox(p) + (unsent(p) ? '<div class="nospbox">⚠ この 部材は SharePoint に 保存されて いません（別の PC では 見えません）<small>' + (sp ? '下の［☁️ SharePoint に 保存］で 上げて ください' : '業務アプリ →［📐 図面］から 開き直して［☁️ SharePoint に 保存］を') + '</small></div>' : '') + '<h3>' + esc(p.name || p.id) + '</h3><div class="idl">' + esc(p.id) + '　版 ' + (p.version || 0) + '　' + (isDraft(p) ? '<b style="color:var(--org)">下書き</b>' : '<b style="color:var(--ok)">登録済み</b>') + (p.savedAt ? '　' + esc(p.savedAt.slice(0, 10)) + ' 保存' : '') + (p.__dirty ? '　<b style="color:#a16207">未保存の 直し あり</b>' : '') + '</div>';
   var hasFr = !!(p.sketch && (p.sketch.ents || []).some(function(e){ return e.frame; }));
@@ -462,7 +466,7 @@ function sizeDiff(p, z){ z = z || sizeOf(p); var r = roleOfP(p); if (!z || !r) r
     .map(function(id){ return { id:id, g:BL.shapeGap(p, LIB[id]) }; }).sort(function(a, b){ return a.g.gap - b.g.gap; }).map(function(x){ return x.id; }); }
 function gapWords(g){ if (!g) return '—'; if (!isFinite(g.gap)) return '✕ 形が ちがう（' + g.where + '）'; if (g.gap <= 1) return '✓ ぴったり 同じ（ずれ ' + r1(g.gap) + ' mm）'; return '△ ' + g.where + 'が ' + r1(g.gap) + ' mm ずれる'; }
 // 残す 方の おすすめ：見本図面 → 加工図面 → 版 → 使って いる セットの 数
-function keepScore(p){ return (p.mihon ? 1000 : 0) + (p.sketch ? 100 : 0) + (p.version || 0) * 10 + usedIn(p.id).length; }
+function keepScore(p){ return (p.mihon ? 1000 : 0) + (p.sketch || p.__sk ? 100 : 0) + (p.version || 0) * 10 + usedIn(p.id).length; }
 var VNM = { front:'正面', side:'右側面', top:'天面', back:'背面', left:'左側面', bottom:'下面' };
 function r1(v){ return Math.round(v * 10) / 10; }
 // 外形の 言葉：四角／下の 角 a×b（ハショリ・面取り）／上の 角／丸み
@@ -482,7 +486,7 @@ function partRows(p, mirror, zs){ var q = mirror ? BL.mirror(p) : p, c = q.compo
     R[VNM[k] + 'の 穴'] = x && (x.holes || []).length ? x.holes.map(holeWords).join('、') : '—';
     R[VNM[k] + 'の 切り欠き'] = x && (x.cuts || []).length ? x.cuts.map(function(t){ return holeWords({ pts:t.pts, depth:(t.y1 || 0) - (t.y0 || 0) }); }).join('、') : '—'; });
   if ((q.components || []).length > 1) R['ほかの 形'] = (q.components.length - 1) + ' 個';
-  R['仕上げ'] = p.finish || '—'; R['干渉・目地'] = p.nochk ? '確認しない' : '確認する'; R['加工'] = p.kakou || '—'; R['加工図面'] = p.sketch ? 'あり' : '—'; R['見本図面'] = p.mihon ? 'あり' : '—'; R['版'] = String(p.version || 0);
+  R['仕上げ'] = p.finish || '—'; R['干渉・目地'] = p.nochk ? '確認しない' : '確認する'; R['加工'] = p.kakou || '—'; R['加工図面'] = p.sketch || p.__sk ? 'あり' : '—'; R['見本図面'] = p.mihon ? 'あり' : '—'; R['版'] = String(p.version || 0);
   R['使って いる セット'] = usedIn(p.id).map(function(u){ return u.set.name; }).filter(function(n, i, a){ return a.indexOf(n) === i; }).join('、') || '—';
   return R; }
 var CMP = null;
@@ -551,7 +555,7 @@ function setSaveLocal(S){ var all = lsGet('kumitate.sets') || [], i = all.findIn
 var SET_DIR = '/業務アプリ/部材ライブラリ/セット';
 // セットが 指す 部材で まだ SharePoint に 無い（この 端末だけの）ものを 先に 上げる。上げないと 別の 端末で 部材が 見つからず 箱に なる（v0.3.7）
 function spPartsFirst(w, S){
-  var ids = {}; (S.slots || []).forEach(function(sl){ var p = sl.part && LIB[sl.part.id]; if (p && !p.__dirty && !(p.__sp && p.__sp === (p.version || 0))) ids[p.id] = 1; });
+  var ids = {}; (S.slots || []).forEach(function(sl){ var p = sl.part && LIB[sl.part.id]; if (p && !p.__dirty && !p.__slim && !(p.__sp && p.__sp === (p.version || 0))) ids[p.id] = 1; });   // 加工図面を 外した 写し（__slim）は 上げない（v0.3.57）
   var ks = Object.keys(ids), n = 0;
   return ks.reduce(function(pr, id){ return pr.then(function(){ var p = LIB[id], d = clone(p); Object.keys(d).forEach(function(k){ if (k.indexOf('__') === 0) delete d[k]; });
     d.version = (d.version || 0) + 1; d.savedAt = new Date().toISOString(); busy('☁️ 部材を 保存中…（' + (++n) + ' / ' + ks.length + '）'); var txt;
@@ -730,13 +734,13 @@ function sheetInZumen(p){ var s = sizeOf(p) || [300, 300, 300], W = s[0], D = s[
 //   ・図面から 戻った 中身に 加工図面が あれば それが 正しい ので そのまま 外す 印を 取る
 //   ・無ければ SharePoint の 同じ 部材から 加工図面だけ 入れる（この 端末の 直しは 消さない）。つながって いない ときは false
 function healSlim(p){ if (!p || !p.__slim) return Promise.resolve(true);
-  if (p.sketch) { delete p.__slim; return Promise.resolve(true); }
+  if (p.sketch) { delete p.__slim; delete p.__sk; return Promise.resolve(true); }
   var w = spHost(); if (!w) return Promise.resolve(false);
   busy('☁️ SharePoint から 加工図面を 読み直して います…');
   return w.downloadJsonFromFolderPassFromTekkyo(PART_DIR, p.id + '.json').then(function(t){ var d = JSON.parse(t); busy('');
     if (!d || d.schema !== 'buzai/1') return false;
     if (!p.__dirty && (d.version || 0) >= (p.version || 0)) { BL.mhIn(d); d.__sp = d.version || 0; if (p.thumb && !d.thumb) d.thumb = p.thumb; Object.keys(p).forEach(function(k){ delete p[k]; }); Object.assign(p, d); return true; }
-    if (d.sketch) p.sketch = d.sketch; delete p.__slim; return true; }, function(){ busy(''); return false; }); }
+    BL.mhIn(d); if (d.sketch) p.sketch = d.sketch; delete p.__slim; delete p.__sk; return true; }, function(){ busy(''); return false; }); }   // 画像（見本図面・加工図面の 絵）も 端末へ（v0.3.57：目次の 写しは 画像を 持たない）
 function savePart(p, auto, quiet){
   if (p && p.__slim) return healSlim(p).then(function(ok){ if (ok && !p.__slim) { if (LIB[p.id] && LIB[p.id] !== p && LIB[p.id].__slim) LIB[p.id] = p; return savePart(p, auto, quiet); } return savePart0(p, auto, quiet); });   // v0.3.39
   return savePart0(p, auto, quiet);
@@ -762,17 +766,23 @@ function tplToZumen(p){ if (!p.drawing || !p.drawing.tpl) return; var t = lsGet(
 function spLoad(say){
   var w = spHost(); if (!w) { if (say) alert('SharePoint は 業務アプリ →［📐 図面］→［🧊 部材設計］で 開いた ときに 使えます'); return; }
   busy('☁️ 部材ライブラリを 読んで います…', '', 0, { n:0, all:0 });
-  w.listItemsInFolderPassFromTekkyo(PART_DIR).then(function(list){
-    var fs = (list || []).filter(function(it){ return !it.folder && /\.json$/i.test(it.name || ''); }), n = 0;
-    // v0.3.55 本人「SP からの 読み込みが 遅い」：開く たびに 部材を ぜんぶ いっぺんに 落として いた → 更新日時が 前と 同じで 端末に ある 部材は 落とさない・同時に 6 本・進み具合
-    var MOD = lsGet('buzai.partMod') || {}, M2 = {}, done = 0;
-    fs.forEach(function(it){ M2[it.name] = it.modified || ''; });
-    var todo = fs.filter(function(it){ var o = LIB[it.name.replace(/\.json$/i, '')]; return say || !it.modified || MOD[it.name] !== it.modified || !o; });   // 加工図面を 外した 写し（__slim）は 開く・保存の とき healSlim で 読む
+  // v0.3.57 本人「最初から すべての 部材を 読み込む 必要は ない」：一覧＋目次（部材目次.json）の 2 つ だけ 読む。
+  //   目次の 更新日時が ファイルと 同じ 部材は 目次の 軽い 写し（形・名前・版）で 足りる。違う・無い 部材だけ 中身を 読み、目次を 書き直す。
+  //   ［SP から 読む］（say）は 前と 同じく ぜんぶ 読み、目次も 作り直す
+  Promise.all([w.listItemsInFolderPassFromTekkyo(PART_DIR), say ? Promise.resolve({ schema:'buzai-index/1', parts:{} }) : BL.idxRead(w)]).then(function(r0){
+    var fs = (r0[0] || []).filter(function(it){ return !it.folder && /\.json$/i.test(it.name || ''); }), IX = r0[1], n = 0, ixCh = 0, kb = 0;
+    var done = 0;
+    var pl = BL.idxPlan(fs, IX); ixCh += pl.gone;
+    var put = function(d){ var o = LIB[d.id]; if (libPut(d)) { n++; tplToZumen(d); } else if (o && o.__slim && LIB[d.id] === o && d.sketch && (d.version || 0) >= (o.version || 0)) { o.sketch = d.sketch; delete o.__slim; delete o.__sk; } };
+    // 目次で 済む 部材：手元に 同じ か 新しい 版が あれば そのまま（手元の 加工図面を 消さない）
+    pl.ok.forEach(function(x){ var o = LIB[x.id]; if (o && (o.version || 0) >= (x.e.version || 0) && x.e.status !== 'deleted') return; put(BL.idxPart(x.e)); });
+    var todo = pl.get;   // 目次に 無い・古い 部材だけ（目次は SP の 中身から 作る。手元の 写しは 直しが ある かも しれない ので 使わない）
+    todo.forEach(function(x){ kb += (x.it.size || 0) / 1024; });
     var say1 = function(){ busy('☁️ 部材ライブラリを 読んで います…（' + done + ' / ' + todo.length + '）', '', 0, { n:done, all:todo.length }); }; say1();
-    var q = todo.slice(), one = function(it){ return w.downloadJsonFromFolderPassFromTekkyo(PART_DIR, it.name).then(function(t){ var d = JSON.parse(t); if (d.schema === 'buzai/1') { d.__sp = d.version || 0; var o = LIB[d.id]; if (libPut(d)) { n++; tplToZumen(d); } else if (o && o.__slim && LIB[d.id] === o && d.sketch && (d.version || 0) >= (o.version || 0)) { o.sketch = d.sketch; delete o.__slim; } } }).catch(function(){ delete M2[it.name]; }).then(function(){ done++; say1(); }); };
-    var lane = function(){ var it = q.shift(); return it ? one(it).then(lane) : Promise.resolve(); }, ws = []; for (var k = 0; k < 6; k++) ws.push(lane());
-    return Promise.all(ws).then(function(){ try { BL.lsTry('buzai.partMod', JSON.stringify(M2)); } catch (e) {} return [fs.length, n]; });
-  }).then(function(r){ libSave(); render(); busy('✓ SharePoint の 部材 ' + r[0] + ' 件（新しく なった もの ' + r[1] + '）', 'ok', 4000); })
+    var q = todo.slice(), one = function(x){ var it = x.it; return w.downloadJsonFromFolderPassFromTekkyo(PART_DIR, it.name).then(function(t){ var d = JSON.parse(t); if (d.schema === 'buzai/1') { d.__sp = d.version || 0; IX.parts[d.id] = BL.idxLite(d, it.modified); ixCh++; put(d); } }).catch(function(){ delete IX.parts[x.id]; }).then(function(){ done++; say1(); }); };
+    var lane = function(){ var x = q.shift(); return x ? one(x).then(lane) : Promise.resolve(); }, ws = []; for (var k = 0; k < 6; k++) ws.push(lane());
+    return Promise.all(ws).then(function(){ if (ixCh) BL.idxWrite(w, IX); return [fs.length, n, todo.length, Math.round(kb / 1024 * 10) / 10]; });
+  }).then(function(r){ libSave(); render(); busy('✓ SharePoint の 部材 ' + r[0] + ' 件（中身を 読んだ もの ' + r[2] + ' 件' + (r[2] ? '・' + r[3] + ' MB' : '') + '・新しく なった もの ' + r[1] + '）', 'ok', 4000); })
     .catch(function(e){ busy(''); alert('読めませんでした\n' + (e && e.message || e)); });
 }
 $('bSync').onclick = function(){ spLoad(true); };

@@ -373,7 +373,7 @@ input.kmn{width:110px;text-align:left}
 <script src="buzai-lib.js?v=0.3.53"></script>
 <script src="zumen-hlr.js?v=0.8.6"></script>
 <script>
-var APP_VER = 'v0.8.193';
+var APP_VER = 'v0.8.194';
 // 部材の データ：見本（kumitate-data.js）か、読んだ 旧シミュレーターの 保存ファイル
 function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 // いっぱいの ときは 古い 案件の 下書きを 片づけて もう 1 回（v0.8.129）。それでも だめなら 1 回だけ 帯で 知らせる（前は 黙って 失敗）
@@ -1144,21 +1144,23 @@ function spSaveSet(S){
 // SharePoint の 部材ライブラリを ぜんぶ 読む（この 画面で 1 回。v0.8.158 本人「1つ 選択肢に 出てきません」）
 //   前は セットが 指す 部材だけ 取って いた ので、部材マスターで 足した 部材（端末の 保存が いっぱいで 写しに 入らなかった もの）が 差し替えの 候補・＋部材を 足す に 出なかった
 var LIBSP = 0;   // 0 まだ・1 読んで いる・2 読んだ
+// v0.8.194 本人「最初から すべての 部材を 読み込む 必要は ない」：一覧＋目次（部材目次.json）だけ 読み、目次が 古い・無い 部材だけ 中身を 読む（BL.idxPlan）
+var IXP = null; function ixGet(w){ return IXP || (IXP = BL.idxRead(w)); }
 function libSyncSp(){
-  var w = spHost(); if (!w || LIBSP) return; LIBSP = 1; var ch = 0, D0 = lsGet('buzai.deleted') || {}, M2 = {};
+  var w = spHost(); if (!w || LIBSP) return; LIBSP = 1; var ch = 0, D0 = lsGet('buzai.deleted') || {}, IX = null, ixCh = 0;
   ldSet('lib', '部材マスターの 部材を 読み込み中…');
-  w.listItemsInFolderPassFromTekkyo(PART_DIR).then(function(list){
-    // v0.8.190：更新日時が 前と 同じで 端末に ある 部材は 落とさない（前は 毎回 ぜんぶ）
-    var fs = (list || []).filter(function(it){ return !it.folder && /\.json$/i.test(it.name || ''); }), MOD = lsGet('kumitate.partMod') || {};
-    fs.forEach(function(it){ M2[it.name] = it.modified || ''; });
-    fs = fs.filter(function(it){ return !it.modified || MOD[it.name] !== it.modified || !LIB[it.name.replace(/\.json$/i, '')]; });
-    return ldPool('lib', '部材マスターの 部材を 読み込み中', fs, 6, function(it){ return w.downloadJsonFromFolderPassFromTekkyo(PART_DIR, it.name).catch(function(e){ delete M2[it.name]; throw e; }).then(function(t){ var d = JSON.parse(t); if (!d || d.schema !== 'buzai/1' || !d.id) return;
-      var o = LIB[d.id];
-      if (d.status === 'deleted') { if (o && (o.version || 0) <= (d.version || 0)) { delete LIB[d.id]; ch++; } return; }
-      if (D0[d.id] != null && (d.version || 0) <= D0[d.id]) return;
-      if (o && (o.version || 0) >= (d.version || 0)) return;   // 手元が 同じ か 新しい
-      d.__sp = d.version || 0; if (libPut(d)) ch++; }); });
-  }).then(function(){ LIBSP = 2; ldDone('lib'); lsSet('kumitate.partMod', M2); if (!ch) return; libSave(); DATA = build(); if (typeof RES !== 'undefined' && RES) { renderLeft(); run(); } if (PK.open) renderPicker(); })
+  var take = function(d){ var o = LIB[d.id];
+    if (d.status === 'deleted') { if (o && (o.version || 0) <= (d.version || 0)) { delete LIB[d.id]; ch++; } return; }
+    if (D0[d.id] != null && (d.version || 0) <= D0[d.id]) return;
+    if (o && (o.version || 0) >= (d.version || 0)) return;   // 手元が 同じ か 新しい
+    d.__sp = d.version || 0; if (libPut(d)) ch++; };
+  Promise.all([w.listItemsInFolderPassFromTekkyo(PART_DIR), ixGet(w)]).then(function(r0){
+    var fs = (r0[0] || []).filter(function(it){ return !it.folder && /\.json$/i.test(it.name || ''); }); IX = r0[1];
+    var pl = BL.idxPlan(fs, IX); ixCh += pl.gone;
+    pl.ok.forEach(function(x){ take(BL.idxPart(x.e)); });
+    return ldPool('lib', '部材マスターの 部材を 読み込み中', pl.get, 6, function(x){ return w.downloadJsonFromFolderPassFromTekkyo(PART_DIR, x.it.name).then(function(t){ var d = JSON.parse(t); if (!d || d.schema !== 'buzai/1' || !d.id) return;
+      IX.parts[d.id] = BL.idxLite(d, x.it.modified); ixCh++; take(d); }); });
+  }).then(function(){ LIBSP = 2; ldDone('lib'); if (ixCh) BL.idxWrite(w, IX); if (!ch) return; libSave(); DATA = build(); if (typeof RES !== 'undefined' && RES) { renderLeft(); run(); } if (PK.open) renderPicker(); })
     .catch(function(){ LIBSP = 0; ldDone('lib'); });
 }
 // SharePoint の セットを ぜんぶ 読む（この 端末にも 覚える）
@@ -1177,8 +1179,11 @@ function spLoadSets(say){
       var o = setById(j.id); if (o && BL.setUnsent(o) && (j.version || 0) <= (o.version || 0)) { if (BL.setSig(o) === BL.setSig(j)) BL.setSpMark(o); return; }
       SETS = SETS.filter(function(x){ return x.id !== j.id; }); SETS.push(j); n++; } });
     // セットが 指す 部材を 部材ライブラリから（この 端末に 無い・古い もの）
-    var need = {}; SETS.forEach(function(S){ (S.slots || []).forEach(function(sl){ var p = sl.part && LIB[sl.part.id]; if (sl.part && (!p || (p.version || 0) < (sl.part.version || 0))) need[sl.part.id] = 1; }); });
-    return ldPool('setp', 'セットの 部材を 読み込み中', Object.keys(need), 6, function(id){ return w.downloadJsonFromFolderPassFromTekkyo(PART_DIR, id + '.json').then(function(t){ try { var p = JSON.parse(t); p.__sp = p.version || 0; libPut(p); } catch (e) {} }); }).then(function(){ return n; });
+    var need = {}; SETS.forEach(function(S){ (S.slots || []).forEach(function(sl){ var p = sl.part && LIB[sl.part.id]; if (sl.part && (!p || (p.version || 0) < (sl.part.version || 0))) need[sl.part.id] = Math.max(need[sl.part.id] || 0, sl.part.version || 0); }); });
+    if (!Object.keys(need).length) return n;
+    // 目次の 軽い 写しで 足りる（版が 届く）部材は 中身を 読まない（v0.8.194）。加工図面は 開く とき libHeal
+    return ixGet(w).then(function(IX){ var get = Object.keys(need).filter(function(id){ var e = IX.parts[id]; if (e && e.status !== 'deleted' && (e.version || 0) >= need[id]) { libPut(BL.idxPart(e)); return false; } return true; });
+    return ldPool('setp', 'セットの 部材を 読み込み中', get, 6, function(id){ return w.downloadJsonFromFolderPassFromTekkyo(PART_DIR, id + '.json').then(function(t){ try { var p = JSON.parse(t); p.__sp = p.version || 0; libPut(p); } catch (e) {} }); }).then(function(){ return n; }); });
   }).then(function(n){
     setsChanged(); renderLeft(); run(true);
     if (say) alert('SharePoint の セットを ' + n + ' 件 読みました');

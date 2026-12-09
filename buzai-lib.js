@@ -162,7 +162,9 @@
     return mhDb().then(function(db){ return new Promise(function(ok){ var q = db.transaction('img').objectStore('img').get(m.key); q.onsuccess = function(){ if (q.result) MHC[m.key] = q.result; ok(q.result || ''); }; q.onerror = function(){ ok(''); }; }); }).catch(function(){ return ''; }); }
   // 加工図面の 絵（kzu：図面アプリが 図枠の 中を 描いた 画像・v0.3.38）も 同じ しくみで 持つ
   var MH_F = ['mihon', 'kzu'];
-  function mhIn(p){ if (!p) return; MH_F.forEach(function(f){ var m = p[f]; if (!m || !m.src) return; m.key = m.key || (p.id + (f === 'kzu' ? '#kz@' : '@') + (m.at || Date.now())); mhPut(m.key, m.src); delete m.src; }); }
+  // 画像の 鍵：無い ときは 部材・種類・登録日（無ければ 版）で 決める（v0.3.57：目次の 軽い 写しと 同じ 鍵に なる ように。前は Date.now()）
+  function mhKey(p, f){ var m = p[f] || {}; return m.key || (p.id + (f === 'kzu' ? '#kz@' : '@') + (m.at || ('v' + (p.version || 0)))); }
+  function mhIn(p){ if (!p) return; MH_F.forEach(function(f){ var m = p[f]; if (!m || !m.src) return; m.key = mhKey(p, f); mhPut(m.key, m.src); delete m.src; }); }
   function mhOut(d){ if (!d || !MH_F.some(function(f){ return d[f]; })) return Promise.resolve(d); var e = JSON.parse(JSON.stringify(d));
     return Promise.all(MH_F.map(function(f){ return e[f] ? mhGet(e[f]).then(function(src){ if (src) e[f].src = src; }) : null; })).then(function(){ return e; }); }
   function mhNow(m){ return m && m.key ? MHC[m.key] || '' : ''; }
@@ -214,6 +216,28 @@
   // ほかの 画面が 書いた 写し（inc）を 取り込むか：新しい 版、または 同じ 版で 中身（加工図面）を 減らさない とき
   function libTake(cur, inc){ if (!inc) return false; if (!cur) return true; var a = inc.version || 0, b = cur.version || 0; return a > b || (a === b && !(inc.__slim && !cur.__slim)); }
   function lsFullMsg(what){ var u = lsUsage(); return 'この 端末の ブラウザの 保存が いっぱいで、' + what + 'を 覚えられませんでした。SP への 保存は できます。\n\n使って いる 量（合計 ' + u.kb + ' KB）\n' + u.list.slice(0, 5).map(function(x){ return '・' + x.name + '　' + x.kb + ' KB'; }).join('\n'); }
-  root.BL = { lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow };
+  // ── 部材の 目次（v0.3.57・2026-12-09 本人「部材の 読み込みに 時間。最初から すべての 部材を 読み込む 必要は ない」）──
+  //   SP の 部材 1 つは 40〜630 KB（加工図面の 絵・加工図面・見本図面）。一覧・3D に 要るのは 形と 名前（数 KB）だけ。
+  //   /業務アプリ/部材ライブラリ/部材目次.json に 部材ごとの 軽い 写し（加工図面・画像を 外す）と その ファイルの 更新日時（__mod）を 持つ。
+  //   開く ときは 一覧＋目次の 2 つ だけ 読み、目次の 更新日時が ファイルと 違う・無い 部材だけ 中身を 読んで 目次を 書き直す（だれが 書いても 同じ 結果に なる）。
+  //   重い 中身は 部材を 開く・加工図面を 開く・保存する ときに 読む（今の __slim の しくみ：healSlim／libHeal）
+  var IDX_DIR = '/業務アプリ/部材ライブラリ', IDX_NAME = '部材目次.json';
+  function idxLite(d, mod){ var q = {}, heavy = !!d.sketch;
+    Object.keys(d).forEach(function(k){ if (k.indexOf('__') === 0 || k === 'sketch' || k === 'thumb' || k === 'thumbSg') return; q[k] = d[k]; });
+    MH_F.forEach(function(f){ var m = d[f]; if (!m) return; var c = {}; Object.keys(m).forEach(function(k){ if (k !== 'src') c[k] = m[k]; }); c.key = mhKey(d, f); if (m.src) heavy = true; q[f] = c; });
+    if (d.sketch) q.__sk = 1; if (heavy) q.__slim = 1; q.__mod = mod || ''; return q; }
+  // 目次から 部材の 軽い 写しを 作る（__mod を 外し SP の 版の 印）
+  function idxPart(e){ var d = JSON.parse(JSON.stringify(e)); delete d.__mod; d.__sp = d.version || 0; return d; }
+  function idxRead(w){ if (!w || !w.downloadJsonFromFolderPassFromTekkyo) return Promise.resolve({ schema:'buzai-index/1', parts:{} });
+    return w.downloadJsonFromFolderPassFromTekkyo(IDX_DIR, IDX_NAME).then(function(t){ var j = JSON.parse(t); return j && j.schema === 'buzai-index/1' && j.parts ? j : { schema:'buzai-index/1', parts:{} }; }, function(){ return { schema:'buzai-index/1', parts:{} }; }); }
+  function idxWrite(w, ix){ if (!w || !w.uploadJsonToFolderPassFromTekkyo) return Promise.resolve(false); ix.schema = 'buzai-index/1'; ix.at = new Date().toISOString();
+    return w.uploadJsonToFolderPassFromTekkyo(JSON.stringify(ix), IDX_NAME, IDX_DIR).then(function(){ return true; }, function(){ return false; }); }
+  // 一覧（list）と 目次（ix）を 比べる：消えた ファイルの 行を 目次から 外し、目次で 済む 部材（ok）と 中身を 読む 部材（get）に 分ける
+  function idxPlan(list, ix){ var have = {}, ok = [], get = [], gone = 0;
+    (list || []).forEach(function(it){ var id = it.name.replace(/\.json$/i, ''); have[id] = 1; var e = ix.parts[id];
+      if (e && it.modified && e.__mod === it.modified) ok.push({ it:it, id:id, e:e }); else get.push({ it:it, id:id }); });
+    Object.keys(ix.parts).forEach(function(id){ if (!have[id]) { delete ix.parts[id]; gone++; } });
+    return { ok:ok, get:get, gone:gone }; }
+  root.BL = { lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow, mhKey:mhKey, idxLite:idxLite, idxPart:idxPart, idxRead:idxRead, idxWrite:idxWrite, idxPlan:idxPlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.BL;
 })(typeof window !== 'undefined' ? window : this);

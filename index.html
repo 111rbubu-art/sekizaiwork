@@ -8277,7 +8277,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.691';
+var APP_VERSION = 'v1.9.692';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -8385,6 +8385,9 @@ var msalConfig = {
     }
   }
 })();
+/* **PDF の 部品だけ 貸す 見えない 画面**（v1.9.692）：pdfview.html（PC の PDF を ダブルクリックで 開く アプリ）が
+   この 画面を 見えない iframe で 読み、ビューワーの 関数を 借りる。そのときは 一覧などを 読みに 行かない。 */
+var _PV_HOST = (function () { try { return window !== window.top && /[?&]pvhost=1/.test(location.search); } catch (e) { return false; } })();
 var msalApp = new msal.PublicClientApplication(msalConfig);
 var SCOPES = ['https://graph.microsoft.com/Sites.Read.All', 'https://graph.microsoft.com/Sites.ReadWrite.All', 'https://graph.microsoft.com/Files.ReadWrite.All', 'https://graph.microsoft.com/Contacts.ReadWrite'];
 
@@ -8411,7 +8414,7 @@ msalApp.handleRedirectPromise().then(function(resp) {
   var accounts = msalApp.getAllAccounts();
   if (accounts.length > 0) {
     msalApp.setActiveAccount(accounts[0]);
-    startApp();
+    if (!_PV_HOST) startApp();
   }
 }).catch(function(e) {
   var el = document.getElementById('login-err');
@@ -26309,19 +26312,30 @@ function _pvInstall(w) {
     if (dirty) { e.preventDefault(); e.returnValue = ''; }
   });
   if (req.kind === 'org') { w.document.title = '📑 ページ整理'; w._pdfOrgOpen(req.arg); }
+  else if (req.kind === 'local') { w.document.title = '📄 ' + req.arg.name; w._pdfViewOpen(req.arg.name, req.arg); }
   else { w.document.title = '📄 ' + String(req.arg).split('/').pop(); w._pdfViewOpen(req.arg); }
   /* ［✕ 閉じる］で ビューワーも ページ整理も 無くなったら ウインドウを閉じる（ビューワー → ページ整理 の 入れかえでは 閉じない） */
   var gone = function () { return !w.document.getElementById('pdf-view') && !w.document.getElementById('pdf-org'); };
   new w.MutationObserver(function () {
-    if (gone()) w.setTimeout(function () { if (gone()) w.close(); }, 60);
+    if (gone()) w.setTimeout(function () { if (gone()) { if (req.kind === 'local' && w._pvLocalClosed) w._pvLocalClosed(); else w.close(); } }, 60);
   }).observe(w.document.body, { childList: true });
 }
+/* ───── **PC の PDF を この ビューワーで 開く**（v1.9.692。本人「PCに保存されているファイルをこのソフトで開くようにしたい。
+   通常のアプリの様にダブルクリックで開く」「ファイルを開いて編集して、同じ場所に保存」）─────
+   pdfview.html を アプリとして 入れると、PDF の［プログラムから開く］に 出る。ダブルクリックで 開いた ファイルは
+   ファイルの 取っ手（handle）ごと 受け取り、［💾 上書き保存］で 同じ 場所の 同じ ファイルに 書き戻す（はじめに 書き込みの 許可を 聞く）。
+   SharePoint の ファイルは これまでどおり。 */
+function _pvInstallLocal(w, file, handle) {
+  if (!w.name) w.name = 'pdfl' + Date.now();
+  _pvReqs[w.name] = { kind: 'local', arg: { file: file, handle: handle || null, name: file.name } };
+  _pvInstall(w);
+}
 var _PV = null;
-function _pdfViewOpen(filePath) {
-  var name = String(filePath).split('/').pop();
+function _pdfViewOpen(filePath, local) {
+  var name = local ? local.name : String(filePath).split('/').pop();
   var old = document.getElementById('pdf-view'); if (old) old.remove();
   if (_PV && _PV.io) { try { _PV.io.disconnect(); } catch (e) {} }
-  _PV = { path: filePath, name: name, pdf: null, zoom: 0, sizes: [], io: null };
+  _PV = { path: filePath, name: name, pdf: null, zoom: 0, sizes: [], io: null, local: local || null };
   _pvaInit(_PV);
   var ov = document.createElement('div'); ov.id = 'pdf-view';
   ov.style.cssText = 'position:fixed;inset:0;z-index:10030;background:#525659;display:flex;flex-direction:column;font-family:inherit';
@@ -26336,7 +26350,7 @@ function _pdfViewOpen(filePath) {
       '<span style="flex:1"></span>' +
       '<button data-pv="ann" class="pv-b" title="文字・線・矢印・四角・蛍光ペン・写真を 書き込む（写真は ページへ ドラッグでも 貼れる）">✏️ 書き込み</button>' +
       '<button data-pv="print" class="pv-b">🖨 印刷</button>' +
-      '<button data-pv="edit" class="pv-b" style="background:#2a7a4a;border-color:#2a7a4a">📑 ページ整理</button>' +
+      (local ? '' : '<button data-pv="edit" class="pv-b" style="background:#2a7a4a;border-color:#2a7a4a">📑 ページ整理</button>') +
       '<button data-pv="close" class="pv-b">✕ 閉じる</button>' +
     '</div>' + _pvaToolbarHtml() +
     '<div style="flex:1;display:flex;min-height:0">' +
@@ -26426,7 +26440,7 @@ function _pdfViewOpen(filePath) {
   _loadPdfJs(function () {
     if (!window.pdfjsLib) { alert('PDF の部品を読み込めませんでした。通信環境を確かめてください。'); return; }
     var pv = _PV;
-    _spFetchBytes(filePath).then(function (buf) {
+    (local ? local.file.arrayBuffer() : _spFetchBytes(filePath)).then(function (buf) {   // PC の ファイル（v1.9.692）
       pv.bytes = new Uint8Array(buf);
       return window.pdfjsLib.getDocument(_pdfViewSrc(pv.bytes.slice())).promise;
     }).then(function (pdf) {
@@ -26446,7 +26460,11 @@ function _pdfViewOpen(filePath) {
       if (pg) {
         pg.innerHTML = '<div style="color:#fff;padding:40px;line-height:1.8">読み込みエラー: ' + _escHtml((e && e.message) || String(e)) +
           '<br><button class="pv-b" style="margin-top:10px;font-size:14px;padding:7px 18px">🔄 もう一度 読む</button></div>';
-        pg.querySelector('button').addEventListener('click', function () { _pdfViewClose(); _pdfViewOpen(filePath); });
+        pg.querySelector('button').addEventListener('click', function () {
+          _pdfViewClose();
+          if (local && local.handle) local.handle.getFile().then(function (f) { local.file = f; _pdfViewOpen(filePath, local); });
+          else _pdfViewOpen(filePath, local);
+        });
       }
     });
   });
@@ -27000,23 +27018,43 @@ function _pvaBakeImgs(doc, pg, vp, pi, emb) {
     });
   }, Promise.resolve());
 }
-/* 上書き保存（前の版は SharePoint に残る） */
+/* PC の ファイルへ 書く（v1.9.692）。許可は 押した すぐ あとに 聞く（あとからだと ブラウザが 聞かせて くれない） */
+function _pvaLocalPerm(h) {
+  if (!h || !h.queryPermission) return Promise.reject(new Error('この ブラウザでは PC の ファイルに 書けません（Edge か Chrome で）'));
+  var o = { mode: 'readwrite' };
+  return h.queryPermission(o).then(function (st) { return st === 'granted' ? st : h.requestPermission(o); }).then(function (st) {
+    if (st !== 'granted') throw new Error('ファイルへの 書き込みが 許可されませんでした');
+  });
+}
+function _pvaLocalWrite(h, bytes) {
+  return h.createWritable().then(function (ws) {
+    return ws.write(bytes).then(function () { return ws.close(); }, function (e) { try { ws.abort(); } catch (x) {} throw e; });
+  }).then(function () { return { ok: true, status: 200 }; }, function (e) {
+    var m = (e && e.message) || String(e);
+    if (e && (e.name === 'NoModificationAllowedError' || /lock|in use|being used/i.test(m))) m = 'ほかの アプリが ファイルを 開いています。閉じてから もう一度（' + m + '）';
+    throw new Error(m);
+  });
+}
+/* 上書き保存（SharePoint は 前の版が 残る。PC の ファイルは 残らない） */
 function _pvaSave() {
   var pv = _PV; if (!pv) return;
   _pvaEndEdit();
   var nb;
-  _pvaAnnFlatCount().then(function (na) {
+  var perm = pv.local ? (pv.local.handle ? _pvaLocalPerm(pv.local.handle) : Promise.reject(new Error('元の 場所が わかりません。［📄 名前を付けて保存］で 保存して ください'))) : Promise.resolve();
+  perm.then(function () { return _pvaAnnFlatCount(); }).then(function (na) {
     var nw = _pvaCount();
     if (!nw && !na) { alert('書き込みが ありません。'); throw new Error('__cancel__'); }
     /* 確かめの 文は 短く 箇条書き（v1.9.681。本人「注意文が長すぎ。要点を箇条書きに」） */
     var msg = '上書き保存しますか？';
     if (nw) msg += '\n・書き込みは PDF に 入り、あとで 直せません';
     if (na) msg += '\n・注釈 ' + na + ' 個も PDF に 入れます（どの アプリでも 見える）';
+    if (pv.local) msg += '\n・PC の 元の ファイルに 上書き（前の 状態には 戻せません）';
     if (!confirm(msg)) throw new Error('__cancel__');
     showSaveToast(null, '💾 保存しています…');
     return _pvaBake();
   }).then(function (bytes) {
     nb = bytes;
+    if (pv.local) return _pvaLocalWrite(pv.local.handle, bytes);   // PC の 同じ ファイルへ（v1.9.692）
     return getToken().then(function (resp) {
       var enc = pv.path.split('/').map(encodeURIComponent).join('/');
       return fetch('https://graph.microsoft.com/v1.0/drives/' + DRIVE_ID + '/root:' + enc + ':/content', {
@@ -27072,6 +27110,7 @@ function _pvaSaveAsName(name, now) {
 function _pvaSaveAs() {
   var pv = _PV; if (!pv || !pv.bytes) return;
   _pvaEndEdit();
+  if (pv.local) return _pvaSaveAsLocal();
   var folder = pv.path.replace(/\/[^\/]*$/, '');
   var nm = prompt('名前を付けて保存（保存先：' + folder + '）\n元のファイルは そのまま残ります。', _pvaSaveAsName(pv.name));
   if (nm === null) return;
@@ -27114,6 +27153,32 @@ function _pvaSaveAs() {
       showSaveToast(true, '📄 ' + nm + ' に 保存しました（元のファイルは そのまま）');
     });
   }).catch(function (e) { if (e && e.message === '__cancel__') return; showSaveToast(false, '保存できませんでした: ' + ((e && e.message) || e)); });
+}
+/* PC の ファイルの 名前を付けて保存（v1.9.692）：Windows の 保存の 窓（はじめは 元と 同じ フォルダー） */
+function _pvaSaveAsLocal() {
+  var pv = _PV, nh, nb;
+  if (!window.showSaveFilePicker) { alert('この ブラウザでは PC に 保存できません（Edge か Chrome で）'); return; }
+  var opt = { suggestedName: _pvaSaveAsName(pv.name), types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] };
+  if (pv.local.handle) opt.startIn = pv.local.handle;
+  window.showSaveFilePicker(opt).then(function (h) {
+    nh = h;
+    showSaveToast(null, '📄 ' + h.name + ' に 保存しています…');
+    return _pvaBake();
+  }).then(function (bytes) { nb = bytes; return _pvaLocalWrite(nh, bytes); }).then(function () {
+    if (_PV !== pv) return;
+    pv.local.handle = nh; pv.name = pv.local.name = nh.name; pv.path = nh.name;
+    pv.bytes = new Uint8Array(nb); pv.ann = {}; pv.undo = []; pv.sel = null; pv.annDirty = false;
+    var t = document.getElementById('pv-title'); if (t) { t.textContent = '📄 ' + nh.name; t.title = nh.name; }
+    document.title = '📄 ' + nh.name;
+    var old = pv.pdf;
+    return window.pdfjsLib.getDocument(_pdfViewSrc(pv.bytes.slice())).promise.then(function (pdf) {
+      pv.pdf = pdf; try { old.destroy(); } catch (e) {}
+      var body = document.getElementById('pv-body'), st = body ? body.scrollTop : 0;
+      _pdfViewBuild(); if (body) body.scrollTop = st;
+      _pvaUi();
+      showSaveToast(true, '📄 ' + nh.name + ' に 保存しました（元のファイルは そのまま）');
+    });
+  }).catch(function (e) { if (e && e.name === 'AbortError') return; showSaveToast(false, '保存できませんでした: ' + ((e && e.message) || e)); });
 }
 /* キー：Delete で消す・Ctrl+Z で戻す・Esc で選ぶのをやめる */
 function _pvaKey(e) {

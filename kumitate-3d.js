@@ -259,6 +259,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         var jg = new THREE.BoxGeometry(w, jt, d), mm = new THREE.Mesh(jg, q.off ? jOff : jm); mm.position.set(q.x0 + w / 2, r.jari.y - jt / 2, q.z0 + d / 2); mm.userData.jari = q.key || 1; group.add(mm); jMeshes.push(mm); });
     }
     if (MODE === 'real') site = null;   // 写実は 敷地・石塔設置枠の 印を 出さない
+    siteBands = [];
     if (site && site.W > 20 && site.D > 20) {
       // 設置寸法 ちょうどに 描く（v0.8.77 本人「青の 線が 敷地では？ 部材が はみ出て 見える」。前は 各辺 10 mm 内側＝W−20・D−20 で、外柵の 外の 面が 線より 外に 見えて いた）
       var ol = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(site.W, site.D)), new THREE.LineBasicMaterial({ color:0x1f1f1f }));
@@ -268,9 +269,10 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var sf = new THREE.Mesh(new THREE.PlaneGeometry(site.W, site.D), new THREE.MeshBasicMaterial({ color:0xfde047, transparent:true, opacity:0.22, depthWrite:false }));
       sf.rotation.x = -Math.PI / 2; sf.position.y = 0.5; sf.renderOrder = 1; group.add(sf);
       var bw = Math.max(25, Math.min(60, Math.max(site.W, site.D) / 40)), bm = new THREE.MeshBasicMaterial({ map:stripeTex() });
-      [[0, site.D / 2 + bw / 2, site.W + bw * 2, bw], [0, -site.D / 2 - bw / 2, site.W + bw * 2, bw], [site.W / 2 + bw / 2, 0, bw, site.D], [-site.W / 2 - bw / 2, 0, bw, site.D]].forEach(function(q){
+      siteBands = [];
+      [[0, site.D / 2 + bw / 2, site.W + bw * 2, bw, 'F'], [0, -site.D / 2 - bw / 2, site.W + bw * 2, bw, 'B'], [site.W / 2 + bw / 2, 0, bw, site.D, 'R'], [-site.W / 2 - bw / 2, 0, bw, site.D, 'L']].forEach(function(q){
         var bm2 = bm.clone(); bm2.map = bm.map.clone(); bm2.map.needsUpdate = true; bm2.map.repeat.set(Math.max(q[2], q[3]) / (bw * 2), 1); if (q[3] > q[2]) bm2.map.rotation = Math.PI / 2;
-        var bd = new THREE.Mesh(new THREE.PlaneGeometry(q[2], q[3]), bm2); bd.rotation.x = -Math.PI / 2; bd.position.set(q[0], 1.5, q[1]); bd.renderOrder = 2; group.add(bd); });
+        var bd = new THREE.Mesh(new THREE.PlaneGeometry(q[2], q[3]), bm2); bd.rotation.x = -Math.PI / 2; bd.position.set(q[0], 1.5, q[1]); bd.renderOrder = 2; bd.userData.site = q[4]; siteBands.push(bd); group.add(bd); });   // 帯を 押すと 設置寸法の 線（v0.8.212）
       var sl = textSprite('敷地 ' + Math.round(site.W) + ' × ' + Math.round(site.D), '#1f1f1f', '#fde047'); sl.center.set(0.5, 1); sl.position.set(0, 2, site.D / 2 + bw * 1.6); group.add(sl);
     }
     // 石塔設置枠（v0.8.149・2026-12-05 本人「石塔設置枠も 表示できますか」）：外柵の 内側を 橙の 破線と 薄い 面、前に「石塔設置枠 W×D」の 札。
@@ -361,7 +363,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     var hits = ray.intersectObjects(meshes, false); if (hits.length) onDbl(hits[0].object.userData.key); });
   // ── 支点を 選ぶ（足した 部材の 置き方）。マウスを 当てた 部材の 面の 角・辺の 中点・面の 中心に 吸い付く。そこから 外れたら 面の 上の 点 ──
   // opts = { ok:function(鍵)→押せるか, onHover(info|null), onClick(info) }。info = { key, face, f:[fx,fy,fz], snap:'corner'|'edge'|'center'|'', p:{x,y,z} }
-  var PM = null, marks = new THREE.Group(), hoverG = new THREE.Group(); marks.renderOrder = 999; hoverG.renderOrder = 999; scene.add(marks); scene.add(hoverG);
+  var siteBands = [], PM = null, marks = new THREE.Group(), hoverG = new THREE.Group(); marks.renderOrder = 999; hoverG.renderOrder = 999; scene.add(marks); scene.add(hoverG);
   function dotTex(ring){ var c = document.createElement('canvas'); c.width = c.height = 64; var x = c.getContext('2d');
     if (ring) { x.lineWidth = 9; x.strokeStyle = '#fff'; x.beginPath(); x.arc(32, 32, 24, 0, 7); x.stroke(); x.lineWidth = 5; x.strokeStyle = '#000'; x.beginPath(); x.arc(32, 32, 24, 0, 7); x.stroke(); x.fillStyle = '#000'; x.beginPath(); x.arc(32, 32, 7, 0, 7); x.fill(); }
     else { x.fillStyle = '#fff'; x.beginPath(); x.arc(32, 32, 28, 0, 7); x.fill(); x.fillStyle = '#000'; x.beginPath(); x.arc(32, 32, 19, 0, 7); x.fill(); }
@@ -383,6 +385,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     ray.setFromCamera(new THREE.Vector2(mx / rc.width * 2 - 1, -(my / rc.height) * 2 + 1), cam);
     var hs = ray.intersectObjects(meshes, false), k = null;
     for (var i = 0; i < hs.length; i++) { var kk = hs[i].object.userData.key; if (kk && (!PM.ok || PM.ok(kk))) { k = kk; break; } }   // 押せない 部材は 透かして 奥を 見る
+    if (!k && PM.site && siteBands.length) { var sb = ray.intersectObjects(siteBands, false)[0]; if (sb) return { site:sb.object.userData.site, band:sb.object, p:{ x:sb.point.x, y:sb.point.y, z:sb.point.z }, cands:[] }; }   // 設置寸法の 帯（v0.8.212）
     if (!k) return pmLastHit(mx, my, rc);   // 部材から 外れても 前の 候補の 点に 近ければ 吸い付く（v0.8.176 下の 中央の 点が 部材の 外で 消えた）
     var F = frame(k); if (!F) return null;
     // 光線を 部材の 座標へ（回転を 戻す）
@@ -422,7 +425,8 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     if (!PM || e.buttons) return; var now = performance.now(); if (now - hovT < 30) return; hovT = now;
     var inf = pmHit(e); clearG(hoverG);
     if (!inf) { var ac = []; okKeys().forEach(function(k){ ac = ac.concat(boxCands(k)); }); if (!ac.length && pmLast) ac = pmLast.cands; if (ac.length) hoverG.add(pts(ac.map(function(c){ return c.p; }), '#475569', 9, false)); }   // 候補の 点は 消さない
-    if (inf) { hoverG.add(pts(inf.cands.map(function(c){ return c.p; }), '#475569', 9, false)); hoverG.add(pts([inf.p], PM.color || '#e07a1f', 18, true)); }
+    if (inf && inf.band) { var hm = new THREE.Mesh(inf.band.geometry, new THREE.MeshBasicMaterial({ color:PM.color || '#16a34a', transparent:true, opacity:0.55, depthWrite:false })); hm.rotation.copy(inf.band.rotation); hm.position.copy(inf.band.position); hm.position.y += 0.5; hm.renderOrder = 999; hoverG.add(hm); }
+    else if (inf) { hoverG.add(pts(inf.cands.map(function(c){ return c.p; }), '#475569', 9, false)); hoverG.add(pts([inf.p], PM.color || '#e07a1f', 18, true)); }
     renderer.domElement.style.cursor = inf ? 'crosshair' : '';
     if (PM.onHover) PM.onHover(inf); dirty = true;
   });

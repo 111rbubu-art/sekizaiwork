@@ -956,12 +956,32 @@ var KM = (function(){
       else if (!/_[LR]$/.test(k) && Math.abs(V0[k].x0 + V0[k].x1) < 1) MID.push(k); });
     function sym(){ PR.forEach(function(q){ var L = V[q[0]], R = V[q[1]], a = (L.x0 - R.x1) / 2, b = (L.x1 - R.x0) / 2, z0 = (L.z0 + R.z0) / 2, z1 = (L.z1 + R.z1) / 2; L.x0 = a; R.x1 = -a; L.x1 = b; R.x0 = -b; L.z0 = R.z0 = z0; L.z1 = R.z1 = z1; });
       MID.forEach(function(k){ var h = (V[k].x1 - V[k].x0) / 2; V[k].x0 = -h; V[k].x1 = h; }); }
-    sym();
-    var HARD = CS.filter(function(C){ return C.w >= 1; });
-    for (var it = 0; it < 6000; it++) { var worst = 0, ph = it < 1500 ? CS : HARD, L2 = it % 2 ? ph.slice().reverse() : ph;   // 1500 回 まで 弱い 条件も、あとは 守る 条件だけ
-      L2.forEach(function(C){ var r = -C.c, n2 = 0; C.a.forEach(function(t){ r += t[2] * V[t[0]][t[1]]; n2 += t[2] * t[2]; }); if (C.t === 'ge' && r >= 0) return; if (!n2 || Math.abs(r) < 0.001) return; if (C.w >= 1) worst = Math.max(worst, Math.abs(r));
-        C.a.forEach(function(t){ V[t[0]][t[1]] -= C.w * r * t[2] / n2; }); });
-      sym(); if (worst < 0.05 && it > 1500) break; }
+    // 伸ばす 順番（v0.8.213 本人「順番を 復活。部材の 名前を 登録。決まりで エラーが 出たら 次の 部材」）：
+    // 段 s までの 石だけ 動かせる。s より 前の 段は 範囲の 端へ 引く（弱い）、s の 段は 残りを 受ける、s より 後ろは 標準の まま（守る）。
+    // 守れない（範囲の 端・位置の 決まり）ときは 次の 段へ。幅（x）と 奥行（z）は 条件が 別なので 別々に 進める
+    var VS = JSON.parse(JSON.stringify(V)), ORD = (ts.range && ts.range.order) || {}, GR = {}, dlA = { x:Wn - S.x, z:Dn - S.z };
+    ['x', 'z'].forEach(function(A){ var O = ORD[A] || {}, used = {}, G = [], f = A === 'x' ? 'w' : 'd'; if (O.mode === 'off') { GR[A] = []; return; }
+      var can = function(k){ var q = p[k], o = RNG[k] || RNG[MK0(k)] || {}; if (!V0[k] || V0[k].y0 > 1 || kanaQ(q) || kiseiQ(q) || o.fix) return false; return !!((o.min && +o.min[f] > 0) || (o.max && +o.max[f] > 0)); };
+      (O.g || []).forEach(function(L){ var M = L.filter(function(k){ return K.indexOf(k) >= 0 && !used[k] && can(k); }); M.forEach(function(k){ used[k] = 1; }); if (M.length) G.push(M); });
+      K.forEach(function(k){ if (used[k] || !can(k)) return; var bk = k.replace(/_[LR]$/, ''), hit = G.filter(function(L){ return L.some(function(j){ return j.replace(/_[LR]$/, '') === bk; }); })[0]; used[k] = 1; if (hit) hit.push(k); else G.push([k]); });
+      GR[A] = G;
+      if (G.length > 1) K.forEach(function(k){ VS[k][A + '0'] = V0[k][A + '0']; VS[k][A + '1'] = V0[k][A + '1']; }); });   // 順番の ある 向きは 標準の 位置から 動かし 始める（比率で 全部を 伸ばさない）
+    function stageCS(A, st0){ var G = GR[A], f = A === 'x' ? 'w' : 'd', X = []; if (G.length < 2) return X;
+      G.forEach(function(L, i){ L.forEach(function(k){ var std = V0[k][A + '1'] - V0[k][A + '0'], T = [[k, A + '1', 1], [k, A + '0', -1]];
+        if (i > st0) X.push({ t:'eq', a:T, c:std, w:1 });   // まだ 番で ない：標準の まま
+        else if (i > 0 && st0 > 0) X.push({ t:'eq', a:T, c:std, w:0.2 * i / st0 }); }); });   // 番の 来た 石：後ろの 番ほど 標準へ 強く 引く（前の 番が 先に 端まで 動く）
+      return X; }
+    var worst = 0, wA = { x:0, z:0 };
+    function solve(sx, sz){ Object.keys(VS).forEach(function(k){ V[k] = Object.assign({}, VS[k]); }); sym();
+      var ALL = CS.concat(stageCS('x', sx), stageCS('z', sz)), HARD = ALL.filter(function(C){ return C.w >= 1; });
+      for (var it = 0; it < 6000; it++) { worst = 0; var ph = it < 1500 ? ALL : HARD, L2 = it % 2 ? ph.slice().reverse() : ph;   // 1500 回 まで 弱い 条件も、あとは 守る 条件だけ
+        L2.forEach(function(C){ var r = -C.c, n2 = 0; C.a.forEach(function(t){ r += t[2] * V[t[0]][t[1]]; n2 += t[2] * t[2]; }); if (C.t === 'ge' && r >= 0) return; if (!n2 || Math.abs(r) < 0.001) return; if (C.w >= 1) worst = Math.max(worst, Math.abs(r));
+          C.a.forEach(function(t){ V[t[0]][t[1]] -= C.w * r * t[2] / n2; }); });
+        sym(); if (worst < 0.05 && it > 1500) break; }
+      wA = { x:0, z:0 }; HARD.forEach(function(C){ var r = -C.c; C.a.forEach(function(t){ r += t[2] * V[t[0]][t[1]]; }); if (C.t === 'ge' && r >= 0) return; var A = C.a[0][1][0]; wA[A] = Math.max(wA[A], Math.abs(r)); }); }
+    var sx = 0, sz = 0; solve(sx, sz);
+    for (var gu = 0; gu < 40; gu++) { var nx = wA.x >= 0.5 && sx < GR.x.length - 1, nz = wA.z >= 0.5 && sz < GR.z.length - 1; if (!nx && !nz) break; if (nx) sx++; if (nz) sz++; solve(sx, sz); }
+    worst = Math.max(wA.x, wA.z);
     out0 = worst; var RD = function(x){ return (x < 0 ? -1 : 1) * Math.round(Math.abs(x) * 2) / 2; }; K.forEach(function(k){ ['x', 'z'].forEach(function(A){ var a = V[k][A + '0'], z = V[k][A + '1'], sz = Math.round((z - a) * 2) / 2; if (A === 'x' && a < 0 && z > 0) { V[k].x0 = -sz / 2; V[k].x1 = sz / 2; return; } if (A === 'x' && z <= 0) { V[k].x1 = RD(z); V[k].x0 = V[k].x1 - sz; } else { V[k][A + '0'] = RD(a); V[k][A + '1'] = V[k][A + '0'] + sz; } }); });   // 0.5 mm 単位（標準の 位置に 0.5 が ある ため）
     var out = { W:Wn, D:Dn, dW:r1(Wn - S.x), dD:r1(Dn - S.z), parts:[], solve:true, left:r1(out0) };
     if (out0 >= 0.5) chg.push('条件を 全部は 守れない（範囲・決まりを 見直す。✕ の 所）');

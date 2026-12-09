@@ -1861,3 +1861,4 @@ e4b に音声を渡す方式は お寺の名前が安定しなかった（慈宏
 - 2026-12-07 モデリング v0.8.192：スマホで 上の メニューを たたむ（最初は 3D／正面／平面・戻る・保存・［▾ メニュー］の 1 行・覚える） ブランチ claude/sumaho-ver
 - 2026-12-07 図面 v0.9.194・モデリング v0.8.193・部材 v0.3.56・枠 v0.4.16：スマホで 業務アプリの タブが 止まっても SP を 読む（この 画面の fetch）・石材価格表は 石目を 変える とき（HANDOFF-zumen.md 末尾）
 - v1.9.692（ブランチ claude/pdf-local-open）：PC の PDF を ダブルクリックで 開く アプリ（pdfview.html を PWA に・pdfview-manifest.json の file_handlers・launchQueue）。業務アプリを 見えない iframe（index.html?pvhost=1・startApp しない）で 読み ビューワーの 関数を 借りる（_pvInstallLocal）。［💾 上書き保存］は 同じ ファイルへ（File System Access・書き込み許可を 聞く）、［名前を付けて保存］は 保存の 窓。PC の ファイルでは ページ整理を 出さない。SharePoint の 保存は そのまま。
+- v1.9.693（ブランチ claude/pdf-local-open）：PC の PDF でも［📑 ページ整理］（SharePoint の 棚は 出さない・上書き保存＝同じ ファイル・別の名前＝保存の 窓・_pdfOrgSaveLocal／_pdfOrgBuild）。

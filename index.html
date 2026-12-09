@@ -8277,7 +8277,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.692';
+var APP_VERSION = 'v1.9.693';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -26143,7 +26143,7 @@ function _loadPdfJs(cb) {
 var _PO_COLORS = ['#1a5a9a', '#2a7a4a', '#a0522d', '#7b52ab', '#b8860b', '#c0392b', '#008b8b'];
 function _pdfOrgOpen(files) {
   if (!files || !files.length) return;
-  _PO = { srcs: [], pages: [], folder: String(files[0].path).replace(/\/[^\/]+$/, ''), single: files.length === 1 ? files[0] : null };
+  _PO = { srcs: [], pages: [], folder: String(files[0].path).replace(/\/[^\/]+$/, ''), single: files.length === 1 ? files[0] : null, local: files[0].local || null };
   var ov = document.getElementById('pdf-org'); if (ov) ov.remove();
   ov = document.createElement('div'); ov.id = 'pdf-org';
   ov.style.cssText = 'position:fixed;inset:0;z-index:10040;background:#eef1f5;display:flex;flex-direction:column;font-family:inherit';
@@ -26174,6 +26174,11 @@ function _pdfOrgOpen(files) {
     '</div>' +
     '<input type="file" id="po-pc" accept="application/pdf" multiple style="display:none">';
   document.body.appendChild(ov);
+  /* PC の ファイル（v1.9.693）：SharePoint の フォルダの 棚は 出さない。保存は PC の 同じ ファイル／保存の 窓 */
+  if (_PO.local) {
+    ['addsp'].forEach(function (k) { var b = ov.querySelector('[data-po="' + k + '"]'); if (b) b.style.display = 'none'; });
+    document.getElementById('po-tray').style.display = 'none';
+  }
   var st = document.createElement('style');
   st.textContent = '#pdf-org .po-b{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:6px 12px;font-size:12.5px;cursor:pointer;font-family:inherit}' +
     '#pdf-org .po-card{width:300px;background:#fff;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.15);padding:6px;cursor:grab;position:relative}' +
@@ -26218,10 +26223,11 @@ function _pdfOrgOpen(files) {
     if (!window.PDFLib || !window.pdfjsLib) { alert('PDF の部品を読み込めませんでした。通信環境を確かめてください。'); return; }
     files.reduce(function (pr, f) {
       return pr.then(function () {
+        if (f.local) return _pdfOrgAdd(f.name, ':local:', f.local.bytes.slice().buffer);
         return _spFetchBytes(f.path).catch(function (e) { throw new Error(f.name + ': ' + ((e && e.message) || e)); })
           .then(function (buf) { return _pdfOrgAdd(f.name, f.path, buf); });
       });
-    }, Promise.resolve()).then(function () { _PO.dirty = false; _pdfOrgInfo(); _pdfOrgPickSp(); })
+    }, Promise.resolve()).then(function () { _PO.dirty = false; _pdfOrgInfo(); if (!_PO.local) _pdfOrgPickSp(); })
       .catch(function (e) { alert('読み込みエラー: ' + ((e && e.message) || e)); });
   }); });
 }
@@ -26350,7 +26356,7 @@ function _pdfViewOpen(filePath, local) {
       '<span style="flex:1"></span>' +
       '<button data-pv="ann" class="pv-b" title="文字・線・矢印・四角・蛍光ペン・写真を 書き込む（写真は ページへ ドラッグでも 貼れる）">✏️ 書き込み</button>' +
       '<button data-pv="print" class="pv-b">🖨 印刷</button>' +
-      (local ? '' : '<button data-pv="edit" class="pv-b" style="background:#2a7a4a;border-color:#2a7a4a">📑 ページ整理</button>') +
+      '<button data-pv="edit" class="pv-b" style="background:#2a7a4a;border-color:#2a7a4a">📑 ページ整理</button>' +
       '<button data-pv="close" class="pv-b">✕ 閉じる</button>' +
     '</div>' + _pvaToolbarHtml() +
     '<div style="flex:1;display:flex;min-height:0">' +
@@ -26384,7 +26390,8 @@ function _pdfViewOpen(filePath, local) {
     else if (a === 'print') _pdfViewPrint();
     else if (a === 'edit') {
       if (_PV.annDirty && _pvaCount() && !confirm('書き込みを 保存していません。このまま ページ整理へ進むと 書き込みは 消えます。よろしいですか。')) return;
-      var p = _PV.path, n = _PV.name; _pdfViewClose(); _pdfOrgOpen([{ path: p, name: n }]); }
+      var p = _PV.path, n = _PV.name, lc = _PV.local ? { handle: _PV.local.handle, name: _PV.name, bytes: _PV.bytes } : null;
+      _pdfViewClose(); _pdfOrgOpen([{ path: p, name: n, local: lc }]); }
   });
   _PV.onKey = function (e) {
     if (!document.getElementById('pdf-view') || document.getElementById('pdf-org')) return;
@@ -27180,6 +27187,51 @@ function _pvaSaveAsLocal() {
     });
   }).catch(function (e) { if (e && e.name === 'AbortError') return; showSaveToast(false, '保存できませんでした: ' + ((e && e.message) || e)); });
 }
+/* ページ整理の PDF を 作る */
+function _pdfOrgBuild() {
+  return PDFLib.PDFDocument.create().then(function (out) {
+    return _PO.pages.reduce(function (pr, p) {
+      return pr.then(function () {
+        return out.copyPages(_PO.srcs[p.si].lib, [p.pi]).then(function (cp) {
+          var pg = cp[0];
+          if (p.rot) pg.setRotation(PDFLib.degrees(((pg.getRotation().angle || 0) + p.rot) % 360));
+          out.addPage(pg);
+        });
+      });
+    }, Promise.resolve()).then(function () { return out.save(); });
+  });
+}
+/* ページ整理の 保存：PC の ファイル（v1.9.693）。上書き＝開いた ファイルへ（許可を 聞く）・別の名前＝保存の 窓 */
+function _pdfOrgSaveLocal(overwrite) {
+  var po = _PO, lc = po.local, dest;
+  if (overwrite) {
+    if (!lc.handle) { _pdfOrgSaveLocal(false); return; }
+    dest = _pvaLocalPerm(lc.handle).then(function () {
+      if (!confirm('「' + lc.name + '」を この並びで 上書きしますか？\n・PC の 元の ファイルに 上書き（前の 状態には 戻せません）')) throw new Error('__cancel__');
+      return lc.handle;
+    });
+  } else {
+    if (!window.showSaveFilePicker) { alert('この ブラウザでは PC に 保存できません（Edge か Chrome で）'); return; }
+    var def = po.srcs.length > 1 ? '結合_' + po.srcs[0].name.replace(/\.pdf$/i, '') + '_他' + (po.srcs.length - 1) + '件.pdf'
+                                 : po.srcs[0].name.replace(/\.pdf$/i, '') + '_整理.pdf';
+    var opt = { suggestedName: def, types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] };
+    if (lc.handle) opt.startIn = lc.handle;
+    dest = window.showSaveFilePicker(opt);
+  }
+  var h;
+  dest.then(function (hh) {
+    h = hh; showSaveToast(null, '📑 PDF を作っています…');
+    return _pdfOrgBuild();
+  }).then(function (bytes) { return _pvaLocalWrite(h, bytes); }).then(function () {
+    if (_PO !== po) return;
+    po.dirty = false; po.saved = true;
+    showSaveToast(true, '📑 ' + h.name + ' を保存しました（' + po.pages.length + ' ページ）');
+    var inf = document.getElementById('po-info'); if (inf) inf.textContent = '✓ ' + h.name + ' に 保存しました';
+  }).catch(function (e) {
+    if (e && (e.message === '__cancel__' || e.name === 'AbortError')) return;
+    showSaveToast(false, '保存できませんでした: ' + ((e && e.message) || e));
+  });
+}
 /* キー：Delete で消す・Ctrl+Z で戻す・Esc で選ぶのをやめる */
 function _pvaKey(e) {
   var pv = _PV; if (!pv || !pv.annOn || pv.editing) return false;
@@ -27687,6 +27739,7 @@ function _pdfOrgTrayAdd(i, at) {
 /* 保存（新しいファイル／元に上書き） */
 function _pdfOrgSave(overwrite) {
   if (!_PO || !_PO.pages.length) { alert('ページが 1 枚もありません。'); return; }
+  if (_PO.local) return _pdfOrgSaveLocal(overwrite);
   var path;
   if (overwrite) {
     var base = _pdfOrgBase(); if (!base) { _pdfOrgSave(false); return; }

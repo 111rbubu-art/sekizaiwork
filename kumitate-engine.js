@@ -961,7 +961,7 @@ var KM = (function(){
     // 守れない（範囲の 端・位置の 決まり）ときは 次の 段へ。幅（x）と 奥行（z）は 条件が 別なので 別々に 進める
     var VS = JSON.parse(JSON.stringify(V)), ORD = (ts.range && ts.range.order) || {}, GR = {}, dlA = { x:Wn - S.x, z:Dn - S.z };
     ['x', 'z'].forEach(function(A){ var O = ORD[A] || {}, used = {}, G = [], f = A === 'x' ? 'w' : 'd'; if (O.mode === 'off') { GR[A] = []; return; }
-      var can = function(k){ var q = p[k], o = RNG[k] || RNG[MK0(k)] || {}; if (!V0[k] || V0[k].y0 > 1 || kanaQ(q) || kiseiQ(q) || o.fix) return false; return !!((o.min && +o.min[f] > 0) || (o.max && +o.max[f] > 0)); };
+      var can = function(k){ var q = p[k], o = RNG[k] || RNG[MK0(k)] || {}; if (!V0[k] || kanaQ(q) || kiseiQ(q) || o.fix) return false; return !!((o.min && +o.min[f] > 0) || (o.max && +o.max[f] > 0)); };
       (O.g || []).forEach(function(L){ var M = L.filter(function(k){ return K.indexOf(k) >= 0 && !used[k] && can(k); }); M.forEach(function(k){ used[k] = 1; }); if (M.length) G.push(M); });
       K.forEach(function(k){ if (used[k] || !can(k)) return; var bk = k.replace(/_[LR]$/, ''), hit = G.filter(function(L){ return L.some(function(j){ return j.replace(/_[LR]$/, '') === bk; }); })[0]; used[k] = 1; if (hit) hit.push(k); else G.push([k]); });
       GR[A] = G;

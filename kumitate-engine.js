@@ -958,12 +958,14 @@ var KM = (function(){
     var RU = (!st.noRule && ts.range && ts.range.parts) || {};   // 部材ごとの 決まり（v0.8.182）
     ks.forEach(function(k){ var ru = RU[k]; if (!ru || !mv[k]) return; var m = mv[k] = { x:mv[k].x, z:mv[k].z };
       [['x', 'rx', RX], ['z', 'rz', RZ]].forEach(function(e){ var r = ru[e[1]], D = dl[e[0]]; if (!e[2].test(r || '')) return; m[e[0]] = r === 'G' ? { s:0, g:D } : { s:D * RF[r], g:0 }; }); });
+    ks.forEach(function(k){ var ru = RU[k]; if (!ru || !ru.fix || !mv[k]) return; var m = mv[k] = { x:mv[k].x, z:mv[k].z };   // 不変（v0.8.204）：伸びず 中心で 動く
+      ['x', 'z'].forEach(function(A){ if (m[A] && m[A].g) m[A] = { s:m[A].s + m[A].g / 2, g:0 }; }); });
     // ── 伸ばす 順番（v0.8.203・2026-12-09 本人「敷地の 奥行が 広がった 場合、どの 部材から 大きく するのか、または 同じ 比率で 大きく するのか」）──
     // ts.range.order[x|z] = { mode:'seq'|'ratio', g:[[鍵…], …]（左右の 組は 1 つの 段）, w:[%…] }。段ごとの 伸び（seq＝前の 段が 最大（最小）に なって から 次、ratio＝比率）を 決め、
     // 座標の 伸ばし方 F（段の 範囲の 中で 比例・段より 先は 全部）で、段の 石は 伸び、ほかの 石は 中心の 動きで 動く（決まりで 左・中・右に 付く 石は そのまま）
     var ORD = (!st.noRule && ts.range && ts.range.order) || {}, RNG = (ts.range && ts.range.parts) || {};
     [['x', 'w', 'rx'], ['z', 'd', 'rz']].forEach(function(e){ var A = e[0], f = e[1], O = ORD[A], D = dl[A]; if (!O || !/^(seq|ratio)$/.test(O.mode) || !D) return;
-      var used = {}, G = (O.g || []).map(function(L){ return (L || []).filter(function(k){ return mv[k] && B[k] && !used[k] && (used[k] = 1); }); }).filter(function(L){ return L.length; }), W0 = [];
+      var used = {}, G = (O.g || []).map(function(L){ return (L || []).filter(function(k){ return mv[k] && B[k] && !(RNG[k] && RNG[k].fix) && !used[k] && (used[k] = 1); }); }).filter(function(L){ return L.length; }), W0 = [];
       (O.g || []).forEach(function(L, i){ if ((L || []).some(function(k){ return mv[k] && B[k]; })) W0.push(+((O.w || [])[i]) || 0); });
       ks.forEach(function(k){ if (used[k] || !mv[k] || !mv[k][A] || !mv[k][A].g) return; used[k] = 1;   // 段に 無い 伸びる 石は 後ろに 足す（重なる 範囲は 同じ 段）
         var hit = G.filter(function(L){ return L.some(function(j){ return ov(B[k], B[j], A) > 1; }); })[0]; if (hit) hit.push(k); else { G.push([k]); W0.push(0); } });

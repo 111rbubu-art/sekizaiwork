@@ -1863,3 +1863,4 @@ e4b に音声を渡す方式は お寺の名前が安定しなかった（慈宏
 - v1.9.692（ブランチ claude/pdf-local-open）：PC の PDF を ダブルクリックで 開く アプリ（pdfview.html を PWA に・pdfview-manifest.json の file_handlers・launchQueue）。業務アプリを 見えない iframe（index.html?pvhost=1・startApp しない）で 読み ビューワーの 関数を 借りる（_pvInstallLocal）。［💾 上書き保存］は 同じ ファイルへ（File System Access・書き込み許可を 聞く）、［名前を付けて保存］は 保存の 窓。PC の ファイルでは ページ整理を 出さない。SharePoint の 保存は そのまま。
 - v1.9.693（ブランチ claude/pdf-local-open）：PC の PDF でも［📑 ページ整理］（SharePoint の 棚は 出さない・上書き保存＝同じ ファイル・別の名前＝保存の 窓・_pdfOrgSaveLocal／_pdfOrgBuild）。
 - map v1.28（map_b・ブランチ claude/map-sp-ookiku）：スマホ（短い辺 500px 以下）で 上の 帯を［☰］・お寺名・検索の 1 行に、ボタン・凡例は［☰］で 出す・地図は 残りの 高さ いっぱい（body.sp／spopen）。PC・タブレットは 変えない。main（map.html へ 展開）は 本人の OK 待ち
+- map v1.29（map_b・ブランチ claude/map-sp-ookiku）：区画の 窓の 工事履歴を 古い順（新しいのが 下）・はじめは 新しい 3 件＋［全件表示］・添付の 写真を タップで 黒い 画面に 大きく（‹ › ・はらう・2 本指・ダブルタップで 拡大）。main は 本人の OK 待ち

@@ -8277,7 +8277,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.693';
+var APP_VERSION = 'v1.9.694';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -34004,6 +34004,111 @@ function bfld(label, itemId, field, val) {
 
 // 「今日」ボタンを出さない項目。
 // 納骨日は先の予定を入れる項目で、今日の日付を入れることがまずないため。
+
+/* ───── **郵便番号から 住所1 を 入れる**（v1.9.694。本人「納骨、工事関連で、郵便番号を入れる事で、住所1に郵便番号からの入力ラベルを追加して住所を自動入力する様にしてほしい」）
+   ・郵便番号が 7 桁 そろったら 住所1 が 空の ときだけ 自動で 入れる。住所1 に 何か あるときは 上書きせず ラベルを 橙に（押すと 確かめて 入れる）
+   ・ラベル［〒 郵便番号から入力］を 押しても 入れる。入った 住所は 手で 直せる
+   ・外へ 送るのは 郵便番号 だけ（zipcloud の 公開 API・名前や 住所は 送らない）。取れない とき（オフライン 等）は 何も しない */
+var ZIP_ADDR_PAIRS = { '住所1': '郵便番号', 'address_xff11_': 'Zipcode' };   // 詳細の 編集（納骨／工事関連）：住所1 の 列 → 郵便番号の 列
+var _zipCache = {};
+function _zipDigits(s) {
+  return String(s || '').replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/[^0-9]/g, '');
+}
+function _zipLookup(zip7) {
+  if (_zipCache[zip7] !== undefined) return Promise.resolve(_zipCache[zip7]);
+  var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var tm = ctl ? setTimeout(function () { ctl.abort(); }, 6000) : null;
+  return fetch('https://zipcloud.ibsnet.co.jp/api/search?zipcode=' + zip7, { credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) {
+      if (tm) clearTimeout(tm);
+      var rs = (j && j.results) || [];
+      if (!rs.length) { _zipCache[zip7] = ''; return ''; }
+      var a = rs[0].address1 + rs[0].address2;
+      /* 同じ 番号で 町名が いくつも ある ときは 市区町村まで */
+      var same = rs.every(function (x) { return x.address3 === rs[0].address3; });
+      var addr = a + (same ? rs[0].address3 : '');
+      _zipCache[zip7] = addr;
+      return addr;
+    })
+    .catch(function () { if (tm) clearTimeout(tm); return null; });   // 取れない＝何も しない（覚えない）
+}
+/* 郵便番号の 入力欄 → 住所1 の 入力欄 */
+function _zipPairOf(zipEl) {
+  if (!zipEl) return null;
+  if (zipEl.id === 'ni-zip') return document.getElementById('ni-addr1');
+  if (zipEl.id === 'nk-zip') return document.getElementById('nk-addr1');
+  var f = zipEl.getAttribute('data-field'), id = zipEl.getAttribute('data-id');
+  if (!id) return null;
+  for (var k in ZIP_ADDR_PAIRS) if (ZIP_ADDR_PAIRS[k] === f)
+    return document.querySelector('.edit-field[data-id="' + id + '"][data-field="' + k + '"]');
+  return null;
+}
+function _zipSetAddr(addrEl, addr) {
+  addrEl.value = addr;
+  addrEl.dispatchEvent(new Event('input', { bubbles: true }));
+  addrEl.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function _zipBtnOf(addrEl) {
+  var p = addrEl && addrEl.parentNode;
+  return p ? p.querySelector('.zip2addr-btn') : null;
+}
+function _zipMark(addrEl, cls, title) {
+  var b = _zipBtnOf(addrEl); if (!b) return;
+  b.classList.remove('zw', 'zng');
+  if (cls) b.classList.add(cls);
+  b.title = title || '郵便番号から 住所1 を 入れます';
+}
+/* 自動（7 桁 そろった とき） */
+function _zipAuto(zipEl) {
+  var addrEl = _zipPairOf(zipEl); if (!addrEl) return;
+  var z = _zipDigits(zipEl.value);
+  if (z.length !== 7) { _zipMark(addrEl, ''); return; }
+  _zipLookup(z).then(function (addr) {
+    if (addr === null) return;                                   // 取れない：何も しない
+    if (_zipDigits(zipEl.value) !== z) return;                   // 待つ 間に 打ち直した
+    if (!addr) { _zipMark(addrEl, 'zng', 'この 郵便番号の 住所は 見つかりません'); return; }
+    var cur = (addrEl.value || '').trim();
+    if (!cur || cur === addr) { if (cur !== addr) _zipSetAddr(addrEl, addr); _zipMark(addrEl, ''); return; }
+    if (cur.indexOf(addr) === 0) { _zipMark(addrEl, ''); return; }   // もう 同じ 住所（続きが ある）
+    _zipMark(addrEl, 'zw', '住所1 に 入って いるので 上書き しませんでした。押すと「' + addr + '」に します');
+  });
+}
+/* ラベルを 押した とき */
+function zipToAddrBtn(btn) {
+  var wrap = btn.closest('div');
+  var addrEl = wrap && wrap.querySelector('input');
+  if (!addrEl) return;
+  var zipEl = null;
+  if (addrEl.id === 'ni-addr1') zipEl = document.getElementById('ni-zip');
+  else if (addrEl.id === 'nk-addr1') zipEl = document.getElementById('nk-zip');
+  else {
+    var zf = ZIP_ADDR_PAIRS[addrEl.getAttribute('data-field')];
+    if (zf) zipEl = document.querySelector('.edit-field[data-id="' + addrEl.getAttribute('data-id') + '"][data-field="' + zf + '"]');
+  }
+  var z = _zipDigits(zipEl && zipEl.value);
+  if (z.length !== 7) { alert('郵便番号を 7 桁で 入れて ください'); if (zipEl) zipEl.focus(); return; }
+  btn.disabled = true;
+  _zipLookup(z).then(function (addr) {
+    btn.disabled = false;
+    if (addr === null) { alert('住所を 取れません でした（通信）。手で 入れて ください'); return; }
+    if (!addr) { _zipMark(addrEl, 'zng', 'この 郵便番号の 住所は 見つかりません'); alert('〒' + z.slice(0, 3) + '-' + z.slice(3) + ' の 住所は 見つかりません'); return; }
+    var cur = (addrEl.value || '').trim();
+    if (cur && cur !== addr && !confirm('住所1 を\n「' + cur + '」\nから\n「' + addr + '」\nに 変えますか？')) return;
+    _zipSetAddr(addrEl, addr);
+    _zipMark(addrEl, '');
+    addrEl.focus();
+  });
+}
+function zipAddrBtnHtml() {
+  return '<button type="button" class="zip2addr-btn" onclick="event.preventDefault();event.stopPropagation();zipToAddrBtn(this)" title="郵便番号から 住所1 を 入れます">〒 郵便番号から入力</button>';
+}
+document.addEventListener('input', function (e) {
+  var t = e.target; if (!t || t.tagName !== 'INPUT') return;
+  var f = t.getAttribute('data-field');
+  if (t.id === 'ni-zip' || t.id === 'nk-zip' || (f && t.classList.contains('edit-field') && (f === '郵便番号' || f === 'Zipcode') && _zipPairOf(t))) _zipAuto(t);
+});
+
 var NO_TODAY_FIELDS = ['納骨日', '_x7d0d__x671f__xff08__x7d0d__x9a'];
 
 function efld(label, itemId, field, val, wide, multiline, span, labelToday) {
@@ -34045,7 +34150,7 @@ function efld(label, itemId, field, val, wide, multiline, span, labelToday) {
     } else {
       inputHtml = '<input class="edit-field" type="text" data-id="' + itemId + '" data-field="' + field + '" value="' + (currentVal||'').replace(/"/g,'&quot;') + '">';
     }
-    return '<div class="' + cls + '">' + labelTodayBtn + '<label class="edit-label" title="' + _esc(label) + '">✏️ ' + label + '</label>' + inputHtml + '</div>';
+    return '<div class="' + cls + '">' + labelTodayBtn + '<label class="edit-label" title="' + _esc(label) + '">✏️ ' + label + (ZIP_ADDR_PAIRS[field] ? zipAddrBtnHtml() : '') + '</label>' + inputHtml + '</div>';
   } else {
     var dispVal = AMOUNT_FIELDS.indexOf(field) >= 0 ? fmtAmount(field, currentVal) : currentVal;
     var edited = localEdits[itemId] && localEdits[itemId][field] !== undefined && localEdits[itemId][field] !== val;
@@ -37533,6 +37638,7 @@ function openImageViewer(imgs, startIdx) {
 .ni-sec-hdr.orange{background:#8a4a00}
 .ni-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ni-full{grid-column:1/-1}
+.zip2addr-btn{margin-left:8px;padding:1px 7px;font-size:10px;font-weight:500;line-height:1.5;color:#185fa5;background:#eef5fd;border:1px solid #b5d4f4;border-radius:10px;cursor:pointer;font-family:inherit;vertical-align:1px}.zip2addr-btn:hover{background:#dcebfb}.zip2addr-btn:disabled{opacity:.5;cursor:wait}.zip2addr-btn.zw{color:#b45309;background:#fff4e5;border-color:#f5b971}.zip2addr-btn.zng{color:#999;background:#f4f4f4;border-color:#ddd}
 .ni-lbl{font-size:11px;color:#185fa5;font-weight:500;display:block;margin-bottom:3px}
 .ni-req{color:#c00}
 .ni-inp{width:100%;padding:7px 10px;border:1.5px solid #ccc;border-radius:4px;font-size:13px;font-family:inherit}
@@ -37659,7 +37765,7 @@ function openImageViewer(imgs, startIdx) {
             </div>
           </div>
           <div class="ni-full">
-            <label class="ni-lbl">住所1</label>
+            <label class="ni-lbl">住所1<button type="button" class="zip2addr-btn" onclick="zipToAddrBtn(this)" title="郵便番号から 住所1 を 入れます">〒 郵便番号から入力</button></label>
             <input id="ni-addr1" class="ni-inp" type="text" placeholder="都道府県・市区町村">
           </div>
           <div class="ni-full">
@@ -37874,7 +37980,7 @@ function openImageViewer(imgs, startIdx) {
           </div>
           <div></div>
           <div class="ni-full">
-            <label class="ni-lbl">住所1</label>
+            <label class="ni-lbl">住所1<button type="button" class="zip2addr-btn" onclick="zipToAddrBtn(this)" title="郵便番号から 住所1 を 入れます">〒 郵便番号から入力</button></label>
             <input id="nk-addr1" class="ni-inp" type="text" placeholder="都道府県・市区町村">
           </div>
           <div class="ni-full">

@@ -1040,9 +1040,12 @@ var KM = (function(){
       z0 = Math.min(z0, a.z); z1 = Math.max(z1, a.z + q.d); });
     var hmin = r1(op + jointOf(st).kakari), shiba = z1 > z0 ? r1(z1 - z0) : ts.size.D, calc = hai > 0 ? r1(shiba + Math.max(hmin, hai)) : shiba,   // 石塔は 拝石が ある もの と パッカー（拝石なし＝芝台の 寸法が 設置寸法）の 2 種類（2026-12-05 本人）
          // 拝石は 開口の 上に かかる：最小の 拝石＝開口 270＋かかり 30（2026-12-05 本人）。セットの 拝石が 長ければ それ
-       need = +w.need > 0 ? +w.need : calc;
-    var sd = ts.stretch && ts.stretch.depth, min = +w.min > 0 ? +w.min : sd && sd.min != null && sd.std ? r1(need - (sd.std - sd.min)) : need;
-    return { need:need, min:Math.min(min, need), calc:calc, shiba:shiba, hai:hai > 0 ? Math.max(hmin, hai) : 0, hmin:hmin, set:!!(+w.need > 0), setMin:!!(+w.min > 0), wd:x1 > x0 ? r1(x1 - x0) : ts.size.W };
+       need = calc;
+    // v0.8.200（2026-12-09 本人「石塔設置枠は マスター登録には 要らない。最初の 設置枠は 標準 だから」）：必要な 奥行・最小設置奥行の 欄を 外し、
+    //   設置寸法の 表から 決める。必要な 奥行＝標準（芝台＋拝石）、最小設置奥行＝必要な 奥行 −（標準 − 設置寸法の 最小 奥行）。前に 入れた S.waku.need/min は 使わない（JSON には 残る）
+    var E = towerExt(t, null), sD = E ? E.D : shiba, rg = (ts.range && ts.range.D) || {}, rmin = +rg.min > 0 ? +rg.min : Math.round(sD - 100),   // 空欄＝標準 −100（設置寸法の 表と 同じ）
+        min = r1(need - Math.max(0, sD - rmin));
+    return { need:need, min:Math.min(min, need), calc:calc, shiba:shiba, hai:hai > 0 ? Math.max(hmin, hai) : 0, hmin:hmin, set:false, setMin:false, wd:x1 > x0 ? r1(x1 - x0) : ts.size.W };
   }
   // 石塔が 枠に 入るか：入る＝そのまま（小さい 石塔は 伸ばさない）／塔婆立なしは 腰石後へ のせる（back）／最小設置奥行までなら 芝台を 縮める（shrink）／入らない＝非推奨（lv 2・short）
   function wakuJudge(wk, nd){

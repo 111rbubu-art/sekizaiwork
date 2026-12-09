@@ -925,7 +925,8 @@ var KM = (function(){
     function add(t, terms, cst, w){ CS.push({ t:t, a:terms, c:cst, w:w || 1 }); }
     function ovl(a, b, X){ return Math.min(a[X + '1'], b[X + '1']) - Math.max(a[X + '0'], b[X + '0']); }
     var EDGE = { x0:-Wn / 2, x1:Wn / 2, z0:-Dn / 2, z1:Dn / 2 }, EDGE0 = { x0:-S.x / 2, x1:S.x / 2, z0:-S.z / 2, z1:S.z / 2 };
-    K.forEach(function(k){ var q = p[k], o = RNG[k] || {}, fixd = kanaQ(q) || kiseiQ(q);
+    var MK0 = function(k){ var m = /^(.*)_([LR])$/.exec(k || ''); return m ? m[1] + '_' + (m[2] === 'L' ? 'R' : 'L') : k; };   // 左右の 組は 片方だけ 範囲が あれば 両方に（v0.8.211：表は 1 行で 左の 値を 見せて いた）
+    K.forEach(function(k){ var q = p[k], o = RNG[k] || RNG[MK0(k)] || {}, fixd = kanaQ(q) || kiseiQ(q);
       [['x', 'w'], ['z', 'd']].forEach(function(e){ var A = e[0], f = e[1], std = V0[k][A + '1'] - V0[k][A + '0'], lo = o.min && +o.min[f] > 0 ? +o.min[f] : null, hi = o.max && +o.max[f] > 0 ? +o.max[f] : null;
         if (fixd || o.fix) { lo = hi = std; } else { if (lo == null) lo = Math.min(std, hi != null ? hi : std); if (hi == null) hi = Math.max(std, lo); }
         if (Math.abs(hi - lo) < 0.5) add('eq', [[k, A + '1', 1], [k, A + '0', -1]], lo, 1);
@@ -1017,7 +1018,7 @@ var KM = (function(){
       [['x', 'rx', RX], ['z', 'rz', RZ]].forEach(function(e){ var r = ru[e[1]], D = dl[e[0]]; if (!e[2].test(r || '')) return; m[e[0]] = r === 'G' ? { s:0, g:D } : { s:D * RF[r], g:0 }; }); });
     // 大きさの 範囲（v0.8.206・本人「最小・最大が 空欄なら 不変、最大だけ なら 標準〜最大」）：ts.range.strict の とき 伸びる 向きに 範囲が 無い 石は 伸びず 中心で 動く
     var STR = !!(ts.range && ts.range.strict), RNG0 = (ts.range && ts.range.parts) || {};
-    function lim(k, f, cur, up){ var R = RNG0[k] || {}, v = up ? R.max && +R.max[f] : R.min && +R.min[f]; if (R.fix) return cur; return v > 0 ? v : STR ? cur : null; }
+    function lim(k, f, cur, up){ var mk = /^(.*)_([LR])$/.exec(k), R = RNG0[k] || (mk && RNG0[mk[1] + '_' + (mk[2] === 'L' ? 'R' : 'L')]) || {}, v = up ? R.max && +R.max[f] : R.min && +R.min[f]; if (R.fix) return cur; return v > 0 ? v : STR ? cur : null; }
     ks.forEach(function(k){ if (!mv[k]) return; var m = null;
       [['x', 'w'], ['z', 'd']].forEach(function(e){ var A = e[0], D = dl[A], g = mv[k][A] && mv[k][A].g; if (!D || !mv[k][A]) return; var cur = B[k][A + '1'] - B[k][A + '0'], L = lim(k, e[1], cur, D > 0);
         if (g && L != null && Math.abs(L - cur) < 0.5) { m = m || (mv[k] = { x:mv[k].x, z:mv[k].z }); m[A] = { s:m[A].s + m[A].g / 2, g:0 }; }

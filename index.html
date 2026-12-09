@@ -8277,7 +8277,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.694';
+var APP_VERSION = 'v1.9.695';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -34109,6 +34109,103 @@ document.addEventListener('input', function (e) {
   if (t.id === 'ni-zip' || t.id === 'nk-zip' || (f && t.classList.contains('edit-field') && (f === '郵便番号' || f === 'Zipcode') && _zipPairOf(t))) _zipAuto(t);
 });
 
+/* ───── **住所1 から 郵便番号を 入れる**（v1.9.695。本人「住所1から郵便番号へも行けますか？」）
+   ・郵便番号の ラベルに［住所1から入力］。押した ときだけ（自動では しない）
+   ・外へ 送るのは 住所1 の 町名まで（番地・数字より 後ろは 切る。名前は 送らない）。postcode.teraren.com の 公開 API
+   ・候補が いくつも ある ときは 下に 並べて 選ぶ。郵便番号に 入っている ときは 確かめて から 変える */
+var ADDR_ZIP_PAIRS = { '郵便番号': '住所1', 'Zipcode': 'address_xff11_' };
+function _addrCut(s) {
+  s = String(s || '').replace(/[\s　]/g, '');
+  s = s.replace(/[0-9０-９一二三四五六七八九十〇]+丁目.*$/, '').replace(/[0-9０-９\-－−ー‐].*$/, '').replace(/(番地|番|号).*$/, '');
+  return s;
+}
+function _addrNorm(s) { return String(s || '').replace(/[\s　]/g, '').replace(/ヶ/g, 'ケ').replace(/之/g, 'ノ'); }
+function _addrSplit(a) {
+  var m = a.match(/^(東京都|北海道|京都府|大阪府|.{2,3}県)?(.+?郡.+?[町村]|.+?市.+?区|.+?[市区町村])?(.*)$/);
+  return m ? { pref: m[1] || '', city: m[2] || '', town: m[3] || '' } : { pref: '', city: '', town: a };
+}
+function _addrLookup(addr) {
+  var a = _addrCut(addr); if (!a) return Promise.resolve([]);
+  var sp = _addrSplit(a);
+  var q = sp.town || sp.city || a;
+  var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var tm = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : null;
+  return fetch('https://postcode.teraren.com/postcodes.json?per=100&s=' + encodeURIComponent(q), { credentials: 'omit', signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) {
+      if (tm) clearTimeout(tm);
+      if (!Array.isArray(j)) return null;
+      var na = _addrNorm(a), seen = {}, out = [];
+      j.forEach(function (x) {
+        var sub = /以下に掲載がない場合/.test(x.suburb || '') ? '' : String(x.suburb || '').replace(/（.*$/, '');
+        var full = _addrNorm((x.prefecture || '') + (x.city || '') + sub);
+        var pc = _addrNorm((x.prefecture || '') + (x.city || ''));
+        var ok = sp.pref ? (na.indexOf(full) === 0 || (full.indexOf(na) === 0 && na.length > pc.length))
+                         : (na.indexOf(_addrNorm((x.city || '') + sub)) === 0 || _addrNorm((x.city || '') + sub).indexOf(na) === 0);
+        if (!ok || seen[x.new]) return;
+        seen[x.new] = 1;
+        out.push({ zip: String(x.new), addr: (x.prefecture || '') + (x.city || '') + (x.suburb || ''), len: full.length });
+      });
+      out.sort(function (p, q2) { return q2.len - p.len; });
+      /* いちばん 長く 合う もの（町名まで 合う）が 1 つなら それ だけ */
+      if (out.length > 1 && out[0].len > out[1].len) out = [out[0]];
+      return out;
+    })
+    .catch(function () { if (tm) clearTimeout(tm); return null; });
+}
+function _zipSetVal(el, v) {
+  el.value = v;
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  /* input は 自動の 住所入れを 起こすので、編集の 覚えだけ 直す */
+  var id = el.getAttribute('data-id'), f = el.getAttribute('data-field');
+  if (id && f && typeof setEdit === 'function') { setEdit(id, f, v); if (typeof saveEditsToStorage === 'function') saveEditsToStorage(); }
+}
+function _zipFmt(z) { return z.slice(0, 3) + '-' + z.slice(3); }
+function _addrZipClose() { var o = document.getElementById('addr2zip-pop'); if (o) o.remove(); }
+function addrToZipBtn(btn) {
+  var wrap = btn.closest('div');
+  var zipEl = wrap && wrap.querySelector('input');
+  if (!zipEl) return;
+  var addrEl = null;
+  if (zipEl.id === 'ni-zip') addrEl = document.getElementById('ni-addr1');
+  else if (zipEl.id === 'nk-zip') addrEl = document.getElementById('nk-addr1');
+  else {
+    var af = ADDR_ZIP_PAIRS[zipEl.getAttribute('data-field')];
+    if (af) addrEl = document.querySelector('.edit-field[data-id="' + zipEl.getAttribute('data-id') + '"][data-field="' + af + '"]');
+  }
+  var addr = addrEl ? addrEl.value.trim() : '';
+  if (!_addrCut(addr)) { alert('住所1 を 先に 入れて ください（町名まで）'); if (addrEl) addrEl.focus(); return; }
+  _addrZipClose();
+  btn.disabled = true;
+  _addrLookup(addr).then(function (list) {
+    btn.disabled = false;
+    if (list === null) { alert('郵便番号を 取れません でした（通信）。手で 入れて ください'); return; }
+    if (!list.length) { alert('「' + _addrCut(addr) + '」の 郵便番号は 見つかりません'); return; }
+    var put = function (z) {
+      var cur = _zipDigits(zipEl.value);
+      if (cur && cur !== z && !confirm('郵便番号を ' + _zipFmt(cur) + ' から ' + _zipFmt(z) + ' に 変えますか？')) return;
+      _zipSetVal(zipEl, _zipFmt(z));
+      _addrZipClose();
+    };
+    if (list.length === 1) { put(list[0].zip); return; }
+    /* 候補を 郵便番号の 欄の 下に 並べる */
+    var pop = document.createElement('div');
+    pop.id = 'addr2zip-pop'; pop.className = 'addr2zip-pop';
+    pop.innerHTML = '<div class="a2z-h">どれですか？<span class="a2z-x" title="閉じる">✕</span></div>' +
+      list.slice(0, 12).map(function (x, i) { return '<button type="button" data-i="' + i + '"><b>' + _zipFmt(x.zip) + '</b> ' + _esc(x.addr) + '</button>'; }).join('') +
+      (list.length > 12 ? '<div class="a2z-more">ほか ' + (list.length - 12) + ' 件。住所1 を 町名まで 入れると しぼれます</div>' : '');
+    pop.addEventListener('click', function (e) {
+      if (e.target.closest('.a2z-x')) { _addrZipClose(); return; }
+      var b = e.target.closest('button[data-i]'); if (b) put(list[+b.getAttribute('data-i')].zip);
+    });
+    wrap.style.position = wrap.style.position || 'relative';
+    wrap.appendChild(pop);
+  });
+}
+function addrZipBtnHtml() {
+  return '<button type="button" class="zip2addr-btn" onclick="event.preventDefault();event.stopPropagation();addrToZipBtn(this)" title="住所1 から 郵便番号を 入れます">住所1から入力</button>';
+}
+
 var NO_TODAY_FIELDS = ['納骨日', '_x7d0d__x671f__xff08__x7d0d__x9a'];
 
 function efld(label, itemId, field, val, wide, multiline, span, labelToday) {
@@ -34150,7 +34247,7 @@ function efld(label, itemId, field, val, wide, multiline, span, labelToday) {
     } else {
       inputHtml = '<input class="edit-field" type="text" data-id="' + itemId + '" data-field="' + field + '" value="' + (currentVal||'').replace(/"/g,'&quot;') + '">';
     }
-    return '<div class="' + cls + '">' + labelTodayBtn + '<label class="edit-label" title="' + _esc(label) + '">✏️ ' + label + (ZIP_ADDR_PAIRS[field] ? zipAddrBtnHtml() : '') + '</label>' + inputHtml + '</div>';
+    return '<div class="' + cls + '">' + labelTodayBtn + '<label class="edit-label" title="' + _esc(label) + '">✏️ ' + label + (ZIP_ADDR_PAIRS[field] ? zipAddrBtnHtml() : '') + (ADDR_ZIP_PAIRS[field] ? addrZipBtnHtml() : '') + '</label>' + inputHtml + '</div>';
   } else {
     var dispVal = AMOUNT_FIELDS.indexOf(field) >= 0 ? fmtAmount(field, currentVal) : currentVal;
     var edited = localEdits[itemId] && localEdits[itemId][field] !== undefined && localEdits[itemId][field] !== val;
@@ -37638,6 +37735,7 @@ function openImageViewer(imgs, startIdx) {
 .ni-sec-hdr.orange{background:#8a4a00}
 .ni-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ni-full{grid-column:1/-1}
+.addr2zip-pop{position:absolute;left:0;right:0;top:100%;z-index:50;background:#fff;border:1px solid #b5d4f4;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.15);padding:4px;max-height:260px;overflow:auto}.addr2zip-pop .a2z-h{font-size:11px;color:#185fa5;padding:2px 4px 4px;display:flex;justify-content:space-between}.addr2zip-pop .a2z-x{cursor:pointer;color:#888}.addr2zip-pop button{display:block;width:100%;text-align:left;border:none;background:none;padding:5px 6px;font-size:12px;cursor:pointer;font-family:inherit;border-radius:4px}.addr2zip-pop button:hover{background:#eef5fd}.addr2zip-pop .a2z-more{font-size:10px;color:#888;padding:3px 6px}
 .zip2addr-btn{margin-left:8px;padding:1px 7px;font-size:10px;font-weight:500;line-height:1.5;color:#185fa5;background:#eef5fd;border:1px solid #b5d4f4;border-radius:10px;cursor:pointer;font-family:inherit;vertical-align:1px}.zip2addr-btn:hover{background:#dcebfb}.zip2addr-btn:disabled{opacity:.5;cursor:wait}.zip2addr-btn.zw{color:#b45309;background:#fff4e5;border-color:#f5b971}.zip2addr-btn.zng{color:#999;background:#f4f4f4;border-color:#ddd}
 .ni-lbl{font-size:11px;color:#185fa5;font-weight:500;display:block;margin-bottom:3px}
 .ni-req{color:#c00}
@@ -37751,7 +37849,7 @@ function openImageViewer(imgs, startIdx) {
         <span class="ni-sec-hdr orange">📮 資料郵送先</span>
         <div class="ni-grid">
           <div>
-            <label class="ni-lbl">郵便番号</label>
+            <label class="ni-lbl">郵便番号<button type="button" class="zip2addr-btn" onclick="addrToZipBtn(this)" title="住所1 から 郵便番号を 入れます">住所1から入力</button></label>
             <input id="ni-zip" class="ni-inp" type="text" placeholder="000-0000">
           </div>
           <div>
@@ -37975,7 +38073,7 @@ function openImageViewer(imgs, startIdx) {
             <input id="nk-tel" class="ni-inp" type="tel" placeholder="03-0000-0000">
           </div>
           <div>
-            <label class="ni-lbl">郵便番号</label>
+            <label class="ni-lbl">郵便番号<button type="button" class="zip2addr-btn" onclick="addrToZipBtn(this)" title="住所1 から 郵便番号を 入れます">住所1から入力</button></label>
             <input id="nk-zip" class="ni-inp" type="text" placeholder="000-0000">
           </div>
           <div></div>

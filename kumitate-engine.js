@@ -970,9 +970,9 @@ var KM = (function(){
     // 座標の 伸ばし方 F（段の 範囲の 中で 比例・段より 先は 全部）で、段の 石は 伸び、ほかの 石は 中心の 動きで 動く（決まりで 左・中・右に 付く 石は そのまま）
     var ORD = (!st.noRule && ts.range && ts.range.order) || {}, RNG = (ts.range && ts.range.parts) || {};
     [['x', 'w', 'rx'], ['z', 'd', 'rz']].forEach(function(e){ var A = e[0], f = e[1], O = ORD[A], D = dl[A]; if (STR && !(O && /^(seq|ratio)$/.test(O.mode))) O = Object.assign({}, O, { mode:'seq' }); if (!O || !/^(seq|ratio)$/.test(O.mode) || !D) return;
-      var used = {}, G = (O.g || []).map(function(L){ return (L || []).filter(function(k){ return mv[k] && B[k] && !(lim(k, f, B[k][A + '1'] - B[k][A + '0'], D > 0) != null && Math.abs(lim(k, f, B[k][A + '1'] - B[k][A + '0'], D > 0) - (B[k][A + '1'] - B[k][A + '0'])) < 0.5) && !used[k] && (used[k] = 1); }); }).filter(function(L){ return L.length; }), W0 = [];
+      var used = {}, G = (O.g || []).map(function(L){ return (L || []).filter(function(k){ return mv[k] && B[k] && B[k].y0 <= 1 && !(lim(k, f, B[k][A + '1'] - B[k][A + '0'], D > 0) != null && Math.abs(lim(k, f, B[k][A + '1'] - B[k][A + '0'], D > 0) - (B[k][A + '1'] - B[k][A + '0'])) < 0.5) && !used[k] && (used[k] = 1); }); }).filter(function(L){ return L.length; }), W0 = [];
       (O.g || []).forEach(function(L, i){ if ((L || []).some(function(k){ return mv[k] && B[k]; })) W0.push(+((O.w || [])[i]) || 0); });
-      ks.forEach(function(k){ if (used[k] || !mv[k] || !mv[k][A] || !mv[k][A].g) return; used[k] = 1;   // 段に 無い 伸びる 石は 後ろに 足す（重なる 範囲は 同じ 段）
+      ks.forEach(function(k){ if (used[k] || !mv[k] || !mv[k][A] || !mv[k][A].g || B[k].y0 > 1) return; used[k] = 1;   // 段は 地面の 石だけ（v0.8.207：上の 石は 下の 伸びに 合わせて 伸びる）。段に 無い 伸びる 石は 後ろに 足す（重なる 範囲は 同じ 段）
         var hit = G.filter(function(L){ return L.some(function(j){ return ov(B[k], B[j], A) > 1; }); })[0]; if (hit) hit.push(k); else { G.push([k]); W0.push(0); } });
       if (!G.length) { if (STR) chg.push((A === 'z' ? '奥行' : '間口') + 'に 伸びる 部材が ない（' + r1(D) + ' mm 合わない。範囲を 入れる）'); return; }
       var rg = G.map(function(L){ return { lo:Math.min.apply(null, L.map(function(k){ return B[k][A + '0']; })), hi:Math.max.apply(null, L.map(function(k){ return B[k][A + '1']; })),
@@ -982,7 +982,7 @@ var KM = (function(){
       else { rg.forEach(function(r){ var t = Math.min(left, r.cap); r.g = sg * t; left -= t; }); if (left > 0.05) rg[rg.length - 1].g += sg * left; }   // 最後の 段は 最大を 越えても 残りを（範囲の ✕ が 出る）
       function F(z){ var t = 0; rg.forEach(function(r){ t += r.g * Math.max(0, Math.min(1, (z - r.lo) / Math.max(1, r.hi - r.lo))); }); return t; }
       ks.forEach(function(k){ if (!mv[k]) return; var ru = RU[k], b = B[k]; if (ru && /^[LCRFB]$/.test(ru[e[2]] || '')) return;
-        var m = mv[k] = Object.assign({}, mv[k]), inG = G.some(function(L){ return L.indexOf(k) >= 0; });
+        var m = mv[k] = Object.assign({}, mv[k]), inG = G.some(function(L){ return L.indexOf(k) >= 0; }) || (B[k].y0 > 1 && mv[k][A] && mv[k][A].g);
         m[A] = inG ? { s:r1(F(b[A + '0'])), g:r1(F(b[A + '1']) - F(b[A + '0'])) } : { s:r1(F((b[A + '0'] + b[A + '1']) / 2)), g:0 }; });
       chg.push((A === 'z' ? '奥行' : '間口') + 'の 伸びを ' + (O.mode === 'seq' ? '順番に' : '比率で') + '：' + rg.map(function(r, i){ return G[i].map(function(k){ return p[k].name || k; })[0] + ' ' + r1(r.g); }).join('・'));
     });

@@ -291,7 +291,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       if (wk.wmin) [-1, 1].forEach(function(sg){ var x = wcx + sg * wk.wmin / 2, z0 = wk.ext ? Math.min(wk.z0, wk.ext.z0) : wk.z0, z1 = wk.ext ? Math.max(wk.z1, wk.ext.z1) : wk.z1;   // 横の 最小＝細い 点線（v0.8.187）
         var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, wy, z0), new THREE.Vector3(x, wy, z1)]), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:10, gapSize:12, depthTest:false }));
         ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); });
-      var wl = textSprite('石塔設置枠 ' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W) + '×' + Math.round(wk.D) + (wk.ext ? (wk.rule ? '（最大 ' : '（腰石後まで ') + Math.round(wk.ext.D) + '）' : ''), '#fff7ed', '#c2410c');
+      var wl = textSprite('石塔設置枠 間口 ' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W) + ' × 奥行 ' + Math.round(wk.D) + (wk.ext && wk.ext.D > wk.D + 0.5 ? '〜' + Math.round(wk.ext.D) : ''), '#fff7ed', '#c2410c');
       wl.center.set(0.5, 0); wl.position.set(wcx, wy + 10, wk.z1 - 30); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
     }
     // 塔婆設置位置（v0.8.221）：緑の 破線。塔婆が 無い ときは 奥行 0 の 線

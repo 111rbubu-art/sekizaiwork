@@ -338,7 +338,7 @@ var KM = (function(){
     Object.keys(p).forEach(function(k){ p0[k] = { w:p[k].w, d:p[k].d, h:p[k].h }; });   // きまりで 大きさが 変わったかを 見る ため（v0.8.25）
     stretchSets(data, st, p, notes);
     var ff = fitFence(data, st, p, ng);
-    var chg = []; towerFit(data, st, p, chg); fenceManual(data, st, p); var kdy = karotoRule(data, st, p, chg); jointFence(data, st, p, chg);
+    var chg = []; towerFit(data, st, p, chg, ng); fenceManual(data, st, p); var kdy = karotoRule(data, st, p, chg); jointFence(data, st, p, chg);
     fitHitNg(ff, p, ng);
     placeOnSet(data, st, p, ff, kdy);
     var early = preTower(st, p);
@@ -763,7 +763,7 @@ var KM = (function(){
       var ax = q.at.x <= 1 ? 'L' : q.at.x + q.w >= W - 1 ? 'R' : 'C', az = q.at.z <= 1 ? 'F' : q.at.z + q.d >= D - 1 ? 'B' : q.at.z + q.d / 2 > D / 2 ? 'B' : 'F';
       out.parts[q.key] = { w:o.w != null ? !!o.w : q.w >= W / 2, d:o.d != null ? !!o.d : q.d >= D / 2, h:o.h != null ? !!o.h : (!(q.at.y > 0) && q.h >= H - 40),
         ax:/^[LCR]$/.test(o.ax) ? o.ax : ax, az:/^[FCB]$/.test(o.az) ? o.az : az, min:clone(o.min || {}), max:clone(o.max || {}), rx:RX.test(o.rx) ? o.rx : '', rz:RZ.test(o.rz) ? o.rz : '' };
-    out.rule = { step:!(f.rule && f.rule.step === false), floor:!(f.rule && f.rule.floor === false) };   // 全体の 決まり（v0.8.183）：奥行は 階段で 受ける・間口は 床で 受ける
+    var on = function(n){ return !!(f.rule && f.rule[n + 'On'] === true); }; out.rule = { step:on('step'), floor:on('floor'), stepOn:on('step'), floorOn:on('floor') };   // step／floor は 前の 既定（true）が SP の セットに 書き込まれて いる ので 見ない（stepOn／floorOn＝本人が 入れた もの）   // 全体の 決まり（v0.8.183）：奥行は 階段で 受ける・間口は 床で 受ける。v0.8.220 本人「決まりが 無ければ 動かさない」→ 入れた ときだけ（前は 既定 ON）
     });
     return out;
   }
@@ -818,7 +818,10 @@ var KM = (function(){
     var b0 = {}, b1 = {}, kana = [], floor = [];   // セットの 座標（左・前・下）での 箱：図面の まま／いま
     // ── 奥行の 増減は 階段（前の 石）で 受ける（2026-12-04 本人「1B」。例 1705 → 1805 なら 階段が ＋100）──
     // 地面に 置く 前の 階段が ある 外柵だけ：階段の 奥行が 伸び、階段を またぐ 石（腰石横）も 同じ だけ 伸び、階段より 後ろの 石は 後ろへ 動く。中（石塔設置枠）の 奥行は 変わらない
-    var stepBack = null, NR = !!st.noRule, RL = F.rule || { step:true, floor:true };   // NR＝部材ごとの 決まりを 見ない（自動の 中身を 調べる とき）
+    var stepBack = null, NR = !!st.noRule, RL = NR ? { step:true, floor:true } : F.rule || { step:false, floor:false }, GROW = { x:0, z:0 };   // NR＝前の 自動（自動の 中身を 調べる とき）
+    // v0.8.220（2026-12-10 本人「決まり事 無しで 試すで 動いて しまう」）：決まり（rx／rz・幅／奥行の 最小・最大）が 無い 石は 伸びず、外柵の 真ん中に ついて 動く（外柵は 標準の まま 真ん中）。伸びる 石が 無い 向きは ✕
+    function hasR(fl, A){ var f = A === 'x' ? 'w' : 'd'; return !!((A === 'x' ? fl.rx : fl.rz) || (fl.min && +fl.min[f] > 0) || (fl.max && +fl.max[f] > 0)); }   // 前の ☑ w／d・ax／az は 既定が セットに 書き込まれて いる ので 決まりと 見ない
+    function noR(fl, A){ return !NR && !hasR(fl || {}, A); }   // NR＝部材ごとの 決まりを 見ない（自動の 中身を 調べる とき）
     if (RL.step !== false) Object.keys(v.parts || {}).forEach(function(k){ var q = p[k], o = v.parts[k]; if (!q || !q.setAt || !/^階段/.test(q.name || '') || (q.setAt.y || 0) > 0.5 || q.setAt.z > 1) return;
       stepBack = Math.max(stepBack == null ? 0 : stepBack, q.setAt.z + o.d); });
     function zStep(k, a, o){ var z0 = a.z, z1 = a.z + o.d;
@@ -830,7 +833,9 @@ var KM = (function(){
       var mv = fitMove(F, fs.size, k, { x:a.x, y:a.y, z:a.z, w:q.w, d:q.d });
       if (fl.rz && !NR) { if (fl.rz === 'G') d += dD; else z += dD * RF[fl.rz]; }   // 決まり（v0.8.182）
       else if (stepBack != null) { var zs = zStep(k, a, o); z += zs.z; d += zs.d; }
-      else if (fl.d) d += dD; else z += dD * mv.fz;
+      else if (noR(fl, 'z')) z += dD / 2;   // 決まり なし：伸びず 真ん中に（v0.8.220）
+      else if (fl.d || (!NR && ((fl.min && +fl.min.d > 0) || (fl.max && +fl.max.d > 0)))) d += dD; else z += dD * mv.fz;
+      if (d - q.d > 0.5 || d - q.d < -0.5) GROW.z = 1;
       if (fl.h) h += dH; else if (mv.y) y += dH;
       if (dW || dD || dH) p[k] = Object.assign({}, q, { w:r1(w), d:r1(d), h:r1(h), offX:r1(x - c.W / 2), offY:r1(y), offZ:r1(c.D / 2 - (z + d)) });
       b1[k] = { x0:x, x1:x + w, y0:y, y1:y + h, z0:z, z1:z + d }; }
@@ -842,7 +847,9 @@ var KM = (function(){
       if (/^敷石/.test(q.name || '') && (!fl.rx || NR) && RL.floor !== false) { floor.push(k); return; }   // 中の 床（敷石）は 両隣の 石が 決まって から
       var mv = fitMove(F, fs.size, k, { x:a.x, y:a.y, z:a.z, w:q.w, d:q.d });
       if (fl.rx && !NR) { if (fl.rx === 'G') w += dW; else x += dW * RF[fl.rx]; }   // 決まり（v0.8.182）
-      else if (fl.w) w += dW; else x += dW * mv.fx;
+      else if (noR(fl, 'x')) x += dW / 2;   // 決まり なし：伸びず 真ん中に（v0.8.220）
+      else if (fl.w || (!NR && ((fl.min && +fl.min.w > 0) || (fl.max && +fl.max.w > 0)))) w += dW; else x += dW * mv.fx;
+      if (w - q.w > 0.5 || w - q.w < -0.5) GROW.x = 1;
       place(k, x, w);
     });
     // ── 間口の 増減は 外柵の 中の 床で 受ける（2026-12-04 本人。砂利の 外柵は 砂利、敷石の 外柵は 敷石が 広がる）──
@@ -853,7 +860,9 @@ var KM = (function(){
         if (gl >= -0.5 && gl <= 20 && (m[0] == null || gl < m[0].g)) m[0] = { g:gl, d:S1.x1 - S0.x1 };
         if (gr >= -0.5 && gr <= 20 && (m[1] == null || gr < m[1].g)) m[1] = { g:gr, d:S1.x0 - S0.x0 }; });
       var m0 = m[0] ? m[0].d : (B.x0 < fs.size.W / 2 ? 0 : dW), m1 = m[1] ? m[1].d : (B.x1 > fs.size.W / 2 ? dW : 0);
-      place(k, a.x + m0, q.w + m1 - m0); });
+      if (Math.abs(m1 - m0) > 0.5) GROW.x = 1; place(k, a.x + m0, q.w + m1 - m0); });
+    if (!NR) { if (Math.abs(dW) > 0.5 && !GROW.x) ng.push(v.label + '：間口 ' + (dW > 0 ? '+' : '') + dW + ' mm 合わない（伸びる 決まりの 石が ない。決まりを 入れる）');
+      if (Math.abs(dD) > 0.5 && !GROW.z) ng.push(v.label + '：奥行 ' + (dD > 0 ? '+' : '') + dD + ' mm 合わない（伸びる 決まりの 石が ない。決まりを 入れる）'); }
     // 階段の 奥行に 最小（2026-12-04 本人 150）。下回れば ✕
     var smin = jointOf(st).stepMin;
     if (stepBack != null) Object.keys(v.parts || {}).forEach(function(k){ var q = p[k]; if (!q || !/^階段/.test(q.name || '') || !b1[k] || b1[k].z0 > 1) return;
@@ -990,7 +999,7 @@ var KM = (function(){
       p[k] = Object.assign({}, q, { w:Math.abs(gw) >= 0.5 ? w : q.w, d:Math.abs(gd) >= 0.5 ? d : q.d, offX:r1(x.x0), offZ:r1(x.z0) }, (Math.abs(gw) >= 0.5 || Math.abs(gd) >= 0.5) ? { tfg:{ w:gw, d:gd } } : {}); });
     return out;
   }
-  function towerFit(data, st, p, chg){
+  function towerFit(data, st, p, chg, ng){
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], fen = !!(f && f.set);   // 外柵の セットが ある ときは 外柵（fitFence）が 合わせる
     var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set; if (!ts || !ts.size) return null;
     // 外柵の 中では 石塔設置枠に 入らない ときだけ 奥行を 縮める（st.wfit[セットの id].D。枠より 小さい 石塔は 伸ばさない。2026-12-05 本人）
@@ -1005,7 +1014,14 @@ var KM = (function(){
       B[k] = { x0:a.x - E.x0, x1:a.x + o.w - E.x0, y0:a.y || 0, y1:(a.y || 0) + o.h, z0:a.z - E.z0, z1:a.z + o.d - E.z0 }; ks.push(k);
       if (B[k].y0 <= 1 && !kanaQ(q) && !kiseiQ(q) && (B[k].x0 <= 1 || B[k].x1 >= S.x - 1 || B[k].z0 <= 1 || B[k].z1 >= S.z - 1)) ring[k] = 1; });
     function ov(a, b, X){ return Math.min(a[X + '1'], b[X + '1']) - Math.max(a[X + '0'], b[X + '0']); }
-    if (!fen && ts.range && ts.range.strict && !st.noRule && (dl.x || dl.z)) { return towerSolve(v, ts, B, ks, ring, S, c, p, chg); }   // v0.8.210 条件で 自動（伸ばす 順番は 使わない）
+    if (!fen && ts.range && ts.range.strict && !st.noRule && (dl.x || dl.z)) { return towerSolve(v, ts, B, ks, ring, S, c, p, chg); }
+    // v0.8.220（2026-12-10 本人「決まり事 無しで 試すで 動いて しまう。決まりが 無ければ 動かさない」）：範囲も 部材ごとの 決まり（rx／rz）も 無い 石塔は 伸ばさず 敷地の 真ん中へ。合わない 分は ✕
+    var RU0 = (ts.range && ts.range.parts) || {};
+    if (!fen && !st.noRule && (dl.x || dl.z) && !Object.keys(RU0).some(function(k){ var o = RU0[k] || {}; return o.rx || o.rz || o.fix || (o.min && Object.keys(o.min).length) || (o.max && Object.keys(o.max).length); })) {
+      ks.forEach(function(k){ var q = p[k], b = B[k]; p[k] = Object.assign({}, q, { offX:r1(b.x0 + dl.x / 2 - c.W / 2), offZ:r1(c.D / 2 - (b.z0 + dl.z / 2 + q.d)) }); });
+      if (ng) { if (Math.abs(dl.x) > 0.5) ng.push((v.label || '石塔') + '：間口 ' + (dl.x > 0 ? '+' : '') + dl.x + ' mm 合わない（伸びる 決まりの 石が ない。決まりを 入れる）');
+        if (Math.abs(dl.z) > 0.5) ng.push((v.label || '石塔') + '：奥行 ' + (dl.z > 0 ? '+' : '') + dl.z + ' mm 合わない（伸びる 決まりの 石が ない。決まりを 入れる）'); }
+      return null; }   // v0.8.210 条件で 自動（伸ばす 順番は 使わない）
     var mv = {};   // 鍵 → { x:{ s:ずれ, g:伸び }, z:{…} }
     Object.keys(ring).forEach(function(k){ var b = B[k], m = mv[k] = {};
       ['x', 'z'].forEach(function(A){ var O = A === 'x' ? 'z' : 'x', D = dl[A], lo = b[A + '0'] <= 1, hi = b[A + '1'] >= S[A] - 1;

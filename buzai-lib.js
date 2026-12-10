@@ -242,6 +242,27 @@
       if (e && it.modified && e.__mod === it.modified) ok.push({ it:it, id:id, e:e }); else get.push({ it:it, id:id }); });
     Object.keys(ix.parts).forEach(function(id){ if (!have[id]) { delete ix.parts[id]; gone++; } });
     return { ok:ok, get:get, gone:gone }; }
-  root.BL = { lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, notStone:notStone, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow, mhKey:mhKey, idxLite:idxLite, idxPart:idxPart, idxRead:idxRead, idxWrite:idxWrite, idxPlan:idxPlan };
+  // ── 足した 枠の 鍵を 種類ごとに 分ける（v0.8.222・2026-12-10 本人「石塔を 設置したら 塔婆が 勝手に 移動」）──
+  // 石塔と 外柵の セットが どちらも add_1_L など 同じ 鍵を 持つと、モデリングで 1 つに まとまり（後の 外柵が 勝つ）、石塔を 置く 動きが 外柵の 塔婆柱に かかって いた。
+  // 足す 鍵の 頭：石塔＝add_、外柵＝fadd_、ほか＝種類の 頭文字＋add_。前の セットの add_ は migKeys で 付け替え（セットの 中の 参照も）
+  function addPre(kind){ return !kind || kind === 'tower' ? 'add_' : kind === 'fence' ? 'fadd_' : String(kind).charAt(0) + 'add_'; }
+  function migKeys(S){ if (!S || !S.slots || !S.kind || S.kind === 'tower') return false; var P = addPre(S.kind), M = {}, used = {};
+    S.slots.forEach(function(sl){ used[sl.key] = 1; });
+    S.slots.forEach(function(sl){ var m = /^add_(\d+)(_[LR])?$/.exec(sl.key || ''); if (!m) return; var n = +m[1], nk = P + n + (m[2] || '');
+      if (used[nk]) { var base = m[1]; while (used[P + n] || used[P + n + '_L']) n++; nk = P + n + (m[2] || ''); }
+      M[sl.key] = nk; });
+    // 左右の 組は 同じ 番号に（_L が 先に 番号を 決めた ときは _R も 合わせる）
+    Object.keys(M).forEach(function(k){ var m = /^(add_\d+)_R$/.exec(k); if (m && M[m[1] + '_L']) M[k] = M[m[1] + '_L'].replace(/_L$/, '_R'); });
+    if (!Object.keys(M).length) return false;
+    var R = function(k){ return M[k] || k; };
+    S.slots.forEach(function(sl){ if (M[sl.key]) { used[M[sl.key]] = 1; sl.key = M[sl.key]; } });
+    var rk = function(o){ if (!o || typeof o !== 'object') return o; var n = {}; Object.keys(o).forEach(function(k){ n[R(k)] = o[k]; }); return n; };
+    if (S.fit && S.fit.parts) S.fit.parts = rk(S.fit.parts);
+    if (S.range) { if (S.range.parts) S.range.parts = rk(S.range.parts); var O = S.range.order; if (O) Object.keys(O).forEach(function(A){ if (O[A] && O[A].g) O[A].g = O[A].g.map(function(L){ return (L || []).map(R); }); }); }
+    (S.cons || []).forEach(function(c){ if (c.a && c.a.k) c.a.k = R(c.a.k); if (c.b && c.b.k) c.b.k = R(c.b.k); });
+    var W = S.waku; if (W) { if (W.front) W.front = R(W.front); var fx = function(e){ if (!e) return; ['a', 'b'].forEach(function(x){ if (e[x] && e[x].k) e[x].k = R(e[x].k); }); };
+      if (W.e) Object.keys(W.e).forEach(function(k){ fx(W.e[k]); }); (W.c || []).forEach(fx); if (W.toba) ['F', 'B'].forEach(function(x){ if (W.toba[x] && W.toba[x].k) W.toba[x].k = R(W.toba[x].k); }); }
+    return true; }
+  root.BL = { addPre:addPre, migKeys:migKeys, lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, notStone:notStone, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow, mhKey:mhKey, idxLite:idxLite, idxPart:idxPart, idxRead:idxRead, idxWrite:idxWrite, idxPlan:idxPlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.BL;
 })(typeof window !== 'undefined' ? window : this);

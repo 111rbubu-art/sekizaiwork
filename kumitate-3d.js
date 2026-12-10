@@ -515,8 +515,15 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([A, B]), new THREE.LineBasicMaterial({ color:col, depthTest:false })); ln.renderOrder = 1000; msG.add(ln);
       if (m.leg) { var dl = new THREE.LineDashedMaterial({ color:0x64748b, dashSize:20, gapSize:14, depthTest:false }), P = [A, new THREE.Vector3(B.x, A.y, A.z), new THREE.Vector3(B.x, A.y, B.z), B];   // X・Z・Y の 足（点線）
         var lg = new THREE.Line(new THREE.BufferGeometry().setFromPoints(P), dl); lg.computeLineDistances(); lg.renderOrder = 999; msG.add(lg); }
-      msG.add(pts([A, B], m.color || '#e07a1f', 12, false));
-      if (m.text) { var sp = textSprite(m.text, m.color || '#e07a1f'); sp.center.set(0.5, -0.15); sp.position.copy(A).add(B).multiplyScalar(0.5); msG.add(sp); }
+      if (m.arrows) {   // 寸法線の 矢印（v0.8.217）：短い ときは 外から 内へ 向ける
+        var dv = B.clone().sub(A), ln0 = dv.length(), u = ln0 > 0.01 ? dv.clone().divideScalar(ln0) : new THREE.Vector3(1, 0, 0), AL = 22, out = ln0 < AL * 2.2, cm = new THREE.MeshBasicMaterial({ color:col, depthTest:false });
+        var cone = function(tip, dir){ var g = new THREE.ConeGeometry(6, AL, 12); g.translate(0, -AL / 2, 0); var o = new THREE.Mesh(g, cm); o.position.copy(tip); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); o.renderOrder = 1001; msG.add(o); };
+        if (out) { cone(A, u.clone()); cone(B, u.clone().negate()); var ex = new THREE.Line(new THREE.BufferGeometry().setFromPoints([A.clone().addScaledVector(u, -AL * 2), B.clone().addScaledVector(u, AL * 2)]), new THREE.LineBasicMaterial({ color:col, depthTest:false })); ex.renderOrder = 1000; msG.add(ex); }
+        else { cone(A, u.clone().negate()); cone(B, u.clone()); } }
+      (m.ext || []).forEach(function(e){ var el = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(e[0].x, e[0].y, e[0].z), new THREE.Vector3(e[1].x, e[1].y, e[1].z)]), new THREE.LineBasicMaterial({ color:new THREE.Color(e[2] || m.color || '#e07a1f'), depthTest:false })); el.renderOrder = 1000; msG.add(el); });
+      if (!m.noPts) msG.add(pts([A, B], m.color || '#e07a1f', 12, false));
+      (m.rects || []).forEach(function(r){ var lm = new THREE.LineDashedMaterial({ color:new THREE.Color(r.color), dashSize:16, gapSize:10, depthTest:false }), rl = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(r.p.map(function(q){ return new THREE.Vector3(q.x, q.y, q.z); })), lm); rl.computeLineDistances(); rl.renderOrder = 998; msG.add(rl); });   // 面の 枠（隠れて いても 見える 破線・v0.8.217）
+      if (m.text) { var sp = textSprite(m.text, m.color || '#e07a1f'); sp.center.set(0.5, m.lift || -0.15); sp.position.copy(A).add(B).multiplyScalar(0.5); msG.add(sp); }
       (m.faces || []).forEach(function(f){ var rg = regionAt(f.key, f.p, f.n); if (rg) { var fm = faceMesh(rg, f.color, 0.45); msG.add(fm);
       } });
       (m.tags || []).forEach(function(t){ var sp = tagSprite(t.text, t.color); sp.position.set(t.p.x, t.p.y, t.p.z); msG.add(sp); msG.add(pts([t.p], t.color, 14, false)); });
@@ -536,10 +543,13 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     [-32, 0, 32, 64].forEach(function(o){ x.beginPath(); x.moveTo(o, 32); x.lineTo(o + 16, 32); x.lineTo(o + 32, 0); x.lineTo(o + 16, 0); x.closePath(); x.fill(); });
     STRIPE = new THREE.CanvasTexture(c); STRIPE.wrapS = STRIPE.wrapT = THREE.RepeatWrapping; STRIPE.colorSpace = THREE.SRGBColorSpace; STRIPE.center.set(0.5, 0.5); return STRIPE; }
   function textSprite(txt, bg, fg){
-    var c = document.createElement('canvas'), x = c.getContext('2d'), fs = 30; x.font = 'bold ' + fs + 'px sans-serif';
-    var tw = Math.ceil(x.measureText(txt).width) + 28; c.width = tw; c.height = fs + 22; x = c.getContext('2d'); x.font = 'bold ' + fs + 'px sans-serif';
+    var c = document.createElement('canvas'), x = c.getContext('2d'), fs = 30, LS = String(txt).split('\n'), lh = fs + 10; x.font = 'bold ' + fs + 'px sans-serif';   // 改行で 2 行（v0.8.217）
+    var tw = Math.ceil(Math.max.apply(null, LS.map(function(t){ return x.measureText(t).width; }))) + 28; c.width = tw; c.height = fs + 22 + lh * (LS.length - 1); x = c.getContext('2d'); x.font = 'bold ' + fs + 'px sans-serif';
     x.fillStyle = bg || '#b42020'; x.beginPath(); if (x.roundRect) x.roundRect(0, 0, c.width, c.height, 10); else x.rect(0, 0, c.width, c.height); x.fill();
-    x.fillStyle = fg || '#fff'; x.textBaseline = 'middle'; x.fillText(txt, 14, c.height / 2 + 1);
+    x.fillStyle = fg || '#fff'; x.textBaseline = 'middle';
+    var al = LS.length > 1 && LS.every(function(t){ return t.indexOf('：') > 0; }), cw = al ? Math.max.apply(null, LS.map(function(t){ return x.measureText(t.slice(0, t.indexOf('：'))).width; })) : 0;   // 「：」の 位置を そろえる（v0.8.217）
+    if (al) { var w2 = Math.max.apply(null, LS.map(function(t){ return x.measureText(t.slice(t.indexOf('：'))).width; })); c.width = Math.ceil(cw + w2) + 28; x = c.getContext('2d'); x.font = 'bold ' + fs + 'px sans-serif'; x.fillStyle = bg || '#b42020'; x.beginPath(); if (x.roundRect) x.roundRect(0, 0, c.width, c.height, 10); else x.rect(0, 0, c.width, c.height); x.fill(); x.fillStyle = fg || '#fff'; x.textBaseline = 'middle'; }
+    LS.forEach(function(t, i){ var y = fs / 2 + 11 + lh * i + 1; if (!al) { x.fillText(t, 14, y); return; } var k = t.indexOf('：'), hd = t.slice(0, k); x.fillText(hd, 14 + cw - x.measureText(hd).width, y); x.fillText(t.slice(k), 14 + cw, y); });
     var t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; var m = new THREE.SpriteMaterial({ map:t, depthTest:false, sizeAttenuation:false }), s = new THREE.Sprite(m);
     s.scale.set(c.width / 3600, c.height / 3600, 1); s.center.set(0.5, 0); s.renderOrder = 1000; return s;
   }

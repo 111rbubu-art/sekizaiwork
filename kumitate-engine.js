@@ -331,8 +331,25 @@ var KM = (function(){
 
   // ── まとめて 計算 ──
   // st = { sel:{tower,fence,boshi,toba,crypt}, site:{W,D,domeH,domeT,adj}, over:{部材の鍵:{w,h,d}} }
+  // ── 外柵の 中の 石塔の 設置寸法（v0.8.223・2026-12-10 本人「石塔の 設置寸法の 最小と 最大を 指定して いるので 活用して」）──
+  //   石塔の セットに 決まり（range.strict）が あれば、石塔設置枠を 石塔の 設置寸法の 最小〜最大に 収めた 大きさを 設置寸法に して 条件で 自動設計し、
+  //   枠の 真ん中・後ろに そろえて 置く。位置の 決まりの「設置寸法」も この 線（r.tsite）。枠が 最小より 狭い ときは ✕
+  function towerIn(data, st){
+    if (st.__pre || st.noRule) return null;
+    var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set;
+    if (!f || !f.set || !ts || !ts.range || !ts.range.strict) return null;
+    var pre = compute(data, Object.assign({}, st, { __pre:1 })), wk = pre.waku, E = towerExt(v, null); if (!wk || !E) return null;
+    var R = ts.range || {}, df = { W:[100, 300], D:[100, 300] }, o = { ng:[] }, LB = { W:'間口', D:'奥行' };
+    ['W', 'D'].forEach(function(A){ var g = R[A] || {}, std = E[A], lo = +g.min > 0 ? +g.min : Math.round(std - df[A][0]), hi = +g.max > 0 ? +g.max : Math.round(std + df[A][1]), w = A === 'W' ? wk.W : wk.D;
+      o[A] = r1(Math.max(lo, Math.min(hi, w)));
+      if (A === 'D' && wk.ext && wk.ext.z0 < wk.z0 - 0.5) w = Math.max(w, Math.min(o[A], r1(wk.z1 - wk.ext.z0)));   // 塔婆が 無い／最大 まで の 枠：後ろへ 広げて よい
+      if (w < lo - 0.5) o.ng.push((v.label || '石塔') + '：石塔設置枠の ' + LB[A] + ' ' + r1(w) + ' は 設置寸法の 最小 ' + lo + ' より 狭い（' + r1(lo - w) + ' mm）'); });
+    o.cx = r1((wk.x0 + wk.x1) / 2); o.zb = o.D > wk.D + 0.5 && wk.ext ? r1(Math.max(wk.ext.z0, wk.z1 - o.D)) : wk.z0; o.id = ts.id;   // ふだんは 枠の 後ろに そろえる。枠より 長い ときは 前に そろえ 後ろへ
+    o.site = { x0:r1(o.cx - o.W / 2), x1:r1(o.cx + o.W / 2), z0:r1(o.zb), z1:r1(o.zb + o.D) };
+    return o; }
   function compute(data, st){
-    var errs = [], site = st.site, notes = [], ng = [];
+    var tin = towerIn(data, st); if (tin) st = Object.assign({}, st, { __tin:tin });
+    var errs = [], site = st.site, notes = [], ng = tin ? tin.ng.slice() : [];
     var p = gather(data, st.sel), p0 = {};
     swapEarly(st, p);   // 差し替えた 形の 大きさを 先に（伸び縮み・石塔の 合わせが 差し替えた 大きさで 動く。2026-12-06 点検 3・4）
     Object.keys(p).forEach(function(k){ p0[k] = { w:p[k].w, d:p[k].d, h:p[k].h }; });   // きまりで 大きさが 変わったかを 見る ため（v0.8.25）
@@ -377,7 +394,7 @@ var KM = (function(){
     followHost(st, p, p0, boxes);
     Object.keys(p).forEach(function(k){ p[k].nck = nochkOf(st.nochk, k, p[k]) ? 1 : 0; });
     var jerr = jointCheck(data, st, p, ng), waku = wakuOf(data, st, p, boxes);
-    return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), nochkM:st.nochk || {}, errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku };
+    return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), nochkM:st.nochk || {}, errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku, tsite:tin ? tin.site : null };
   }
 
   // ── 既製品（ステンレス花立・香炉皿など）は 置いて ある 石に ついて 行く（v0.8.174 本人「花立や 香皿は 取り付けられて いる 石に 置いて いるので、石が 動いたら 自動的に 動く ように」）──
@@ -525,6 +542,7 @@ var KM = (function(){
     // 塔婆立なしで 腰石後に のせる（wfit.back）ときは その ぶん 後ろへ
     var wf = st.wfit && st.wfit[t.set.id] || {}, tD = wf.D > 0 ? wf.D : t.set.size.D;
     var dx = 0, dz = r1((g.D / 2 - (pl.z + g.dD)) + tD / 2 - (+wf.back || 0)), dy = (pl.y || 0) + g.dH + (kdy || 0);
+    var TIN = st.__tin && st.__tin.id === t.set.id ? st.__tin : null; if (TIN) { dx = TIN.cx; dz = r1(TIN.zb + TIN.D / 2); }   // 設置寸法（枠を 最小〜最大に 収めた）の 真ん中・後ろ（v0.8.223）
     Object.keys(t.parts || {}).forEach(function(k){ if (!p[k]) return;
       p[k] = Object.assign({}, p[k], { offX:r1((p[k].offX || 0) + dx), offY:r1((p[k].offY || 0) + dy), offZ:r1((p[k].offZ || 0) + dz) }); });
   }
@@ -1003,7 +1021,7 @@ var KM = (function(){
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], fen = !!(f && f.set);   // 外柵の セットが ある ときは 外柵（fitFence）が 合わせる
     var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set; if (!ts || !ts.size) return null;
     // 外柵の 中では 石塔設置枠に 入らない ときだけ 奥行を 縮める（st.wfit[セットの id].D。枠より 小さい 石塔は 伸ばさない。2026-12-05 本人）
-    var E0 = towerExt(v, null), c = fen ? (st.wfit && st.wfit[ts.id] && st.wfit[ts.id].D > 0 && E0 ? { W:E0.W, D:st.wfit[ts.id].D } : null) : (st.tfit && st.tfit[ts.id]) || (E0 ? { W:E0.W, D:E0.D } : null);   // 外柵なしで 合わせない ときも 敷地の 中心へ（v0.8.205：標準で 芝台が 設置寸法の 線から 前へ 27 ずれて いた）
+    var TIN = fen && st.__tin && st.__tin.id === ts.id ? st.__tin : null, E0 = towerExt(v, null), c = TIN ? { W:TIN.W, D:TIN.D } : fen ? (st.wfit && st.wfit[ts.id] && st.wfit[ts.id].D > 0 && E0 ? { W:E0.W, D:st.wfit[ts.id].D } : null) : (st.tfit && st.tfit[ts.id]) || (E0 ? { W:E0.W, D:E0.D } : null);   // 外柵なしで 合わせない ときも 敷地の 中心へ（v0.8.205：標準で 芝台が 設置寸法の 線から 前へ 27 ずれて いた）
     if (!c || !(c.W > 0) || !(c.D > 0)) return null;
     // 大きさは セットに 登録した size では なく、地面に 置く 石の 実際の 外形で 見る（v0.8.154：和型9寸パッカーは size 850 だが 芝台は 910 で、
     // 敷地 900 に 合わせると 850 → 900 の ＋50 を 910 に 足して 960 に なり 敷地から はみ出した）
@@ -1014,7 +1032,7 @@ var KM = (function(){
       B[k] = { x0:a.x - E.x0, x1:a.x + o.w - E.x0, y0:a.y || 0, y1:(a.y || 0) + o.h, z0:a.z - E.z0, z1:a.z + o.d - E.z0 }; ks.push(k);
       if (B[k].y0 <= 1 && !kanaQ(q) && !kiseiQ(q) && (B[k].x0 <= 1 || B[k].x1 >= S.x - 1 || B[k].z0 <= 1 || B[k].z1 >= S.z - 1)) ring[k] = 1; });
     function ov(a, b, X){ return Math.min(a[X + '1'], b[X + '1']) - Math.max(a[X + '0'], b[X + '0']); }
-    if (!fen && ts.range && ts.range.strict && !st.noRule && (dl.x || dl.z)) { return towerSolve(v, ts, B, ks, ring, S, c, p, chg); }
+    if ((!fen || TIN) && ts.range && ts.range.strict && !st.noRule && (dl.x || dl.z)) { return towerSolve(v, ts, B, ks, ring, S, c, p, chg); }
     // v0.8.220（2026-12-10 本人「決まり事 無しで 試すで 動いて しまう。決まりが 無ければ 動かさない」）：範囲も 部材ごとの 決まり（rx／rz）も 無い 石塔は 伸ばさず 敷地の 真ん中へ。合わない 分は ✕
     var RU0 = (ts.range && ts.range.parts) || {};
     if (!fen && !st.noRule && (dl.x || dl.z) && !Object.keys(RU0).some(function(k){ var o = RU0[k] || {}; return o.rx || o.rz || o.fix || (o.min && Object.keys(o.min).length) || (o.max && Object.keys(o.max).length); })) {

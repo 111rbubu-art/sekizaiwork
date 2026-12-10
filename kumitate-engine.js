@@ -342,9 +342,9 @@ var KM = (function(){
     var R = ts.range || {}, df = { W:[100, 300], D:[100, 300] }, o = { ng:[] }, LB = { W:'間口', D:'奥行' };
     ['W', 'D'].forEach(function(A){ var g = R[A] || {}, std = E[A], lo = +g.min > 0 ? +g.min : Math.round(std - df[A][0]), hi = +g.max > 0 ? +g.max : Math.round(std + df[A][1]), w = A === 'W' ? wk.W : wk.D;
       o[A] = r1(Math.max(lo, Math.min(hi, w)));
-      if (A === 'D' && wk.ext && wk.ext.z0 < wk.z0 - 0.5) w = Math.max(w, Math.min(o[A], r1(wk.z1 - wk.ext.z0)));   // 塔婆が 無い／最大 まで の 枠：後ろへ 広げて よい
+      if (A === 'D' && wk.ext) w = Math.max(w, Math.min(o[A], r1(wk.ext.D)));   // 最小・最大の 枠（前・後ろ）・塔婆が 無い：最大まで 広げて よい（v0.8.226 前へも）
       if (w < lo - 0.5) o.ng.push((v.label || '石塔') + '：石塔設置枠の ' + LB[A] + ' ' + r1(w) + ' は 設置寸法の 最小 ' + lo + ' より 狭い（' + r1(lo - w) + ' mm）'); });
-    o.cx = r1((wk.x0 + wk.x1) / 2); o.zb = o.D > wk.D + 0.5 && wk.ext ? r1(Math.max(wk.ext.z0, wk.z1 - o.D)) : wk.z0; o.id = ts.id;   // ふだんは 枠の 後ろに そろえる。枠より 長い ときは 前に そろえ 後ろへ
+    o.cx = r1((wk.x0 + wk.x1) / 2); o.zb = o.D > wk.D + 0.5 && wk.ext ? r1(Math.max(wk.ext.z0, Math.min(wk.z0, wk.ext.z1 - o.D))) : wk.z0; o.id = ts.id;   // ふだんは 枠の 後ろに そろえる。枠より 長い ときは 前の 最大まで 前へ、足りなければ 後ろへ
     o.site = { x0:r1(o.cx - o.W / 2), x1:r1(o.cx + o.W / 2), z0:r1(o.zb), z1:r1(o.zb + o.D) };
     return o; }
   function compute(data, st){

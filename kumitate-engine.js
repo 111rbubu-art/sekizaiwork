@@ -347,7 +347,8 @@ var KM = (function(){
       if (v0 > hi + 0.5) o.ng.push((v.label || '石塔') + '：' + LB[A] + ' 標準 ' + r1(std) + ' を 石塔設置枠の 最小 ' + r1(fmin) + ' まで 広げると 設置寸法の 最大 ' + hi + ' を 超える（' + r1(v0 - hi) + ' mm）');
       if (v0 < lo - 0.5) o.ng.push((v.label || '石塔') + '：' + LB[A] + ' 標準 ' + r1(std) + ' を 石塔設置枠の 最大 ' + r1(fmax) + ' まで 縮めると 設置寸法の 最小 ' + lo + ' より 狭い（' + r1(lo - v0) + ' mm）');
       o[A] = r1(Math.max(lo, Math.min(hi, v0))); });
-    o.cx = r1((wk.x0 + wk.x1) / 2); o.zb = o.D > wk.D + 0.5 && wk.ext ? r1(Math.max(wk.ext.z0, Math.min(wk.z0, wk.ext.z1 - o.D))) : wk.z0; o.id = ts.id;   // ふだんは 枠の 後ろに そろえる。枠より 長い ときは 前の 最大まで 前へ、足りなければ 後ろへ
+    o.cx = r1((wk.x0 + wk.x1) / 2); o.zb = o.D > wk.D + 0.5 && wk.ext ? r1(Math.max(wk.ext.z0, Math.min(wk.z0, wk.ext.z1 - o.D))) : wk.z0;
+    o.al = wk.fix && wk.fix.F && !wk.fix.B ? 'F' : 'B'; if (o.al === 'F') o.zb = r1(wk.z1 - o.D);  o.id = ts.id;  // 前が 固定：前に そろえ 後ろへ（2026-12-10 本人「固定が あれば そこから 合わせる」）   // ふだんは 枠の 後ろに そろえる。枠より 長い ときは 前の 最大まで 前へ、足りなければ 後ろへ
     o.site = { x0:r1(o.cx - o.W / 2), x1:r1(o.cx + o.W / 2), z0:r1(o.zb), z1:r1(o.zb + o.D) };
     return o; }
   function compute(data, st){
@@ -547,7 +548,7 @@ var KM = (function(){
     var dx = 0, dz = r1((g.D / 2 - (pl.z + g.dD)) + tD / 2 - (+wf.back || 0)), dy = (pl.y || 0) + g.dH + (kdy || 0);
     var TIN = st.__tin && st.__tin.id === t.set.id ? st.__tin : null; if (TIN) { dx = TIN.cx; var zm = Infinity, zx = -Infinity; Object.keys(t.parts || {}).forEach(function(k){ var q = p[k]; if (q && q.visible !== false && !kanaQ(q)) { zm = Math.min(zm, q.offZ || 0); zx = Math.max(zx, (q.offZ || 0) + q.d); } });
       if (ng && zx - zm > TIN.D + 0.5) ng.push((t.label || '石塔') + '：奥行 ' + r1(zx - zm) + ' が 設置寸法 ' + TIN.D + ' まで 縮まない（' + r1(zx - zm - TIN.D) + ' mm 長い。部材の 範囲・不変を 見直す）');
-      dz = zm < Infinity ? r1(TIN.zb - zm) : r1(TIN.zb + TIN.D / 2); }   // v0.8.228：石塔の いちばん 後ろの 面を 枠の 後ろの 線に（真ん中で 置くと 縮みきらない 石塔が 塔婆柱へ はみ出した）   // 設置寸法（枠を 最小〜最大に 収めた）の 真ん中・後ろ（v0.8.223）
+      dz = zm < Infinity ? (TIN.al === 'F' ? r1(TIN.zb + TIN.D - zx) : r1(TIN.zb - zm)) : r1(TIN.zb + TIN.D / 2); }   // v0.8.228：固定の 辺（前 固定なら 前、ほかは 後ろ）に 石塔の いちばん 前／後ろの 面を そろえる（真ん中で 置くと 縮みきらない 石塔が 塔婆柱へ はみ出した）   // 設置寸法（枠を 最小〜最大に 収めた）の 真ん中・後ろ（v0.8.223）
     Object.keys(t.parts || {}).forEach(function(k){ if (!p[k]) return;
       p[k] = Object.assign({}, p[k], { offX:r1((p[k].offX || 0) + dx), offY:r1((p[k].offY || 0) + dy), offZ:r1((p[k].offZ || 0) + dz) }); });
   }
@@ -1219,6 +1220,7 @@ var KM = (function(){
     if (B || F) { var ez0 = z0x != null ? Math.min(z0x, z0) : (B ? z0 : o.ext ? o.ext.z0 : z0), ez1 = z1x != null ? Math.max(z1x, z1) : z1;
       o.ext = ez0 < z0 - 0.5 || ez1 > z1 + 0.5 ? { z0:r1(ez0), z1:r1(ez1), D:r1(ez1 - ez0) } : null; }
     else if (o.ext) o.ext = { z0:o.ext.z0, z1:o.z1, D:r1(o.z1 - o.ext.z0) };
+    o.fix = { F:!!(E.F && E.F.m !== 'rng'), B:!!(E.B && E.B.m !== 'rng') };   // v0.8.228 固定の 辺（石塔を そこに そろえる）
     o.rule = true; return o;
   }
   // 石塔の セットの 必要な 奥行（拝石・開口 込み）と 最小設置奥行（S.waku = { need, min }。無ければ 芝台の 奥行＋拝石（最小 開口＋かかり 30。セットの 拝石が 長ければ それ）、最小は 伸び縮みの 範囲から）

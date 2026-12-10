@@ -18,7 +18,8 @@
   var ROLE_WORDS = [];  // 「下台」は 分類に 無い（v0.3.14・2026-11-17 本人「下台は 存在しない」）
   BUNRUI.forEach(function(b){ b.roles.forEach(function(r){ ROLE_WORDS.push(r); }); });
   ROLE_WORDS.sort(function(a, b){ return b.length - a.length; });
-  var ALIAS = [[/塔婆/, '塔婆柱'], [/棹/, '竿'], [/水鉢/, '水鉢'], [/香炉/, '香炉'], [/花立/, '花立'], [/カロート|納骨/, 'カロート']];
+  var ALIAS = [[/香皿/, '香炉皿'], [/塔婆/, '塔婆柱'],   // 香皿＝香炉皿（既製品・v0.8.216）
+     [/棹/, '竿'], [/水鉢/, '水鉢'], [/香炉/, '香炉'], [/花立/, '花立'], [/カロート|納骨/, 'カロート']];
   function baseName(n){ return String(n || '').replace(/[（(][左右][）)]/g, '').trim(); }
   function roleOf(name){
     var n = baseName(name);
@@ -35,6 +36,9 @@
   // 金具（L 金具・アンカーなど。石では ない）。足した 金具・セットに 入った 金具（役目・ボルトが 抜けた 枠）・回した 金具でも 同じ 答えに なる ように
   // 役目／形の 役目・分類／ボルト／名前（部材・形）の どれかで 見る。モデリングの 目地・図面化（部品寸法表・加工指示図・部品詳細図）・才数で 共通（2026-11-24 本人「金具は 石材では ないので 図面化しないで」）
   function isKana(q){ var s = q && q.shape; return !!q && (!!q.kana || q.role === '金具' || !!(s && ((s.bolts && s.bolts.length) || s.role === '金具' || s.category === '金具')) || /金具/.test(q.name || '') || /金具/.test(s && s.name || '')); }
+
+  // 石では ない 部材（金具・既製品）。加工図面・部品寸法表・才数に 出さない 判定は これ 1 つ（2026-12-10 本人「花立と 香皿で ルールを 統一」）
+  function notStone(q){ return isKana(q) || isKisei(q); }
 
   // ── 左右反転（x を 反対に。側面の 穴は 左の 面 ⇔ 右の 面）──
   function flipPts(pts){ return pts.map(function(q){ var r = q.slice(); r[0] = -q[0]; return r; }).reverse(); }
@@ -238,6 +242,6 @@
       if (e && it.modified && e.__mod === it.modified) ok.push({ it:it, id:id, e:e }); else get.push({ it:it, id:id }); });
     Object.keys(ix.parts).forEach(function(id){ if (!have[id]) { delete ix.parts[id]; gone++; } });
     return { ok:ok, get:get, gone:gone }; }
-  root.BL = { lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow, mhKey:mhKey, idxLite:idxLite, idxPart:idxPart, idxRead:idxRead, idxWrite:idxWrite, idxPlan:idxPlan };
+  root.BL = { lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, notStone:notStone, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow, mhKey:mhKey, idxLite:idxLite, idxPart:idxPart, idxRead:idxRead, idxWrite:idxWrite, idxPlan:idxPlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.BL;
 })(typeof window !== 'undefined' ? window : this);

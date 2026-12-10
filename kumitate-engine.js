@@ -834,6 +834,45 @@ var KM = (function(){
       if (c[k] < R.min) ng.push(v.label + '：' + LB[k] + ' ' + c[k] + ' は ' + R.min + ' から（' + r1(R.min - c[k]) + ' mm 足りない）');
       if (c[k] > R.max) ng.push(v.label + '：' + LB[k] + ' ' + c[k] + ' は ' + R.max + ' まで（' + r1(c[k] - R.max) + ' mm 長い）'); });
     var b0 = {}, b1 = {}, kana = [], floor = [];   // セットの 座標（左・前・下）での 箱：図面の まま／いま
+    // v0.8.225（2026-12-10 本人「最大で 腰石前・横・後が 幅・奥行 とも +190、重なる 184」）：部材の 大きさの 範囲（最小・最大）が ある 外柵は
+    // 石塔と 同じ 自動（towerSolve：範囲・接して いた 目地・敷地の 線・位置の 決まり・伸ばす 順番）で 大きさと 位置を 探す。rx／rz の 決まりが ある 外柵は 前の まま
+    var PK = Object.keys(v.parts || {}), mmR = function(fl, f){ return !!((fl.min && +fl.min[f] > 0) || (fl.max && +fl.max[f] > 0)); };
+    if (!NR && (dW || dD) && PK.some(function(k){ var fl = F.parts[k]; return fl && (mmR(fl, 'w') || mmR(fl, 'd')); }) && !PK.some(function(k){ var fl = F.parts[k]; return fl && (fl.rx || fl.rz); })) {
+      var SB = {}, SR = {}, SK = [], SS = { x:F.W.std, z:F.D.std }, RP = {};
+      PK.forEach(function(k){ var q = p[k], o = v.parts[k]; if (!q || !q.setAt) return; var a = q.setAt;
+        SB[k] = { x0:a.x, x1:a.x + o.w, y0:a.y || 0, y1:(a.y || 0) + o.h, z0:a.z, z1:a.z + o.d }; SK.push(k);
+        if (SB[k].y0 <= 1 && !kanaQ(q) && !kiseiQ(q) && (SB[k].x0 <= 1 || SB[k].x1 >= SS.x - 1 || SB[k].z0 <= 1 || SB[k].z1 >= SS.z - 1)) SR[k] = 1;
+        var fl = F.parts[k]; if (fl) RP[k] = { min:{ w:mmR({ min:fl.min }, 'w') ? +fl.min.w || 0 : 0, d:mmR({ min:fl.min }, 'd') ? +fl.min.d || 0 : 0 }, max:{ w:fl.max && +fl.max.w > 0 ? +fl.max.w : 0, d:fl.max && +fl.max.d > 0 ? +fl.max.d : 0 } }; });
+      // 解くのは 外の 輪（敷地に 接する 地面の 石）だけ。中の 石（カロート・敷石・塔婆柱・金具）は 大きさを 変えず、向きごとに 接して いる 石の 面に ついて 動く（接して いなければ 真ん中）
+      var RK = SK.filter(function(k){ var fl = F.parts[k]; return SR[k] || (fl && (mmR(fl, 'w') || mmR(fl, 'd')) && !kanaQ(p[k])); }), chg2 = [], so = RK.length ? towerSolve(v, { range:{ parts:RP, order:(fs.range && fs.range.order) || {} }, cons:fs.cons || [] }, SB, RK, SR, SS, { W:c.W, D:c.D }, p, chg2) : null;
+      if (so && so.left >= 0.5) ng.push(v.label + '：範囲・目地・敷地の 線を 全部は 守れない（' + so.left + ' mm。部材の 範囲を 見直す）');
+      RK.forEach(function(k){ var q = p[k], x0 = (q.offX || 0) + c.W / 2, z0 = c.D / 2 - (q.offZ || 0) - q.d, y = q.setAt.y || 0; b0[k] = SB[k]; b1[k] = { x0:x0, x1:x0 + q.w, y0:y, y1:y + q.h, z0:z0, z1:z0 + q.d }; });
+      var DL = { x:dW, z:dD }, ovA = function(A, B, X){ return Math.min(A[X + '1'], B[X + '1']) - Math.max(A[X + '0'], B[X + '0']); };
+      var rest = SK.filter(function(k){ return RK.indexOf(k) < 0; }).sort(function(a, b){ return SB[a].y0 - SB[b].y0; });
+      rest.forEach(function(k){ var B = SB[k], q = p[k], n = {}, fl = /^敷石/.test(q.name || ''), w = q.w;   // 敷石（中の 床）は 両側の 石に 合わせて 幅が 変わる
+        ['x', 'z'].forEach(function(X){ var O = X === 'x' ? 'z' : 'x', lo = null, hi = null;
+          [RK, Object.keys(b1)].forEach(function(L){ if (lo || hi) return;   // 外の 輪の 石を 先に 見る
+            L.forEach(function(s){ var S0 = b0[s]; if (!S0 || ovA(B, S0, O) <= 1 || ovA(B, S0, 'y') <= -0.5) return;
+              var gl = B[X + '0'] - S0[X + '1'], gh = S0[X + '0'] - B[X + '1'];
+              if (gl >= -0.5 && gl <= 30 && (!lo || gl < lo.g)) lo = { g:gl, d:b1[s][X + '1'] - S0[X + '1'] };
+              if (gh >= -0.5 && gh <= 30 && (!hi || gh < hi.g)) hi = { g:gh, d:b1[s][X + '0'] - S0[X + '0'] }; }); });
+          if (fl && X === 'x') { var L2 = null, H2 = null; Object.keys(b1).forEach(function(s){ var S0 = b0[s]; if (!S0 || ovA(B, S0, 'z') <= 1 || ovA(B, S0, 'y') <= -0.5) return; var gl = B.x0 - S0.x1, gh = S0.x0 - B.x1;
+              if (gl >= -0.5 && gl <= 30 && (!L2 || gl < L2.g)) L2 = { g:gl, d:b1[s].x1 - S0.x1 }; if (gh >= -0.5 && gh <= 30 && (!H2 || gh < H2.g)) H2 = { g:gh, d:b1[s].x0 - S0.x0 }; });
+            if (L2 && H2 && q.w + H2.d - L2.d >= 1) { n.x = L2.d; w = r1(q.w + H2.d - L2.d); return; } }
+          if (!lo && !hi) Object.keys(b1).forEach(function(s){ var S0 = b0[s]; if (lo || Math.abs(B.y0 - S0.y1) > 1 || ovA(B, S0, 'x') <= 1 || ovA(B, S0, 'z') <= 1) return; lo = { d:b1[s][X + '0'] - S0[X + '0'] + ((b1[s][X + '1'] - b1[s][X + '0']) - (S0[X + '1'] - S0[X + '0'])) / 2 }; });   // 載って いる 石の 真ん中に ついて 行く
+          n[X] = lo ? lo.d : hi ? hi.d : DL[X] / 2; });
+        var x0 = B.x0 + n.x, z0 = B.z0 + n.z;
+        p[k] = Object.assign({}, q, { w:w, offX:r1(x0 - c.W / 2), offZ:r1(c.D / 2 - (z0 + q.d)) });
+        b0[k] = B; b1[k] = { x0:x0, x1:x0 + w, y0:B.y0, y1:B.y0 + q.h, z0:z0, z1:z0 + q.d }; });
+      if (dH) SK.forEach(function(k){ var q = p[k], fl = F.parts[k] || {}, y = q.setAt.y || 0, h = q.h;
+        if (fl.h || mmR(fl, 'h')) h = r1(h + dH); else if (y > 0) y += dH; p[k] = Object.assign({}, q, { h:h, offY:r1(y) }); b1[k].y0 = y; b1[k].y1 = y + h; });
+      var hp = []; function ov2(A, B){ return { x:Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0), y:Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0), z:Math.min(A.z1, B.z1) - Math.max(A.z0, B.z0) }; }
+      for (var i2 = 0; i2 < SK.length; i2++) for (var j2 = i2 + 1; j2 < SK.length; j2++) { var u1 = ov2(b1[SK[i2]], b1[SK[j2]]); if (!(u1.x > 0.5 && u1.y > 0.5 && u1.z > 0.5)) continue; var u0 = ov2(b0[SK[i2]], b0[SK[j2]]); if (u0.x > 0.5 && u0.y > 0.5 && u0.z > 0.5) continue; hp.push([SK[i2], SK[j2]]); }
+      PK.forEach(function(k){ var q = p[k], fl = F.parts[k]; if (!q || !fl) return;
+        ['w', 'd', 'h'].forEach(function(f){ if (fl.max && +fl.max[f] > 0 && q[f] > +fl.max[f] + 0.5) ng.push(q.name + '：' + FL[f] + ' ' + q[f] + ' は ' + fl.max[f] + ' まで（' + r1(q[f] - fl.max[f]) + ' mm 長い）');
+          if (fl.min && +fl.min[f] > 0 && q[f] < +fl.min[f] - 0.5) ng.push(q.name + '：' + FL[f] + ' ' + q[f] + ' は ' + fl.min[f] + ' から（' + r1(fl.min[f] - q[f]) + ' mm 足りない）'); }); });
+      return { id:fs.id, W:c.W, D:c.D, H:c.H, dW:dW, dD:dD, dH:dH, hitP:hp, solve:true };
+    }
     // ── 奥行の 増減は 階段（前の 石）で 受ける（2026-12-04 本人「1B」。例 1705 → 1805 なら 階段が ＋100）──
     // 地面に 置く 前の 階段が ある 外柵だけ：階段の 奥行が 伸び、階段を またぐ 石（腰石横）も 同じ だけ 伸び、階段より 後ろの 石は 後ろへ 動く。中（石塔設置枠）の 奥行は 変わらない
     var stepBack = null, NR = !!st.noRule, RL = NR ? { step:true, floor:true } : F.rule || { step:false, floor:false }, GROW = { x:0, z:0 };   // NR＝前の 自動（自動の 中身を 調べる とき）

@@ -360,7 +360,7 @@ var KM = (function(){
     var ff = fitFence(data, st, p, ng);
     var chg = []; towerFit(data, st, p, chg, ng); fenceManual(data, st, p); var kdy = karotoRule(data, st, p, chg); jointFence(data, st, p, chg);
     fitHitNg(ff, p, ng);
-    placeOnSet(data, st, p, ff, kdy);
+    placeOnSet(data, st, p, ff, kdy, ng);
     var early = preTower(st, p);
     var gaps = haisekiRule(data, st, p, chg, ng), gl = glPlan(data, st, ff, p, ng, chg), dy = gl && gl.bury > 0 ? gl.bury : 0;
     p = applyDim(data.knowhow || [], p, site, data, st.sel, errs);
@@ -537,7 +537,7 @@ var KM = (function(){
     if (dy) notes.push('カロートの 高さを 設計仕様に 合わせた（' + r1(H - dy) + ' → ' + H + '）');
     return dy || 0;
   }
-  function placeOnSet(data, st, p, ff, kdy){
+  function placeOnSet(data, st, p, ff, kdy, ng){
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], t = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower];
     var pl = f && f.set && f.set.place && f.set.place.tower; if (!pl || !t || !t.set || !t.set.size) return;
     var g = ff || { W:f.set.size.W, D:f.set.size.D, dW:0, dD:0, dH:0 };
@@ -545,7 +545,9 @@ var KM = (function(){
     // 塔婆立なしで 腰石後に のせる（wfit.back）ときは その ぶん 後ろへ
     var wf = st.wfit && st.wfit[t.set.id] || {}, tD = wf.D > 0 ? wf.D : t.set.size.D;
     var dx = 0, dz = r1((g.D / 2 - (pl.z + g.dD)) + tD / 2 - (+wf.back || 0)), dy = (pl.y || 0) + g.dH + (kdy || 0);
-    var TIN = st.__tin && st.__tin.id === t.set.id ? st.__tin : null; if (TIN) { dx = TIN.cx; dz = r1(TIN.zb + TIN.D / 2); }   // 設置寸法（枠を 最小〜最大に 収めた）の 真ん中・後ろ（v0.8.223）
+    var TIN = st.__tin && st.__tin.id === t.set.id ? st.__tin : null; if (TIN) { dx = TIN.cx; var zm = Infinity, zx = -Infinity; Object.keys(t.parts || {}).forEach(function(k){ var q = p[k]; if (q && q.visible !== false && !kanaQ(q)) { zm = Math.min(zm, q.offZ || 0); zx = Math.max(zx, (q.offZ || 0) + q.d); } });
+      if (ng && zx - zm > TIN.D + 0.5) ng.push((t.label || '石塔') + '：奥行 ' + r1(zx - zm) + ' が 設置寸法 ' + TIN.D + ' まで 縮まない（' + r1(zx - zm - TIN.D) + ' mm 長い。部材の 範囲・不変を 見直す）');
+      dz = zm < Infinity ? r1(TIN.zb - zm) : r1(TIN.zb + TIN.D / 2); }   // v0.8.228：石塔の いちばん 後ろの 面を 枠の 後ろの 線に（真ん中で 置くと 縮みきらない 石塔が 塔婆柱へ はみ出した）   // 設置寸法（枠を 最小〜最大に 収めた）の 真ん中・後ろ（v0.8.223）
     Object.keys(t.parts || {}).forEach(function(k){ if (!p[k]) return;
       p[k] = Object.assign({}, p[k], { offX:r1((p[k].offX || 0) + dx), offY:r1((p[k].offY || 0) + dy), offZ:r1((p[k].offZ || 0) + dz) }); });
   }

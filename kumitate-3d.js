@@ -294,6 +294,13 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var wl = textSprite('石塔設置枠 ' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W) + '×' + Math.round(wk.D) + (wk.ext ? (wk.rule ? '（最大 ' : '（腰石後まで ') + Math.round(wk.ext.D) + '）' : ''), '#fff7ed', '#c2410c');
       wl.center.set(0.5, 0); wl.position.set(wcx, wy + 10, wk.z1 - 30); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
     }
+    // 塔婆設置位置（v0.8.221）：緑の 破線。塔婆が 無い ときは 奥行 0 の 線
+    if (MODE !== 'real' && r.waku && r.waku.tz) { var tz = r.waku.tz, ty = tz.y + 2, tw = tz.x1 - tz.x0, td = Math.max(0.5, tz.z1 - tz.z0);
+      if (tz.D > 1) { var tp = new THREE.Mesh(new THREE.PlaneGeometry(tw, td), new THREE.MeshBasicMaterial({ color:0x86efac, transparent:true, opacity:0.22, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
+        tp.rotation.x = -Math.PI / 2; tp.position.set((tz.x0 + tz.x1) / 2, ty, tz.z0 + td / 2); tp.renderOrder = 6; group.add(tp); }
+      var tpts = [[tz.x0, tz.z0], [tz.x1, tz.z0], [tz.x1, tz.z1], [tz.x0, tz.z1], [tz.x0, tz.z0]].map(function(q){ return new THREE.Vector3(q[0], ty, q[1]); });
+      var tl = new THREE.Line(new THREE.BufferGeometry().setFromPoints(tpts), new THREE.LineDashedMaterial({ color:0x16a34a, dashSize:30, gapSize:20, depthTest:false })); tl.computeLineDistances(); tl.renderOrder = 7; group.add(tl);
+      var tlb = textSprite('塔婆設置位置 ' + (tz.on ? '奥行 ' + Math.round(tz.D) : '塔婆 なし（0）'), '#f0fdf4', '#15803d'); tlb.center.set(0.5, 0); tlb.position.set((tz.x0 + tz.x1) / 2, ty + 10, tz.z0 + td / 2); tlb.renderOrder = 8; if (tlb.material) tlb.material.depthTest = false; group.add(tlb); }
     // 合わない 所（拝石が 中仕切に かかる 長さ・開口部 など）：赤い 半透明の 箱と 文字（v0.8.23）
     (MODE === 'real' ? [] : r.zones || []).forEach(function(z){   // 写実は 合わない 所の 赤い 箱を 出さない（部材の 赤い 色も 付けない）
       var w = Math.max(2, z.x1 - z.x0), h = Math.max(2, z.y1 - z.y0), d = Math.max(2, z.z1 - z.z0), g = new THREE.BoxGeometry(w, h, d);

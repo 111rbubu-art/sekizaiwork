@@ -1125,7 +1125,13 @@ var KM = (function(){
     var nk = fs0.length ? fs0 : nm(/^中仕切/), z1 = nk.length ? Math.min.apply(null, nk.map(function(k){ return boxes[k].z0; })) + (fs0.length ? ov : jointOf(st).kakari) : fr.length ? Math.min.apply(null, fr.map(function(k){ return boxes[k].z0; })) : Z1, z1x = 0, y = Math.max.apply(null, bk.map(function(k){ return boxes[k].y1; }));
     var toba = Object.keys(p).some(function(k){ return p[k].visible !== false && boxes[k] && tobaQ(p[k]); });
     var o = { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0), y:r1(y), front:nk.length ? p[nk[0]].name || '' : '', toba:toba, ext:toba ? null : { z0:r1(zb), z1:r1(z1), D:r1(z1 - zb) } };
-    return wakuRule(fw, o, p, boxes, toba, (X0 + X1) / 2);
+    // 塔婆設置位置（v0.8.221・2026-12-10 本人「石塔設置と 同様に 塔婆設置位置を。塔婆が 無い 場合は 奥行を 0 に」）：fw.toba = { F:{k,f,o}, B:{k,f,o} }（前後 だけ）。
+    //   塔婆が 無い（見える 塔婆の 石が ない）ときは 前＝後ろ（奥行 0）。石塔設置枠の 辺は '#toba' を 基準に できる（後ろ＝塔婆設置位置の 前 など）
+    var tb = fw.toba, tz = null;
+    if (tb && tb.F && tb.B && boxes[tb.F.k] && boxes[tb.B.k]) { var bF = boxes[tb.F.k], bB = boxes[tb.B.k], zF = (tb.F.f === 'b' ? bF.z0 : bF.z1) + (+tb.F.o || 0), zB = (tb.B.f === 'f' ? bB.z1 : bB.z0) - (+tb.B.o || 0);
+      if (!toba) zF = zB; tz = { x0:r1(X0), x1:r1(X1), z0:r1(Math.min(zB, zF)), z1:r1(Math.max(zB, zF)), D:r1(Math.abs(zF - zB)), on:toba, y:r1(y) }; }
+    o.tz = tz;
+    return wakuRule(fw, o, p, boxes, toba, (X0 + X1) / 2, tz);
   }
   // ── 外柵の セットに 登録した 石塔設置枠の 条件（v0.8.187・2026-12-06 本人「前は 中仕切の 後ろから 前へ 30、後ろは 腰石の 前側、横は 最小 カロートの 外側・最大 腰石の 内側。
   //    固定と 最小・最大を 選べる ように。塔婆建が 無く なると 腰石の 後ろ側まで。条件を 追加できる ように」）
@@ -1134,11 +1140,11 @@ var KM = (function(){
   //   S.waku.c = [ { w:'notoba'|'toba', e:'F'|'B'|'S', m, a, b } ]：条件に 合えば その 辺を 置きかえる（後ろの ものが 先）
   //   どこも 登録 なし＝前の 自動（中仕切＋かかり・腰石後の 前・腰石横の 内側・塔婆立なしは 腰石後の 上まで）
   var WK_EDGE = { F:1, B:1, S:1 };
-  function wakuRule(fw, o, p, boxes, toba, cx){
+  function wakuRule(fw, o, p, boxes, toba, cx, tz){
     var E = {}, has = false; Object.keys(WK_EDGE).forEach(function(k){ var e = fw.e && fw.e[k]; if (e && e.m && e.a && e.a.k) { E[k] = e; has = true; } });
     (fw.c || []).forEach(function(c){ if (!c || !WK_EDGE[c.e] || !c.a || !c.a.k) return; if ((c.w === 'notoba' && !toba) || (c.w === 'toba' && toba)) { E[c.e] = c; has = true; } });
     if (!has) return o;
-    function pos(ed, r){ var b = boxes[r.k]; if (!b || !p[r.k] || p[r.k].visible === false) return null; var g = +r.o || 0;
+    function pos(ed, r){ var b = r.k === '#toba' ? tz : boxes[r.k]; if (!b || (r.k !== '#toba' && (!p[r.k] || p[r.k].visible === false))) return null; var g = +r.o || 0; if (r.k === '#toba' && ed === 'S') return null;
       if (ed === 'F') return (r.f === 'b' ? b.z0 : b.z1) + g;
       if (ed === 'B') return (r.f === 'f' ? b.z1 : b.z0) - g;
       var dl = Math.abs(b.x0 - cx), dr = Math.abs(b.x1 - cx), inn = Math.min(dl, dr), out = Math.max(dl, dr);

@@ -334,6 +334,18 @@ var KM = (function(){
   // ── 外柵の 中の 石塔の 設置寸法（v0.8.223・2026-12-10 本人「石塔の 設置寸法の 最小と 最大を 指定して いるので 活用して」）──
   //   石塔の セットに 決まり（range.strict）が あれば、石塔設置枠を 石塔の 設置寸法の 最小〜最大に 収めた 大きさを 設置寸法に して 条件で 自動設計し、
   //   枠の 真ん中・後ろに そろえて 置く。位置の 決まりの「設置寸法」も この 線（r.tsite）。枠が 最小より 狭い ときは ✕
+  // ── 石塔設置エリア（v0.8.241・2026-12-11 本人「石塔設置エリアを マスターに 架空の 部材として 登録し 貼り付ける。外柵の セットを 使わない ときにも 役に 立つ」）──
+  //   st.area = { x0, x1, z0, z1 }（世界の 座標・敷地の 中心が 0・前が ＋z）。お墓ごとに 手で 置く 枠。石では ない（干渉・才数・図面に 入らない）
+  //   外柵あり：外柵の 決まりで 出る 枠（wakuOf）の 代わりに これを 使う。外柵なし：敷地の 代わりに 石塔を ここに 置く（大きさは［自動で 設計する］で 合わせる）
+  function areaOf(st){ var a = st && st.area; if (!a) return null; var x0 = Math.min(+a.x0, +a.x1), x1 = Math.max(+a.x0, +a.x1), z0 = Math.min(+a.z0, +a.z1), z1 = Math.max(+a.z0, +a.z1);
+    if (!(x1 - x0 > 10) || !(z1 - z0 > 10) || [x0, x1, z0, z1].some(function(v){ return !isFinite(v); })) return null;
+    return { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0) }; }
+  function areaWaku(st, wk){ var A = areaOf(st); if (!A) return wk;
+    return Object.assign({}, wk || {}, A, { man:true, rule:true, ext:null, wmin:null, cx:r1((A.x0 + A.x1) / 2), fix:{ F:false, B:true }, y:wk && wk.y != null ? wk.y : 0, front:'', auto:wk ? { x0:wk.x0, x1:wk.x1, z0:wk.z0, z1:wk.z1, W:wk.W, D:wk.D } : null }); }
+  // 外柵なしで エリアが ある とき：石塔（敷地の 真ん中に 合わせた もの）を エリアの 真ん中へ
+  function areaShiftTower(data, st, p){ var A = areaOf(st); if (!A) return; var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence]; if (f && f.set) return;
+    var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower]; if (!v || !v.parts) return; var dx = r1((A.x0 + A.x1) / 2), dz = r1((A.z0 + A.z1) / 2); if (!dx && !dz) return;
+    Object.keys(v.parts).forEach(function(k){ if (!p[k]) return; p[k] = Object.assign({}, p[k], { offX:r1((p[k].offX || 0) + dx), offZ:r1((p[k].offZ || 0) + dz) }); }); }
   function towerIn(data, st){
     if (st.__pre || st.noRule) return null;
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set;
@@ -353,13 +365,15 @@ var KM = (function(){
     return o; }
   function compute(data, st){
     var tin = towerIn(data, st); if (tin) st = Object.assign({}, st, { __tin:tin });
+    if (!tin && !st.__pre && areaOf(st)) { var fA = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence]; if (fA && fA.set) { var aw = compute(data, Object.assign({}, st, { __pre:1, area:null })).waku, AA = areaOf(st);
+      if (aw) st = Object.assign({}, st, { __ash:{ dx:r1((AA.x0 + AA.x1) / 2 - (aw.x0 + aw.x1) / 2), dz:r1(AA.z0 - aw.z0) } }); } }   // v0.8.241 外柵の 自動の 枠と 手の エリアの ずれ
     var errs = [], site = st.site, notes = [], ng = tin ? tin.ng.slice() : [];
     var p = gather(data, st.sel), p0 = {};
     swapEarly(st, p);   // 差し替えた 形の 大きさを 先に（伸び縮み・石塔の 合わせが 差し替えた 大きさで 動く。2026-12-06 点検 3・4）
     Object.keys(p).forEach(function(k){ p0[k] = { w:p[k].w, d:p[k].d, h:p[k].h }; });   // きまりで 大きさが 変わったかを 見る ため（v0.8.25）
     stretchSets(data, st, p, notes);
     var ff = fitFence(data, st, p, ng);
-    var chg = []; towerFit(data, st, p, chg, ng); fenceManual(data, st, p); var kdy = karotoRule(data, st, p, chg); jointFence(data, st, p, chg);
+    var chg = []; towerFit(data, st, p, chg, ng); areaShiftTower(data, st, p); fenceManual(data, st, p); var kdy = karotoRule(data, st, p, chg); jointFence(data, st, p, chg);
     fitHitNg(ff, p, ng);
     placeOnSet(data, st, p, ff, kdy, ng);
     var early = preTower(st, p);
@@ -397,8 +411,8 @@ var KM = (function(){
     });
     followHost(st, p, p0, boxes);
     Object.keys(p).forEach(function(k){ p[k].nck = nochkOf(st.nochk, k, p[k]) ? 1 : 0; });
-    var jerr = jointCheck(data, st, p, ng), waku = wakuOf(data, st, p, boxes);
-    return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), nochkM:st.nochk || {}, errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku, tsite:tin ? tin.site : null };
+    var jerr = jointCheck(data, st, p, ng), waku = areaWaku(st, wakuOf(data, st, p, boxes)), A0 = areaOf(st), fen0 = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence];
+    return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), nochkM:st.nochk || {}, errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku, tsite:tin ? tin.site : A0 && !(fen0 && fen0.set) ? { x0:A0.x0, x1:A0.x1, z0:A0.z0, z1:A0.z1 } : null };
   }
 
   // ── 既製品（ステンレス花立・香炉皿など）は 置いて ある 石に ついて 行く（v0.8.174 本人「花立や 香皿は 取り付けられて いる 石に 置いて いるので、石が 動いたら 自動的に 動く ように」）──
@@ -549,6 +563,7 @@ var KM = (function(){
     var TIN = st.__tin && st.__tin.id === t.set.id ? st.__tin : null; if (TIN) { dx = TIN.cx; var zm = Infinity, zx = -Infinity; Object.keys(t.parts || {}).forEach(function(k){ var q = p[k]; if (q && q.visible !== false && !kanaQ(q)) { zm = Math.min(zm, q.offZ || 0); zx = Math.max(zx, (q.offZ || 0) + q.d); } });
       if (ng && zx - zm > TIN.D + 0.5) ng.push((t.label || '石塔') + '：奥行 ' + r1(zx - zm) + ' が 設置寸法 ' + TIN.D + ' まで 縮まない（' + r1(zx - zm - TIN.D) + ' mm 長い。部材の 範囲・不変を 見直す）');
       dz = zm < Infinity ? (TIN.al === 'F' ? r1(TIN.zb + TIN.D - zx) : r1(TIN.zb - zm)) : r1(TIN.zb + TIN.D / 2); }   // v0.8.228：固定の 辺（前 固定なら 前、ほかは 後ろ）に 石塔の いちばん 前／後ろの 面を そろえる（真ん中で 置くと 縮みきらない 石塔が 塔婆柱へ はみ出した）   // 設置寸法（枠を 最小〜最大に 収めた）の 真ん中・後ろ（v0.8.223）
+    if (!TIN && st.__ash) { dx = r1(dx + st.__ash.dx); dz = r1(dz + st.__ash.dz); }   // v0.8.241 手で 置いた 石塔設置エリア：外柵の 自動の 枠から ずらした ぶん（真ん中・後ろ）だけ 石塔も ずらす
     Object.keys(t.parts || {}).forEach(function(k){ if (!p[k]) return;
       p[k] = Object.assign({}, p[k], { offX:r1((p[k].offX || 0) + dx), offY:r1((p[k].offY || 0) + dy), offZ:r1((p[k].offZ || 0) + dz) }); });
   }
@@ -1543,9 +1558,9 @@ var KM = (function(){
       }
       // 外柵の セットが ない 石塔の セット：敷地に 接する 部材（芝台）を 敷地の 大きさに（v0.8.148）
       if (!fs && ts && ts.size && tk !== 'none') {
-        s2.tfit = clone(st.tfit || {}); s2.tfit[ts.id] = { W:s2.site.W, D:s2.site.D };
+        var AA = areaOf(st), sw = AA ? AA.W : s2.site.W, sdd = AA ? AA.D : s2.site.D; s2.tfit = clone(st.tfit || {}); s2.tfit[ts.id] = { W:sw, D:sdd };   // v0.8.241 石塔設置エリアが あれば その 大きさ
         var TE = towerExtSt(t, st) || { W:ts.size.W, D:ts.size.D };
-        if (s2.site.W !== TE.W || s2.site.D !== TE.D) changes.push('石塔 ' + TE.W + '×' + TE.D + ' → ' + s2.site.W + '×' + s2.site.D + '（敷地に 接する 部材の 大きさを 変え、ほかは 真ん中に ついて 動く）');
+        if (sw !== TE.W || sdd !== TE.D) changes.push('石塔 ' + TE.W + '×' + TE.D + ' → ' + sw + '×' + sdd + (AA ? '（石塔設置エリアに' : '（敷地に') + ' 接する 部材の 大きさを 変え、ほかは 真ん中に ついて 動く）');
       }
       // 石塔の 奥行：外柵の 置き場所（後ろ z・前の 限り front）に 入るか。入らなければ 伸び縮みの ある セットだけ 縮める（伸ばしは しない）
       var sd = ts && ts.stretch && ts.stretch.depth, wj = null;
@@ -1612,6 +1627,6 @@ var KM = (function(){
   }
 
   return { SHAKU:SHAKU, sai:sai, shapeSize:shapeSize, growOf:growOf, setSize:setSize, glOf:glOf, fixJoints:fixJoints, evalExpr:evalExpr, formula:formula, KINDS:KINDS, variants:variants, gather:gather, pos:pos,
-    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, jointOf:jointOf, addSets:addSets, normFit:normFit, towerExt:towerExt, towerExtSt:towerExtSt, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, nochkOf:nochkOf, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
+    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, areaOf:areaOf, jointOf:jointOf, addSets:addSets, normFit:normFit, towerExt:towerExt, towerExtSt:towerExtSt, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, nochkOf:nochkOf, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
 })();
 if (typeof module !== 'undefined') module.exports = KM;

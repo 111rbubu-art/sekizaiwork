@@ -2857,7 +2857,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v56.5";
+var APP_VER = "v56.6";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -17139,7 +17139,7 @@ function rubAreaHtml(sfx){
     }
     /* 左右上下の −／＋ は外した（v40.3。本人「範囲の下記のボタンは不要です」）。範囲は 描き直す・四角の辺をつかんで直す */
   } else {
-    h += ' <span class="hint">いまは拓本ぜんたい</span>';
+    h += ' <span class="hint">' + (rubCropRect() ? 'いまはトリミングの中ぜんたい' : 'いまは拓本ぜんたい') + '</span>';
   }
   return h;
 }
@@ -17207,16 +17207,38 @@ function rubAreaClear(){
    範囲はマウスで引くので、そのままだと**小数**になる。その小数で
    画素の並びを指すと、`d[小数]` が undefined になり、**墨がぜんぶ 0** になる。
    範囲なしのときは frameX／clampRange が整数なので、たまたま起きなかった。 */
+/* ───── **トリミングの外は 解析しない**（v56.6。本人「拓本のAI補正の範囲について、拓本をトリミングしていても無視している」）─────
+   rubArea は 範囲（緑）か 枠・帯 だけを見て、トリミング（赤・S.rub.crop）を 見ていなかった。
+   範囲が無ければ 拓本ぜんたい（トリミングの外も）を AI に通し、外の 墨・枠・列まで 拾っていた。
+   トリミングが あれば、範囲（または 拓本ぜんたい）を その中に 切りつめる。返り … 整数の 四角／トリミングなしは null */
+function rubCropRect(){
+  var c = S.rub && S.rub.crop;
+  if (!c || !isFinite(c.x1) || !isFinite(c.y1) || !isFinite(c.x2) || !isFinite(c.y2)) return null;
+  var x1 = Math.max(0, Math.round(Math.min(c.x1, c.x2))), x2 = Math.min(RUB.W, Math.round(Math.max(c.x1, c.x2)));
+  var y1 = Math.max(0, Math.round(Math.min(c.y1, c.y2))), y2 = Math.min(RUB.H, Math.round(Math.max(c.y1, c.y2)));
+  if (x2 - x1 < 8 || y2 - y1 < 8) return null;
+  if (x1 <= 0 && y1 <= 0 && x2 >= RUB.W && y2 >= RUB.H) return null;      /* 拓本ぜんぶ＝トリミングなしと 同じ */
+  return { x1: x1, x2: x2, y1: y1, y2: y2 };
+}
+/* 四角を トリミングの中に 切りつめる（重ならなければ そのまま。範囲が 全部 外なら 解析の前に 知らせる） */
+function rubInCrop(a){
+  var c = rubCropRect(); if (!c) return a;
+  var x1 = Math.max(a.x1, c.x1), x2 = Math.min(a.x2, c.x2), y1 = Math.max(a.y1, c.y1), y2 = Math.min(a.y2, c.y2);
+  if (x2 - x1 < 8 || y2 - y1 < 8) return a;
+  var o = {}; for (var k in a) o[k] = a[k];
+  o.x1 = x1; o.x2 = x2; o.y1 = y1; o.y2 = y2;
+  return o;
+}
 function rubArea(){
   var b = S.rub.allBox;
   var f = frameX(), q = clampRange();
   if (!b || !(b.w > 8) || !(b.h > 8))
-    return { x1: Math.round(f.x1), x2: Math.round(f.x2),
-             y1: Math.round(q.y1), y2: Math.round(q.y2), all: true };
-  return { x1: Math.max(0, Math.round(b.x)),
+    return rubInCrop({ x1: Math.round(f.x1), x2: Math.round(f.x2),
+             y1: Math.round(q.y1), y2: Math.round(q.y2), all: !rubCropRect() });
+  return rubInCrop({ x1: Math.max(0, Math.round(b.x)),
            x2: Math.min(RUB.W, Math.round(b.x + b.w)),
            y1: Math.max(0, Math.round(b.y)),
-           y2: Math.min(RUB.H, Math.round(b.y + b.h)), all: false };
+           y2: Math.min(RUB.H, Math.round(b.y + b.h)), all: false });
 }
 /* 描き終わった四角を、1 字の枠として足す。 */
 function rubBoxDrawn(x1, y1, x2, y2){
@@ -19820,8 +19842,10 @@ function rubAnaHistHtml(){
 function rubBuArea(side){
   var ar = rubArea();
   var px = Math.round(side * 0.6), py = Math.round(side * 0.25);
-  return { x1: Math.max(0, ar.x1 - px), x2: Math.min(RUB.W, ar.x2 + px),
-           y1: Math.max(0, ar.y1 - py), y2: Math.min(RUB.H, ar.y2 + py), all: ar.all, core: ar };
+  /* ふちの字の ための 広げは トリミングの外へは 出さない（v56.6） */
+  var c = rubCropRect() || { x1: 0, x2: RUB.W, y1: 0, y2: RUB.H };
+  return { x1: Math.max(c.x1, ar.x1 - px), x2: Math.min(c.x2, ar.x2 + px),
+           y1: Math.max(c.y1, ar.y1 - py), y2: Math.min(c.y2, ar.y2 + py), all: ar.all, core: ar };
 }
 async function rubAnalyzeBU(){
   if (AIBAND_BUSY) return;

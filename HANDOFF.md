@@ -1913,3 +1913,4 @@ e4b に音声を渡す方式は お寺の名前が安定しなかった（慈宏
 - 2026-12-11 業務アプリ v1.9.702（ブランチ claude/insatsu-aosen）：資料制作の 印刷で 用紙の 下端に 青い 横線が 出る を 直す（選んでいる ページの 枠 .page-wrap の outline #4a9eff が 印刷にも 出ていた → @media print で outline:none）。
 - 2026-12-11 業務アプリ v1.9.704（ブランチ claude/ue-bar-kotei・main 反映）：編集で 出る「未保存 n 件」の 帯が 本文の 上に 入り、出る・消える たびに 後ろの 画面が 動いた（v1.9.696 の sticky は 場所を 取る）→ 帯は 本文の 流れに 入れず 詳細画面の 下（スマホは 下の ボタンの 上）に 重ねる（_uePlaceBar／_ueBarPos）。本文の 下に 帯の 分の 余白、消えた ときは いちばん 下を 見て いれば 余白を 残す（_ueBarPad）。テスト：Playwright で 帯が 出る・消える・出直す とき 欄の 位置 0 px（前は PC 58 px・スマホ 104 px）
 - 2026-12-11 業務アプリ v1.9.705・図面 v0.9.197・枠 v0.4.17（ブランチ claude/dxf-zumen-hiraku）：ファイル一覧の DXF・DWG を 押すと 墓石設計の 図面タブで 開く＋DXF・DWG が 開けなかった（VIEWS の 上書き）を 直す
+- 2026-12-11 彫刻原稿 v56.6：拓本AI解析を トリミングの 中だけに（rubArea／rubBuArea。ブランチ claude/takuhon-crop-range・main は 本人の OK 待ち）

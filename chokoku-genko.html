@@ -2857,7 +2857,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v56.7";
+var APP_VER = "v56.8";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -9603,9 +9603,14 @@ function rubToGuidesPlan(){
     ln.cols.forEach(function(c, cj){
       var run = null;
       var li9 = (S.rub.lines || []).indexOf(c.L);
+      /* **同じ まとまりは 列に 1 つ**（v56.8。本人「まとまりは変更出来たのですが、別のグループとみなしています」）。
+         途中が 2 行（右＝命日・左＝行年＋年齢）の 列は 上から 順に 並べると 字が 互い違いに なり、前は 切れるたびに 別の 行（平成二十四年／七／月…）に していた。
+         まとまりの 付いた 字は 列の 中で まとめて 1 行に（いちばん上の 字の 所）。まとまりの 無い 字は 前のまま 続く 所ごと */
+      var byG = {};
       c.its.forEach(function(it){
         var g = it.g || "hoka";
-        if (!run || run.g !== g){ run = { g: g, its: [], li: li9, ccx: c.cx, cj: cj }; rows.push(run); }
+        if (it.g && byG[g]){ byG[g].its.push(it); run = null; return; }
+        if (!run || run.g !== g){ run = { g: g, its: [], li: li9, ccx: c.cx, cj: cj }; rows.push(run); if (it.g) byG[g] = run; }
         run.its.push(it);
       });
     });
@@ -9626,10 +9631,34 @@ function rubToGuidesPlan(){
                li: r.li, ccx: r.ccx, cj: r.cj, pt: a.px.y, pb: z.px.y + z.px.h, top: mmOf(a.px.y), bot: mmOf(z.px.y + z.px.h),
                hMm: avg(hsA), wMm: avg(wsA) };
     });
-    var wMax = Math.max.apply(null, rows.map(function(r){ return r.wMm; }).concat([0]));
-    out.push({ cx: ln.cx, rows: rows, w: +(wMax * 1.1 || 30.3).toFixed(1),
-               lis: ln.cols.map(function(c){ return (S.rub.lines || []).indexOf(c.L); }) });
+    /* **上下が 重なる 行は 横に 並んだ 2 行**（v56.8。途中が 2 行の 列）。重なる 行の うち まん中が 字幅の 半分 以上 離れた ものは
+       その 行の まん中に 別の センターラインを 立てる（同じ 線に 置くと 字が 重なる） */
+    var lisOf = ln.cols.map(function(c){ return (S.rub.lines || []).indexOf(c.L); });
+    rows.forEach(function(r){ r.rcx = _med(r.inkChars.map(function(c9){ return c9[2]; })) || r.ccx; });
+    var ovl = function(a, b){ var o = Math.min(a.pb, b.pb) - Math.max(a.pt, b.pt); return o > Math.min(a.pb - a.pt, b.pb - b.pt) * 0.3; };
+    /* 線の まん中は 重ならない 行（名前・下の 字 など）から。前は 列の 字の まん中の 中央値で、字の 多い 片側（命日）に 寄っていた */
+    var solo = rows.filter(function(r){ return !rows.some(function(o){ return o !== r && ovl(o, r); }); });
+    var hasOv = solo.length < rows.length;
+    if (hasOv && solo.length) ln.cx = _med([].concat.apply([], solo.map(function(r){ return r.inkChars.map(function(c9){ return c9[2]; }); })));
+    var side = [];
+    rows.forEach(function(r){
+      if (rows.some(function(o){ return o !== r && ovl(o, r) && Math.abs(o.rcx - r.rcx) > ln.wpx * 0.5; }) && Math.abs(r.rcx - ln.cx) > ln.wpx * 0.25) side.push(r);
+    });
+    var subs = [];
+    side.forEach(function(r){
+      var sb = subs.filter(function(x){ return Math.abs(x.cx - r.rcx) < ln.wpx * 0.5; })[0];
+      if (!sb){ sb = { cx: r.rcx, rows: [] }; subs.push(sb); }
+      sb.rows.push(r);
+    });
+    var pushLn = function(cx, rs){
+      if (!rs.length) return;
+      var wMax = Math.max.apply(null, rs.map(function(r){ return r.wMm; }).concat([0]));
+      out.push({ cx: cx, rows: rs, w: +(wMax * 1.1 || 30.3).toFixed(1), lis: lisOf, lk: li });
+    };
+    pushLn(ln.cx, rows.filter(function(r){ return side.indexOf(r) < 0; }));
+    subs.forEach(function(sb){ pushLn(sb.cx, sb.rows); });
   });
+  out.sort(function(a, b){ return b.cx - a.cx; });
   /* **行の名前は 拓本の上の列の番号と同じに**（v50.3。本人「拓本の上の番号と、解析結果のウインドウの行数がずれています。同じようにして」）。
      前は 右から 1・2・3…（線の並び）で、拓本の上は 左から 1・2・3…（rubColMenu の むらさきの帯）だった。
      ・その上の列（ups）に入る いちばん上の線 … 「2」（下で分かれる列があるときは「上2」）
@@ -9669,7 +9698,7 @@ function rubToGuidesPlan(){
   /* まとまり（上の列＋その下で分かれた列。rubLineUnits）の印（v54.9） */
   var units9 = rubLineUnits();
   out.forEach(function(ln, li){
-    ln.unit = "x" + li;
+    ln.unit = "x" + (ln.lk != null ? ln.lk : li);          /* 途中が 2 行で 分けた 線は 同じ まとまり（v56.8） */
     for (var k = 0; k < units9.length; k++)
       if (ln.lis.some(function(i9){ return units9[k].indexOf(i9) >= 0; })){ ln.unit = "u" + k; break; }
   });

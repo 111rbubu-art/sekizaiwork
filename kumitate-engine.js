@@ -1282,6 +1282,7 @@ var KM = (function(){
   //   相手を 決めて いない 部材は 墓所の 前に 並べる
   function rotY(x, z, deg){ var a = (deg || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return { x:x * c + z * s, z:-x * s + z * c }; }
   function frameOf(res, k){
+    if (k === '#site') { var st = res.site; return st && st.W > 0 && st.D > 0 ? { cx:0, y0:0, cz:0, w:+st.W, h:0, d:+st.D, rot:0 } : null; }   // 敷地（原点 中心・地面）の 点：f＝[左0〜右1, 0, 奥0〜前1]（v0.8.231）
     var b = res.boxes[k], p = res.parts[k]; if (!b || !p) return null;
     var rot = +p.rot || 0, w = rot ? p.ow || p.w : b.x1 - b.x0, d = rot ? p.od || p.d : b.z1 - b.z0;   // ow・od＝セットに 入れた 回した 金具の 回す 前（v0.8.100）
     return { cx:(b.x0 + b.x1) / 2, y0:b.y0, cz:(b.z0 + b.z1) / 2, w:w, h:b.y1 - b.y0, d:d, rot:rot };
@@ -1289,14 +1290,15 @@ var KM = (function(){
   function framePt(F, f){ var x = (f[0] - 0.5) * F.w, z = (f[2] - 0.5) * F.d, r = rotY(x, z, F.rot); return { x:F.cx + r.x, y:F.y0 + f[1] * F.h, z:F.cz + r.z }; }
   function meanF(pts){ var s = [0, 0, 0]; pts.forEach(function(q){ for (var i = 0; i < 3; i++) s[i] += +q.f[i] || 0; }); return s.map(function(v){ return v / pts.length; }); }
   function freeSize(fr){ return shapeSize(fr.shape) || { w:+fr.w || 300, d:+fr.d || 300, h:+fr.h || 300 }; }
-  function placeFree(res, free){
+  function placeFree(res, free, site){
+    if (site && site.W > 0 && site.D > 0) res.site = { W:+site.W, D:+site.D };   // 置く 先に 敷地の 隅・辺の 中心（v0.8.231）
     free = free || []; if (!free.length) { anchorHoles(res); return res; }   // セットに 入れた 金具の 穴（足した 部材が 0 でも。v0.8.94）
     var zmax = 0, n0 = 0, base = Object.keys(res.boxes);
     base.forEach(function(k){ zmax = Math.max(zmax, res.boxes[k].z1); });
     res.free = {};
     free.forEach(function(fr, fi){
       var sz = oriSize(freeSize(fr), fr), w = sz.w, h = sz.h, d = sz.d, rot = +fr.rot || 0, C = null, o = fr.off || {}, msg = '';
-      var tp = (fr.tgt && fr.tgt.pts || []).filter(function(q){ return q && q.key && res.boxes[q.key]; });
+      var tp = (fr.tgt && fr.tgt.pts || []).filter(function(q){ return q && q.key && (res.boxes[q.key] || (q.key === '#site' && res.site)); });
       // 相手の 部材が 無く なった（消した・セットを 替えた など）：前は 墓所の 前に 並べて 動かせ なかった（部材構成に「→（無い 部材）」）。
       //   v0.8.98：最後に 置いた 置く 先の 点（fr.lastT・世界の 座標）に 止めて、移動の 矢印（off）で 動かせる ように。lastT が 無い 古い データは 今の 並べた 場所に 止める
       var miss = !!(fr.tgt && fr.tgt.pts && fr.tgt.pts.length && tp.length < fr.tgt.pts.length), hasSelf = !!(fr.self && fr.self.length);
@@ -1323,7 +1325,7 @@ var KM = (function(){
       var cat = fr.cat && fr.cat.kind ? fr.cat : null, CG = { tower:'tower', fence:'fence', boshi:'boshi', toba:'fence', crypt:'crypt' }, cg = cat ? CG[cat.kind] || 'tower' : fr.cg || 'tower';   // 部材構成で 移した 分類（石塔・外柵…）
       res.parts[fr.key] = { name:fr.name || (fr.shape && fr.shape.name) || '部材', kind:cat ? cat.kind : 'free', tgroup:cat && cat.group || '', cg:cg, grp:cg, role:fr.role || '', w:w, d:d, h:h, rot:rot, tilt:(+fr.tilt || 0) & 3, roll:(+fr.roll || 0) & 3,
         shape:fr.shape || null, partId:fr.shape && fr.shape.id || '', kakou:fr.shape && fr.shape.kakou || '', free:true, placed:!!(hasSelf && (tp.length || miss || fix)), lost:miss, visible:true };
-      var hk = tp.length && tp.every(function(q){ return q.key === tp[0].key; }) ? tp[0].key : '';   // 親＝置く 先が 1 つの 部材（v0.8.177）
+      var hk = tp.length && tp[0].key !== '#site' && tp.every(function(q){ return q.key === tp[0].key; }) ? tp[0].key : '';   // 親＝置く 先が 1 つの 部材（v0.8.177）
       if (hk && !miss) { res.parts[fr.key].host = hk; res.parts[fr.key].hostMan = true; }
       res.parts[fr.key].nochk = fr.nochk != null ? fr.nochk : ''; res.parts[fr.key].nck = nochkOf(res.nochkM, fr.key, res.parts[fr.key]) ? 1 : 0;
       res.free[fr.key] = fr;

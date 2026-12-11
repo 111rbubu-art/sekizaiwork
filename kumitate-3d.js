@@ -387,7 +387,20 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     return { c:new THREE.Vector3((b.x0 + b.x1) / 2, b.y0, (b.z0 + b.z1) / 2), w:rot ? p.ow || p.w : b.x1 - b.x0, h:b.y1 - b.y0, d:rot ? p.od || p.d : b.z1 - b.z0, rot:rot * Math.PI / 180 }; }
   function toWorld(F, f){ var v = new THREE.Vector3((f[0] - 0.5) * F.w, f[1] * F.h, (f[2] - 0.5) * F.d); v.applyAxisAngle(new THREE.Vector3(0, 1, 0), F.rot); return v.add(F.c); }
   function scr(v, rc){ var q = v.clone().project(cam); return { x:(q.x + 1) / 2 * rc.width, y:(1 - q.y) / 2 * rc.height }; }
+  // 敷地の 四隅・辺の 中心（v0.8.231）：key '#site'・f＝[左0〜右1, 0, 奥0〜前1]・地面（y=0）。置く 先を 選ぶ ときだけ（opts.siteSnap）
+  function siteCands(){ var st = last && last.site; if (!PM || !PM.siteSnap || !st || !(st.W > 20 && st.D > 20)) return []; var o = [];
+    [0, 0.5, 1].forEach(function(a){ [0, 0.5, 1].forEach(function(c){ if (a === 0.5 && c === 0.5) return;
+      o.push({ key:'#site', face:'site', f:[a, 0, c], snap:a === 0.5 || c === 0.5 ? 'edge' : 'corner', p:new THREE.Vector3((a - 0.5) * st.W, 0, (c - 0.5) * st.D) }); }); });
+    return o; }
+  function siteNear(mx, my, rc, lim){ var best = null, bd = lim; siteCands().forEach(function(c){ var s2 = scr(c.p, rc), d = Math.hypot(s2.x - mx, s2.y - my); if (d < bd) { bd = d; best = c; } }); return best ? { c:best, d:bd } : null; }
   function pmHit(e){
+    var r0 = pmHit0(e); if (!PM || !PM.siteSnap || (r0 && r0.band)) return r0;
+    var rc = renderer.domElement.getBoundingClientRect(), mx = e.clientX - rc.left, my = e.clientY - rc.top;
+    var sn = siteNear(mx, my, rc, 26); if (!sn) return r0;
+    if (r0 && r0.snap) { var s0 = scr(new THREE.Vector3(r0.p.x, r0.p.y, r0.p.z), rc); if (Math.hypot(s0.x - mx, s0.y - my) <= sn.d) return r0; }   // 部材の 点の 方が 近ければ 部材
+    var c = sn.c; return { key:'#site', face:'site', f:c.f.slice(), snap:c.snap, p:{ x:c.p.x, y:c.p.y, z:c.p.z }, cands:siteCands() };
+  }
+  function pmHit0(e){
     var rc = renderer.domElement.getBoundingClientRect(), mx = e.clientX - rc.left, my = e.clientY - rc.top;
     ray.setFromCamera(new THREE.Vector2(mx / rc.width * 2 - 1, -(my / rc.height) * 2 + 1), cam);
     var hs = ray.intersectObjects(meshes, false), k = null;
@@ -431,9 +444,10 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   renderer.domElement.addEventListener('pointermove', function(e){
     if (!PM || e.buttons) return; var now = performance.now(); if (now - hovT < 30) return; hovT = now;
     var inf = pmHit(e); clearG(hoverG);
+    var scs = siteCands(); if (scs.length) hoverG.add(pts(scs.map(function(c){ return c.p; }), '#a16207', 9, false));   // 敷地の 点は いつも 出す（茶色）
     if (!inf) { var ac = []; okKeys().forEach(function(k){ ac = ac.concat(boxCands(k)); }); if (!ac.length && pmLast) ac = pmLast.cands; if (ac.length) hoverG.add(pts(ac.map(function(c){ return c.p; }), '#475569', 9, false)); }   // 候補の 点は 消さない
     if (inf && inf.band) { var hm = new THREE.Mesh(inf.band.geometry, new THREE.MeshBasicMaterial({ color:PM.color || '#16a34a', transparent:true, opacity:0.55, depthWrite:false })); hm.rotation.copy(inf.band.rotation); hm.position.copy(inf.band.position); hm.position.y += 0.5; hm.renderOrder = 999; hoverG.add(hm); }
-    else if (inf) { hoverG.add(pts(inf.cands.map(function(c){ return c.p; }), '#475569', 9, false)); hoverG.add(pts([inf.p], PM.color || '#e07a1f', 18, true)); }
+    else if (inf) { if (inf.key !== '#site') hoverG.add(pts(inf.cands.map(function(c){ return c.p; }), '#475569', 9, false)); hoverG.add(pts([inf.p], PM.color || '#e07a1f', 18, true)); }
     renderer.domElement.style.cursor = inf ? 'crosshair' : '';
     if (PM.onHover) PM.onHover(inf); dirty = true;
   });

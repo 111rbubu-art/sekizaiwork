@@ -8277,7 +8277,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.699';
+var APP_VERSION = 'v1.9.700';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -13999,7 +13999,9 @@ function kjBillJson(d) {
   if (!o || typeof o !== 'object') return null;
   var f = (o.first && typeof o.first === 'object') ? o.first : {};
   var s10 = function (v) { return String(v == null ? '' : v).substring(0, 10); };
+  var dp = (o.dep && typeof o.dep === 'object') ? o.dep : null;   // 手付金（v1.9.698）
   return { amt: String(f.amt == null ? '' : f.amt), rest: !!f.rest,
+    dep: dp ? { on: !!dp.on, date: s10(dp.date), mf: String(dp.mf || ''), amt: String(dp.amt == null ? '' : dp.amt) } : null,
     pays: (Array.isArray(f.pays) ? f.pays : []).filter(function (x) { return x && typeof x === 'object'; })
       .map(function (x) { return { pay: s10(x.pay), mf2: String(x.mf2 || ''), amt: String(x.amt || '') }; }) };
 }
@@ -14015,9 +14017,12 @@ function kjBill(d) {
   var last = '';
   list.forEach(function (x) { var t = String(x.pay || '').replace(/\//g, '-'); if (t > last.replace(/\//g, '-')) last = x.pay; });
   var paid = 0; list.forEach(function (x) { paid += n(x.amt); });
+  var dep = (j.dep && j.dep.on) ? j.dep : null;   // 手付金（v1.9.698）：チェックが 入って いる ときだけ。請求金額＝残金 と 見て paid には 入れない
+  var depAmt = dep ? n(dep.amt) : 0;
   var hasPay = list.some(function (x) { return x.pay; });
   return { payList: list, payLast: last, paid: paid, rest: j.rest, partial: !!(j.rest && hasPay),
-           pay: j.rest ? '' : (last || p1), invAmt: n(d && d['InvoiceAmount']), split: j.pays.length > 0 };
+           pay: j.rest ? '' : (last || p1), invAmt: n(d && d['InvoiceAmount']), split: j.pays.length > 0,
+           dep: dep, depAmt: depAmt };
 }
 
 var _kjBl = { id: null, f: null };
@@ -14042,13 +14047,14 @@ function kjBillSecHtml(d, itemId) {
     pl.slice(1).forEach(function (x, pi) {
       payBody += br + nth(pi + 2) + vBox('入金日', ymdS(x.pay), 92) + vBox('MF入金NO', String(x.mf2 || ''), 70) + vBox('入金額', _nkBlYen(x.amt), 90);
     });
-    if (pl.length > 1 || b.rest) {
+    if (pl.length > 1 || b.rest || b.depAmt) {
       var left = b.invAmt ? b.invAmt - b.paid : 0;
-      payBody += br + '<span style="font-size:12px;color:#555">入金合計 <b>' + _nkBlYen(String(b.paid)) + '</b>' +
+      payBody += br + '<span style="font-size:12px;color:#555">入金合計 <b>' + _nkBlYen(String(b.paid)) + '</b>' + (b.depAmt ? '（手付金と 合わせて ' + _nkBlYen(String(b.paid + b.depAmt)) + '）' : '') +
         (b.invAmt && left !== 0 ? '　残り <b>' + _nkBlYen(String(left)) + '</b>' : '') + '</span>';
     }
     if (b.rest) payBody += '<span style="font-size:12px;color:#c0392b;font-weight:600">残りあり（分割の とちゅう）</span>';
-    return grp('請求', '#1a5a9a', '#eef3fb', vBox('請求日', ymdS(d['billing']), 92) + vBox('MF未収NO', String(d['MF_cloud_1'] || ''), 70) +
+    return (b.dep ? grp('手付金', '#6c3483', '#f5eefa', vBox('入金日', ymdS(b.dep.date), 92) + vBox('MF入金NO', b.dep.mf, 70) + vBox('入金額', _nkBlYen(b.dep.amt), 90)) : '') +
+           grp('請求', '#1a5a9a', '#eef3fb', vBox('請求日', ymdS(d['billing']), 92) + vBox('MF未収NO', String(d['MF_cloud_1'] || ''), 70) +
                                              vBox('請求金額', _nkBlYen(d['InvoiceAmount']), 100)) +
            grp('入金', '#1e8449', '#eef8f0', payBody) +
            grp('領収書', '#8a5a00', '#fbf4e6', vBox('発行日', ymdS(d['receipt']), 92));
@@ -14056,7 +14062,9 @@ function kjBillSecHtml(d, itemId) {
   if (_kjBl.id !== String(itemId) || !_kjBl.f) {
     var j = kjBillJson(d);
     var _hy = function (v) { return String(v || '').replace(/\//g, '-').substring(0, 10); };
+    var jd = (j && j.dep) || { on: false, date: '', mf: '', amt: '' };
     _kjBl = { id: String(itemId), f: { amt: j ? j.amt : '', rest: !!(j && j.rest),
+              depOn: !!jd.on, dep: { date: _hy(jd.date), mf: jd.mf, amt: jd.amt },
               pays: (j ? j.pays : []).map(function (x) { return { pay: _hy(x.pay), mf2: x.mf2, amt: x.amt }; }) } };
   }
   var inp = 'padding:5px 7px;border:1px solid #ccd2dc;border-radius:6px;font-size:13px;font-family:inherit';
@@ -14093,7 +14101,19 @@ function kjBillSecHtml(d, itemId) {
     '<button type="button" onclick="_kjBlPayAdd()" style="padding:4px 10px;border-radius:6px;border:1px dashed #1e8449;background:#fff;color:#1e8449;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">＋ 入金を追加（分割）</button>' +
     '<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#555"><input type="checkbox"' + (f.rest ? ' checked' : '') +
       ' onchange="_kjBlSet(\'rest\',this.checked)" style="width:16px;height:16px"> 残りあり（分割の とちゅう）</label>';
-  return grp('請求', '#1a5a9a', '#eef3fb', fD('billing', '請求日') + fT('MF_cloud_1', 'MF未収NO', 90) + fT('InvoiceAmount', '請求金額', 110)) +
+  /* 手付金（v1.9.698。本人「請求の上に、手付金の項目をいれて、ほぼ使わないので、最初は非表示にして、チェックを入れる事で表示」）。
+     入金と 同じ 形（入金日・MF入金NO・入金額）・BillJson の dep に 入れる・入金合計に 入る */
+  var depChk = '<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#6c3483;margin:2px 0 0 4px;cursor:pointer"><input type="checkbox"' + (f.depOn ? ' checked' : '') +
+    ' onchange="_kjBlSet(\'depOn\',this.checked);_kjBlRedraw()" style="width:16px;height:16px"> 手付金</label>';
+  var depRow = !f.depOn ? '' : grp('手付金', '#6c3483', '#f5eefa',
+    '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#555">入金日<input type="date" value="' + esc(f.dep.date || '') +
+      '" onchange="_kjBlDepSet(\'date\',this.value)" style="' + inp + '">' + todayBtn('_kjBlDepToday()') + '</span>' +
+    '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#555">MF入金NO<input type="text" inputmode="numeric" value="' + esc(f.dep.mf || '') +
+      '" oninput="_kjBlDepSet(\'mf\',this.value)" style="' + inp + ';width:90px"></span>' +
+    '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#555">入金額<input type="text" inputmode="numeric" value="' + esc(f.dep.amt || '') +
+      '" oninput="_kjBlDepSet(\'amt\',this.value)" style="' + inp + ';width:100px"></span>');
+  return depChk + depRow +
+         grp('請求', '#1a5a9a', '#eef3fb', fD('billing', '請求日') + fT('MF_cloud_1', 'MF未収NO', 90) + fT('InvoiceAmount', '請求金額', 110)) +
          grp('入金', '#1e8449', '#eef8f0', payBodyE) +
          grp('領収書', '#8a5a00', '#fbf4e6', fD('receipt', '発行日'));
 }
@@ -14103,10 +14123,11 @@ function _kjBlTotalHtml(d, itemId) {
   var le = localEdits[String(itemId)] || {};
   var v = Object.assign({}, d, le);
   var f = _kjBl.f;
-  if (f) v[KJ_BILL_COL] = JSON.stringify({ v: 1, first: { amt: String(f.amt || '').replace(/[,\s¥￥]/g, ''), pays: f.pays, rest: !!f.rest } });
+  if (f) v[KJ_BILL_COL] = JSON.stringify({ v: 1, first: { amt: String(f.amt || '').replace(/[,\s¥￥]/g, ''), pays: f.pays, rest: !!f.rest },
+                                           dep: { on: !!f.depOn, date: f.dep.date, mf: f.dep.mf, amt: String(f.dep.amt || '').replace(/[,\s¥￥]/g, '') } });
   var b = kjBill(v);
   var left = b.invAmt ? b.invAmt - b.paid : 0;
-  return '入金合計 <b>' + (b.payList.length ? _nkBlYen(String(b.paid)) : '0円') + '</b>' +
+  return '入金合計 <b>' + (b.payList.length ? _nkBlYen(String(b.paid)) : '0円') + '</b>' + (b.depAmt ? '（手付金と 合わせて ' + _nkBlYen(String(b.paid + b.depAmt)) + '）' : '') +
     (b.invAmt ? '　' + (left > 0 ? '残り <b>' + _nkBlYen(String(left)) + '</b>' : left < 0 ? '<span style="color:#c0392b">請求金額より <b>' + _nkBlYen(String(-left)) + '</b> 多い</span>' : '<span style="color:#1e8449">請求金額と 同じ</span>') : '');
 }
 function _kjBlTotal() {
@@ -14117,7 +14138,13 @@ function _kjBlRedraw() {
   var a = document.getElementById('kj-bills-area');
   if (a && currentItem) { a.innerHTML = kjBillSecHtml(currentItem, currentItem['id']); _nkBlBind(a, String(currentItem['id'])); }   // 納骨と 同じ つなぎ方
 }
-function _kjBlSet(k, v) { if (!_kjBl.f) return; _kjBl.f[k] = (k === 'rest') ? !!v : String(v == null ? '' : v); _kjBlPush(); }
+function _kjBlDepSet(k, v) { if (!_kjBl.f) return; _kjBl.f.dep[k] = String(v == null ? '' : v); _kjBlPush(); }
+function _kjBlDepToday() {
+  var t = new Date();
+  _kjBlDepSet('date', t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'));
+  _kjBlRedraw();
+}
+function _kjBlSet(k, v) { if (!_kjBl.f) return; _kjBl.f[k] = (k === 'rest' || k === 'depOn') ? !!v : String(v == null ? '' : v); _kjBlPush(); }
 function _kjBlPayAdd() { if (!_kjBl.f) return; _kjBl.f.pays.push({ pay: '', mf2: '', amt: '' }); _kjBlRedraw(); _kjBlPush(); }
 function _kjBlPaySet(pi, k, v) { if (!_kjBl.f || !_kjBl.f.pays[pi]) return; _kjBl.f.pays[pi][k] = String(v == null ? '' : v); _kjBlPush(); }
 function _kjBlPayToday(pi) {
@@ -14140,12 +14167,16 @@ function _kjBlPush() {
   var ps = f.pays.map(function (x) { return { pay: x.pay || '', mf2: String(x.mf2 || '').trim(), amt: cl(x.amt) }; })
     .filter(function (x) { return x.pay || x.mf2 || x.amt; });
   var json = '';
-  if (cl(f.amt) || ps.length || f.rest) {
+  var dp = { date: f.dep.date || '', mf: String(f.dep.mf || '').trim(), amt: cl(f.dep.amt) };
+  var hasDep = f.depOn || dp.date || dp.mf || dp.amt;   // チェックを 外しても 打った 値は 残す（隠すだけ）
+  if (cl(f.amt) || ps.length || f.rest || hasDep) {
     var first = {};
     if (cl(f.amt)) first.amt = cl(f.amt);
     if (ps.length) first.pays = ps;
     if (f.rest) first.rest = true;
-    json = JSON.stringify({ v: 1, first: first });
+    var o = { v: 1, first: first };
+    if (hasDep) { o.dep = { on: !!f.depOn }; if (dp.date) o.dep.date = dp.date; if (dp.mf) o.dep.mf = dp.mf; if (dp.amt) o.dep.amt = dp.amt; }
+    json = JSON.stringify(o);
   }
   if (json !== String(d[KJ_BILL_COL] || '')) setEdit(id, KJ_BILL_COL, json || null);
   else if (localEdits[id]) delete localEdits[id][KJ_BILL_COL];

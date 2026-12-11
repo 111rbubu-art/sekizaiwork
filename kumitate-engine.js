@@ -1324,7 +1324,7 @@ var KM = (function(){
       res.boxes[fr.key] = { x0:r1(C.x - ex), y0:r1(C.y), z0:r1(C.z - ez), x1:r1(C.x + ex), y1:r1(C.y + h), z1:r1(C.z + ez) };
       var cat = fr.cat && fr.cat.kind ? fr.cat : null, CG = { tower:'tower', fence:'fence', boshi:'boshi', toba:'fence', crypt:'crypt' }, cg = cat ? CG[cat.kind] || 'tower' : fr.cg || 'tower';   // 部材構成で 移した 分類（石塔・外柵…）
       res.parts[fr.key] = { name:fr.name || (fr.shape && fr.shape.name) || '部材', kind:cat ? cat.kind : 'free', tgroup:cat && cat.group || '', cg:cg, grp:cg, role:fr.role || '', w:w, d:d, h:h, rot:rot, tilt:(+fr.tilt || 0) & 3, roll:(+fr.roll || 0) & 3,
-        shape:fr.shape || null, partId:fr.shape && fr.shape.id || '', kakou:fr.shape && fr.shape.kakou || '', free:true, placed:!!(hasSelf && (tp.length || miss || fix)), lost:miss, visible:true };
+        shape:fr.shape || null, partId:fr.shape && fr.shape.id || '', kakou:fr.shape && fr.shape.kakou || '', mirror:!!(fr.shape && fr.shape.__mirror), free:true, placed:!!(hasSelf && (tp.length || miss || fix)), lost:miss, visible:true };
       var hk = tp.length && tp[0].key !== '#site' && tp.every(function(q){ return q.key === tp[0].key; }) ? tp[0].key : '';   // 親＝置く 先が 1 つの 部材（v0.8.177）
       if (hk && !miss) { res.parts[fr.key].host = hk; res.parts[fr.key].hostMan = true; }
       res.parts[fr.key].nochk = fr.nochk != null ? fr.nochk : ''; res.parts[fr.key].nck = nochkOf(res.nochkM, fr.key, res.parts[fr.key]) ? 1 : 0;

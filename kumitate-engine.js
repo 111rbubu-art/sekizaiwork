@@ -1259,10 +1259,10 @@ var KM = (function(){
   // 石塔の セットの 必要な 奥行（拝石・開口 込み）と 最小設置奥行（S.waku = { need, min }。無ければ 芝台の 奥行＋拝石（最小 開口＋かかり 30。セットの 拝石が 長ければ それ）、最小は 伸び縮みの 範囲から）
   function towerNeed(data, st, tk){
     var t = (data.partsData.TOWER_VARIANTS || {})[tk], ts = t && t.set; if (!ts || !ts.size) return null;
-    var w = ts.waku || {}, hai = 0, z0 = Infinity, z1 = -Infinity, x0 = Infinity, x1 = -Infinity, op = jointOf(st).open;
+    var w = ts.waku || {}, hA = !!areaOfK(st, 'areaH'), hai = 0, z0 = Infinity, z1 = -Infinity, x0 = Infinity, x1 = -Infinity, op = jointOf(st).open;
     Object.keys(t.parts || {}).forEach(function(k){ var q = t.parts[k], a = q.setAt; if (!a || (a.y || 0) > 0.5 || kanaQ(q)) return;
       x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x + q.w);
-      if (/^拝石(?!台)/.test(q.name || '')) { hai = Math.max(hai, q.d); return; }
+      if (/^拝石(?!台)/.test(q.name || '')) { if (!hA) hai = Math.max(hai, q.d); return; }   // 拝石エリアが ある ときは 拝石は そちらへ 入る ので 石塔設置枠の 奥行に 数えない（v0.8.253）
       z0 = Math.min(z0, a.z); z1 = Math.max(z1, a.z + q.d); });
     var hmin = r1(op + jointOf(st).kakari), shiba = z1 > z0 ? r1(z1 - z0) : ts.size.D, calc = hai > 0 ? r1(shiba + Math.max(hmin, hai)) : shiba,   // 石塔は 拝石が ある もの と パッカー（拝石なし＝芝台の 寸法が 設置寸法）の 2 種類（2026-12-05 本人）
          // 拝石は 開口の 上に かかる：最小の 拝石＝開口 270＋かかり 30（2026-12-05 本人）。セットの 拝石が 長ければ それ

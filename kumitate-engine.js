@@ -340,14 +340,25 @@ var KM = (function(){
   // 拝石エリア（st.areaH）・塔婆建てエリア（st.areaT）（v0.8.248 本人「設置エリアに 拝石と 塔婆建てを 追加」案 A）：
   //   拝石＝左右の 真ん中・前を エリアの 前に そろえる、塔婆柱（塔婆の 石 ぜんぶ）＝左右の 真ん中・後ろを エリアの 後ろに そろえる。大きさは 変えない
   function areaOfK(st, f){ return areaOf({ area:st && st[f] }); }
-  function areaSub(st, p, boxes, gaps, ng){
+  function areaSub(st, p, boxes, gaps, ng, data){
     var mv = function(ks, dx, dz){ ks.forEach(function(k){ var b = boxes[k]; boxes[k] = { x0:r1(b.x0 + dx), y0:b.y0, z0:r1(b.z0 + dz), x1:r1(b.x1 + dx), y1:b.y1, z1:r1(b.z1 + dz) }; }); };
     var T = areaOfK(st, 'areaT'), tk = T ? Object.keys(boxes).filter(function(k){ return p[k].visible !== false && tobaQ(p[k]); }) : [];
     if (tk.length) { var x0 = Infinity, x1 = -Infinity, z0 = Infinity; tk.forEach(function(k){ var b = boxes[k]; x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); });
       mv(tk, (T.x0 + T.x1) / 2 - (x0 + x1) / 2, T.z0 - z0); }
     var H = areaOfK(st, 'areaH'), hk = H ? (gaps || []).map(function(g){ return g.hk; }).concat(Object.keys(boxes).filter(function(k){ return p[k].role === '拝石' || /拝石(?!台)/.test(p[k].name || ''); })).filter(function(k){ return k && boxes[k] && p[k].visible !== false; })[0] : null;   // 中仕切の 無い お墓も 名前・役目で
     if (hk) {   // v0.8.251 本人「拝石エリアに 入れただけで 自動設置」：大きさも エリアの 間口・奥行に（高さは そのまま）
-      var b = boxes[hk]; boxes[hk] = { x0:H.x0, y0:b.y0, z0:H.z0, x1:H.x1, y1:b.y1, z1:H.z1 }; p[hk] = Object.assign({}, p[hk], { w:H.W, d:H.D, areaFit:1 });
+      var b = boxes[hk], sid = p[hk].setId || '';
+      // v0.8.255（2026-12-12 本人「石塔の セットを 入れたら おかしく なった」）：
+      //   ① 拝石に 乗って いる 石（経机香炉 など）は 拝石と 一緒に 動く（前は 拝石だけ 動き、香炉が 宙に 浮いた）
+      //   ② 外柵なしで 石塔設置エリアが ある とき、石塔は 拝石を 除いた 形で エリアの 真ん中に（前は 拝石 込みで 真ん中に して、石塔が 後ろへ 寄りすぎた）
+      var on = sid ? Object.keys(boxes).filter(function(k){ var c = boxes[k]; return k !== hk && p[k].visible !== false && (p[k].setId || '') === sid && Math.abs(c.y0 - b.y1) < 1.5 &&
+        Math.min(c.x1, b.x1) - Math.max(c.x0, b.x0) > 1 && Math.min(c.z1, b.z1) - Math.max(c.z0, b.z0) > 1; }) : [];
+      var A = areaOf(st), fH = data && (data.partsData.FENCE_VARIANTS || {})[st.sel && st.sel.fence];
+      if (A && sid && !(fH && fH.set)) { var tw = Object.keys(boxes).filter(function(k){ return k !== hk && on.indexOf(k) < 0 && p[k].visible !== false && (p[k].setId || '') === sid; });
+        if (tw.length) { var gx0 = Infinity, gx1 = -Infinity, gz0 = Infinity, gz1 = -Infinity; tw.forEach(function(k){ var c = boxes[k]; gx0 = Math.min(gx0, c.x0); gx1 = Math.max(gx1, c.x1); gz0 = Math.min(gz0, c.z0); gz1 = Math.max(gz1, c.z1); });
+          mv(tw, r1((A.x0 + A.x1) / 2 - (gx0 + gx1) / 2), r1((A.z0 + A.z1) / 2 - (gz0 + gz1) / 2)); } }
+      if (on.length) mv(on, r1((H.x0 + H.x1) / 2 - (b.x0 + b.x1) / 2), r1(H.z0 - b.z0));   // 拝石の 後ろの 辺・左右の 真ん中からの 位置を そのまま
+      boxes[hk] = { x0:H.x0, y0:b.y0, z0:H.z0, x1:H.x1, y1:b.y1, z1:H.z1 }; p[hk] = Object.assign({}, p[hk], { w:H.W, d:H.D, areaFit:1 });
       // 中仕切への かかりは エリアの 位置で 見直す（前の 置き方の ✕ は 外す）
       var g = (gaps || []).filter(function(x){ return x.hk === hk; })[0];
       if (g && g.nk && boxes[g.nk] && ng) { for (var i = ng.length - 1; i >= 0; i--) if (/^拝石が 中仕切/.test(ng[i])) ng.splice(i, 1);
@@ -426,7 +437,7 @@ var KM = (function(){
       var q = p[k]; if (q.visible === false) return;
       var o = pos(k, p); boxes[k] = { x0:o.ox, y0:r1(o.oy - dy), z0:o.oz, x1:o.ox + q.w, y1:r1(o.oy + q.h - dy), z1:o.oz + q.d };   // 外柵が 埋まる ぶん 下げる（GL＝0）
     });
-    areaSub(st, p, boxes, gaps, ng);
+    areaSub(st, p, boxes, gaps, ng, data);
     followHost(st, p, p0, boxes);
     Object.keys(p).forEach(function(k){ p[k].nck = nochkOf(st.nochk, k, p[k]) ? 1 : 0; });
     var jerr = jointCheck(data, st, p, ng), waku = areaWaku(st, wakuOf(data, st, p, boxes)), A0 = areaOf(st), fen0 = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence];

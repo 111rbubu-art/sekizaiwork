@@ -348,16 +348,19 @@ var KM = (function(){
     var H = areaOfK(st, 'areaH'), hk = H ? (gaps || []).map(function(g){ return g.hk; }).concat(Object.keys(boxes).filter(function(k){ return p[k].role === '拝石' || /拝石(?!台)/.test(p[k].name || ''); })).filter(function(k){ return k && boxes[k] && p[k].visible !== false; })[0] : null;   // 中仕切の 無い お墓も 名前・役目で
     if (hk) {   // v0.8.251 本人「拝石エリアに 入れただけで 自動設置」：大きさも エリアの 間口・奥行に（高さは そのまま）
       var b = boxes[hk], sid = p[hk].setId || '';
-      // v0.8.255（2026-12-12 本人「石塔の セットを 入れたら おかしく なった」）：
-      //   ① 拝石に 乗って いる 石（経机香炉 など）は 拝石と 一緒に 動く（前は 拝石だけ 動き、香炉が 宙に 浮いた）
-      //   ② 外柵なしで 石塔設置エリアが ある とき、石塔は 拝石を 除いた 形で エリアの 真ん中に（前は 拝石 込みで 真ん中に して、石塔が 後ろへ 寄りすぎた）
-      var on = sid ? Object.keys(boxes).filter(function(k){ var c = boxes[k]; return k !== hk && p[k].visible !== false && (p[k].setId || '') === sid && Math.abs(c.y0 - b.y1) < 1.5 &&
-        Math.min(c.x1, b.x1) - Math.max(c.x0, b.x0) > 1 && Math.min(c.z1, b.z1) - Math.max(c.z0, b.z0) > 1; }) : [];
+      // v0.8.255〜256（2026-12-12 本人「拝石の 下に 香炉・香皿が ついて いる＝拝石と 同じ グループ。香炉だけ 例外に しないで」）：
+      //   拝石の 子（部材構成の 親子 st.oya／セットの 枠の oya）は 親子の しくみ（followHost）で 拝石と 一緒に 動く。
+      //   外柵なしで 石塔設置エリアが ある ときは、拝石と その 子孫を 除いた 石塔を エリアの 真ん中に（前は 拝石 込みで 真ん中に して 後ろへ 寄りすぎた）
       var A = areaOf(st), fH = data && (data.partsData.FENCE_VARIANTS || {})[st.sel && st.sel.fence];
-      if (A && sid && !(fH && fH.set)) { var tw = Object.keys(boxes).filter(function(k){ return k !== hk && on.indexOf(k) < 0 && p[k].visible !== false && (p[k].setId || '') === sid; });
+      if (A && sid && !(fH && fH.set)) {
+        var oyaOf = function(k){ return st.oya && Object.prototype.hasOwnProperty.call(st.oya, k) ? st.oya[k] : (p[k].oya || ''); };
+        var under = function(k){ var c = k, n = 0; while (c && n++ < 20) { if (c === hk) return true; c = oyaOf(c); } return false; };
+        var kisei = function(q){ var sh = q.shape; return !!q.kisei || q.role === '香炉皿' || !!(sh && sh.kisei); };   // 既製品は 何かの 上に 乗る 品（親が 決まって いなくても 外形に 数えない）
+        var tw = Object.keys(boxes).filter(function(k){ return p[k].visible !== false && (p[k].setId || '') === sid && !under(k) && !kisei(p[k]); });
         if (tw.length) { var gx0 = Infinity, gx1 = -Infinity, gz0 = Infinity, gz1 = -Infinity; tw.forEach(function(k){ var c = boxes[k]; gx0 = Math.min(gx0, c.x0); gx1 = Math.max(gx1, c.x1); gz0 = Math.min(gz0, c.z0); gz1 = Math.max(gz1, c.z1); });
           mv(tw, r1((A.x0 + A.x1) / 2 - (gx0 + gx1) / 2), r1((A.z0 + A.z1) / 2 - (gz0 + gz1) / 2)); } }
-      if (on.length) mv(on, r1((H.x0 + H.x1) / 2 - (b.x0 + b.x1) / 2), r1(H.z0 - b.z0));   // 拝石の 後ろの 辺・左右の 真ん中からの 位置を そのまま
+      // 拝石エリアを 上下に 動かした ぶん（dy）拝石も 上げ下げ（v0.8.256 本人「拝石エリアは 腰石の 上に 登録して あるのに なぜ 下に」）
+      var hy = +(st.areaH && st.areaH.dy) || 0; if (hy) b = { x0:b.x0, x1:b.x1, z0:b.z0, z1:b.z1, y0:r1(b.y0 + hy), y1:r1(b.y1 + hy) };
       boxes[hk] = { x0:H.x0, y0:b.y0, z0:H.z0, x1:H.x1, y1:b.y1, z1:H.z1 }; p[hk] = Object.assign({}, p[hk], { w:H.W, d:H.D, areaFit:1 });
       // 中仕切への かかりは エリアの 位置で 見直す（前の 置き方の ✕ は 外す）
       var g = (gaps || []).filter(function(x){ return x.hk === hk; })[0];

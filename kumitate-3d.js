@@ -84,7 +84,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     renderer.shadowMap.enabled = real; renderer.shadowMap.type = THREE.PCFSoftShadowMap; dl.castShadow = real; dl.shadow.mapSize.set(2048, 2048); dl.shadow.bias = -0.0004; dl.shadow.normalBias = 1.5; dl.shadow.radius = 4;
     grid.visible = !real; if (real) ground.visible = false; setLight(LT); }
   var jMeshes = [], JM = null;   // 砂利の 板（押して 外す ため）
-  var meshes = [], ancMeshes = [], alive = true, fitted = false, last = null, viewName = '3d';
+  var meshes = [], wakuMeshes = [], wakuTags = [], ancMeshes = [], alive = true, fitted = false, last = null, viewName = '3d';
   var badMat = new THREE.MeshBasicMaterial({ color:0xd92020, transparent:true, opacity:0.32, depthWrite:false, side:THREE.DoubleSide }), badLine = new THREE.LineBasicMaterial({ color:0xb42020 });
   var jmMat = new THREE.MeshBasicMaterial({ color:0x06b6d4, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide }), jmLine = new THREE.LineBasicMaterial({ color:0x0e7490 }), jmWMat = new THREE.MeshBasicMaterial({ color:0xf59e0b, transparent:true, opacity:0.4, depthWrite:false, side:THREE.DoubleSide }), jmWLine = new THREE.LineBasicMaterial({ color:0xb45309 });
   var lineMat = new THREE.LineBasicMaterial({ color:0x1a1a1a }), darkLine = new THREE.LineBasicMaterial({ color:0x9aa0a8 }), selMat = new THREE.LineBasicMaterial({ color:0xe07a1f }), selDash = new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:14, gapSize:10 }), hitMat = new THREE.LineBasicMaterial({ color:0xd92020 });
@@ -94,7 +94,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
 
   // 線のみ の 線の 色：ソリッドの 色の まま。明るい 色（黄・既製品の 灰 など）は 白い 地で 見える ように 少し 濃く
   function colLine(c){ var q = c.getHSL({}), cc = c.clone(); if (q.l > 0.5) cc.setHSL(q.h, q.s, 0.5); return new THREE.LineBasicMaterial({ color:cc }); }
-  function clear(){ wtMap = new WeakMap(); var keep = [edgeMat, lineMat, darkLine, selMat, selDash, hitMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) c.material.dispose(); }); } meshes = []; jMeshes = []; ancMeshes = []; }
+  function clear(){ wtMap = new WeakMap(); var keep = [edgeMat, lineMat, darkLine, selMat, selDash, hitMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) c.material.dispose(); }); } meshes = []; wakuMeshes = []; wakuTags = []; jMeshes = []; ancMeshes = []; }
 
   // 形の ある 部材の 立体（CSG・面の ならし・かどの 線）は 重いので、形が 同じ 間は 作り直さない。
   // 選ぶ・敷地を 打つ などで update が 来ても、形の 中身（JSON）が 同じなら 前に 作った 形を 写して 色と 線だけ 付け直す
@@ -279,21 +279,30 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     // 塔婆立なしの 墓所は 腰石後の 上（後ろの 端）まで 薄く 広げる。腰石の 天面の 高さに 描き、石に 隠れない（depthTest なし）
     if (MODE !== 'real' && r.waku && r.waku.W > 10 && r.waku.D > 10) {
       var wk = r.waku, wy = wk.y + 1.5, wcx = (wk.x0 + wk.x1) / 2;
-      var wRect = function(z0, z1, op, dash){ var w = wk.x1 - wk.x0, d = z1 - z0;
-        var pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color:0xfdba74, transparent:true, opacity:op, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
+      var wRect = function(z0, z1, op, dash, main){ var w = wk.x1 - wk.x0, d = z1 - z0;
+        var pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color:wk.sel && main ? 0xf59e0b : 0xfdba74, transparent:true, opacity:wk.sel && main ? 0.42 : op, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
         pl.rotation.x = -Math.PI / 2; pl.position.set(wcx, wy, z0 + d / 2); pl.renderOrder = 6; group.add(pl);
+        if (main && wk.man) { pl.userData.key = '#waku'; wakuMeshes.push(pl); }   // 石塔設置エリアは 部材と 同じ ように 押して 選ぶ・右クリック（v0.8.246）
         var pts = [[wk.x0, z0], [wk.x1, z0], [wk.x1, z1], [wk.x0, z1], [wk.x0, z0]].map(function(q){ return new THREE.Vector3(q[0], wy, q[1]); });
         var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:dash, gapSize:dash * 0.7, transparent:true, opacity:op > 0.1 ? 1 : 0.55, depthTest:false }));
         ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); };
-      wRect(wk.z0, wk.z1, 0.16, 40);
+      wRect(wk.z0, wk.z1, 0.16, 40, true);
       if (wk.ext && wk.ext.z0 < wk.z0 - 1) wRect(wk.ext.z0, wk.z0, 0.07, 25);
       if (wk.ext && wk.ext.z1 > wk.z1 + 1) wRect(wk.z1, wk.ext.z1, 0.07, 25);   // 前の 最大（v0.8.187）
       if (wk.wmin) [-1, 1].forEach(function(sg){ var x = wcx + sg * wk.wmin / 2, z0 = wk.ext ? Math.min(wk.z0, wk.ext.z0) : wk.z0, z1 = wk.ext ? Math.max(wk.z1, wk.ext.z1) : wk.z1;   // 横の 最小＝細い 点線（v0.8.187）
         var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, wy, z0), new THREE.Vector3(x, wy, z1)]), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:10, gapSize:12, depthTest:false }));
         ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); });
-      var wl = textSprite('石塔設置枠 間口 ' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W) + ' × 奥行 ' + Math.round(wk.D) + (wk.ext && wk.ext.D > wk.D + 0.5 ? '〜' + Math.round(wk.ext.D) : ''), '#fff7ed', '#c2410c');
+      var wl = textSprite((wk.man ? wk.nm || '石塔設置エリア' : '石塔設置枠') + ' 間口 ' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W) + ' × 奥行 ' + Math.round(wk.D) + (wk.ext && wk.ext.D > wk.D + 0.5 ? '〜' + Math.round(wk.ext.D) : ''), '#fff7ed', '#c2410c');
       wl.center.set(0.5, 0); wl.position.set(wcx, wy + 10, wk.z1 - 30); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
+      if (wk.man) { wl.userData.key = '#waku'; wakuTags.push(wl); }   // 札を 押しても 選ぶ（エリアは 石の 下に 隠れる ため）
     }
+    // 拝石エリア・塔婆建てエリア（v0.8.248）：青・緑の 破線と 面・札。押す・右クリックで 選ぶ（石塔設置エリアと 同じ）
+    if (MODE !== 'real') (r.areas || []).forEach(function(A){ var w = A.x1 - A.x0, d = A.z1 - A.z0, ay = A.y0 + 2, cx = (A.x0 + A.x1) / 2; if (!(w > 1 && d > 1)) return;
+      var pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color:A.fill, transparent:true, opacity:A.sel ? 0.5 : 0.22, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
+      pl.rotation.x = -Math.PI / 2; pl.position.set(cx, ay, A.z0 + d / 2); pl.renderOrder = 6; pl.userData.key = A.key; group.add(pl); wakuMeshes.push(pl);
+      var pts = [[A.x0, A.z0], [A.x1, A.z0], [A.x1, A.z1], [A.x0, A.z1], [A.x0, A.z0]].map(function(q){ return new THREE.Vector3(q[0], ay, q[1]); });
+      var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:A.col, dashSize:30, gapSize:20, depthTest:false })); ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln);
+      var tl = textSprite(A.nm + ' ' + Math.round(w) + ' × ' + Math.round(d), '#ffffff', '#' + ('00000' + A.col.toString(16)).slice(-6)); tl.center.set(0.5, 0); tl.position.set(cx, ay + 10, A.z0 + d / 2); tl.renderOrder = 8; if (tl.material) tl.material.depthTest = false; tl.userData.key = A.key; group.add(tl); wakuTags.push(tl); });
     // 塔婆設置位置（v0.8.221）：緑の 破線。塔婆が 無い ときは 奥行 0 の 線
     if (MODE !== 'real' && r.waku && r.waku.tz) { var tz = r.waku.tz, ty = tz.y + 2, tw = tz.x1 - tz.x0, td = Math.max(0.5, tz.z1 - tz.z0);
       if (tz.D > 1) { var tp = new THREE.Mesh(new THREE.PlaneGeometry(tw, td), new THREE.MeshBasicMaterial({ color:0x86efac, transparent:true, opacity:0.22, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
@@ -360,7 +369,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     if (JM) { var jh = ray.intersectObjects(jMeshes.concat(meshes), false); if (jh.length && jh[0].object.userData.jari) JM(jh[0].object.userData.jari); return; }   // 砂利を 外す・戻す
     if (PM) { var inf = pmHit(e); if (inf && PM.onClick) PM.onClick(inf); return; }
     if (MS) { var mi = msHit(e); if (MS.onClick) MS.onClick(mi ? msOut(mi) : null); return; }
-    var hits = ray.intersectObjects(meshes, false);
+    var hits = wakuTags.length ? ray.intersectObjects(wakuTags, false) : []; if (!hits.length) hits = ray.intersectObjects(meshes, false); if (!hits.length && wakuMeshes.length) hits = ray.intersectObjects(wakuMeshes, false);   // 石が 無い 所で エリアの 面
     if (onPick) onPick(hits.length ? hits[0].object.userData.key : null, e);
   });
   // ダブルクリック＝onDbl（モデリングは v0.8.103 から 渡さない＝何も しない）
@@ -579,7 +588,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     e.preventDefault(); if (!onCtx || PM || MS) return;
     var rc = renderer.domElement.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1), cam);
-    var hs = ray.intersectObjects(meshes, false); onCtx(hs.length ? hs[0].object.userData.key : null, e.clientX, e.clientY);
+    var hs = wakuTags.length ? ray.intersectObjects(wakuTags, false) : []; if (!hs.length) hs = ray.intersectObjects(meshes, false); if (!hs.length && wakuMeshes.length) hs = ray.intersectObjects(wakuMeshes, false); onCtx(hs.length ? hs[0].object.userData.key : null, e.clientX, e.clientY);
   });
   // ── 大きさを 変更：広げられる 面に 矢印。矢印を 引くと onDrag(面, mm, 終わり)。押すだけ（引かない）は onDrag(面, 0, true, 'click') ──
   // faces = [{ id, p:{x,y,z}（面の 中心）, n:[x,y,z]（外向き）, ok（false＝灰色で 動かせない）}]

@@ -66,7 +66,7 @@ function kmBundles(pay){
         // 図の 名前（直し・ひな形の 付け先）は 部材の id（v0.9.3〜。同じ 部材なら どの セット・案件でも 同じ ひな形）。部材が 無い 箱は 前の とおり セット/枠
         g.mig = p.basePart || p.partId || g.old; g.type = p.partId || g.old; var n = 2; while (out.concat([B]).some(function(b){ return b.groups.some(function(x){ return x.type === g.type; }); })) g.type = (p.partId || g.old) + '#' + n++;
         seen[key] = g; B.groups.push(g); });
-      B.groups.forEach(function(g, i){ g.no = i + 1; g.sai = g.w * g.d * g.h / KM_S3; g.sym = g.ks.length === 2; });
+      B.groups.forEach(function(g, i){ g.no = i + 1; g.sai = g.w * g.d * g.h / KM_S3; g.sym = kmSymOf(g, pp); });
       out.push(B); }); });
   return out;
 }
@@ -88,6 +88,15 @@ function kmMigType(bundles){
   var a = JSON.stringify(KMED), b = mv(a); if (a !== b) { var o = JSON.parse(b); Object.keys(o).forEach(function(k){ KMED[k] = o[k]; }); }
   var t = kmLs('zumen.kmTpl'); if (t) { var ta = JSON.stringify(t), tb = mv(ta); if (ta !== tb) kmLs('zumen.kmTpl', JSON.parse(tb)); }
 }
+// 左右対称の 組か：セットの _L と _R、または 足した 部材で 片方だけ 反転（mirror）の 2 つ。
+//   前は「同じ 部材が 2 つ」なら いつも 左右対称と 書いて いた（v0.9.200・2026-12-11 本人「同じ 部材を 1 つずつ 足すと」）
+//   足した 部材は 反転と そのままが 混ざって いれば 何個でも 左右対称（例：左 2・右 1）
+function kmSymOf(g, pp){ var ps = g.ks.map(function(k){ return pp.filter(function(p){ return p.k === k; })[0]; }).filter(Boolean); if (ps.length < 2) return false;
+  var lr = ps.map(function(p){ var m = /_([LR])$/.exec(p.key || p.k || ''); return m ? m[1] : ''; });
+  if (ps.length === 2 && lr[0] && lr[1] && lr[0] !== lr[1]) return true; var nm = ps.filter(function(p){ return p.mirror; }).length; return nm > 0 && nm < ps.length; }
+// 左右の 組の どちらを 図に したか（_R なら 右。足した 部材は 置いた 場所で）
+function kmSide(g, p){ if (/_R$/.test(p.key || '')) return '右'; if (/_L$/.test(p.key || '')) return '左';
+  var o = g.ks.filter(function(k){ return k !== p.k; }).map(kmPart)[0]; return o && o.box && p.box && (p.box.x0 + p.box.x1) > (o.box.x0 + o.box.x1) ? '右' : '左'; }
 function kmBase(n){ return String(n || '').replace(/（[左右]）/, ''); }
 function kmPart(k){ return KM2.pay.parts.filter(function(p){ return p.k === k; })[0]; }
 // 部材 1 つの 図（部品詳細図）：ためしの とき CAD の 立体から（kmHlr と 同じ 形で 返す）。作れない ときは 前の kmHlr
@@ -417,7 +426,7 @@ function kmSheetPut(o, pg, g, X, B){
   (sk.dims || []).forEach(function(d, i){ if (![d.a, d.b].every(inF)) return;
     var n2 = JSON.parse(JSON.stringify(d)); n2.id = SEQ++; n2.a = M(d.a); n2.b = M(d.b); n2.off = M(d.off); n2.k = (d.k || 1) * n; n2.th = d.th > 0 ? d.th * s : 3.5; kmDimPaper(n2, d, s, n2.th); kmDsApply(n2, d, s, sk.ds); n2.auto = true; n2.vid = vid; n2.aid = vid + '/d' + (d.isoKey || (d.id != null ? d.id : i)); n2.layer = '寸法'; if (d.pv) n2.kpv = vid + ':' + d.pv; o.dims.push(n2); });
   var info = (BM && BM.main && BM.main.info) || {}, pay = KM2.pay, nb = g.ks.length;
-  var inf = { title:'【加工図面】　' + g.no + '.　' + g.name + (g.sym ? '（左右対称・図は ' + (/_R$/.test(p.key || '') ? '右' : '左') + '）' : ''), ver:pg.skip ? '対象外' : (pg.no || 0) + ' / ' + (pg.tot || 0),
+  var inf = { title:'【加工図面】　' + g.no + '.　' + g.name + (g.sym ? '（左右対称・図は ' + kmSide(g, p) + '）' : ''), ver:pg.skip ? '対象外' : (pg.no || 0) + ' / ' + (pg.tot || 0),
     sub1:g.w + '×' + g.d + '×' + g.h + ' mm　' + g.sai.toFixed(3) + ' × ' + nb + '本 = ' + (g.sai * nb).toFixed(3) + ' 才　' + (g.fin || '') + '　' + kmStoneName(B.stone), sub2:kmKakou(g.kakou),
     ken:info.name || pay.name || '', zu:'加工図面（' + B.title + '）', scale:'1/' + n, date:pay.date || '' };
   var dc = sheetDeco(S0.paper, inf);
@@ -494,7 +503,7 @@ var KM_AUTO = false;
 function kmDetail(o, pg, g, X, B){
   var k = g.ks[0], p = kmPart(k), it = [kmItem(k, false)], T = g.type, W = g.w, D2 = g.d, H = g.h;
   kL(o, [X, 33], [X + 140.5, 33], null, false, '枠');
-  kT(o, X + 2, 19, g.no + '.　' + g.name + (g.sym ? '（左右対称・図は ' + (/_R$/.test(p.key || '') ? '右' : '左') + '）' : ''), 2.8, { aid:T + '/h/name' });
+  kT(o, X + 2, 19, g.no + '.　' + g.name + (g.sym ? '（左右対称・図は ' + kmSide(g, p) + '）' : ''), 2.8, { aid:T + '/h/name' });
   kT(o, X + 2, 23.2, (g.fin || '') + '　　' + (kmStoneName(B.stone) || '（石種）'), 2.4, { aid:T + '/h/fin' });   // 外寸は 出さない（v0.9.89）
   kT(o, X + 2, 27.4, g.sai.toFixed(3) + ' × ' + g.ks.length + '本 = ' + (g.sai * g.ks.length).toFixed(3) + ' 才', 2.4);
   var kk = kmKakou(g.kakou); if (kk) { kT(o, X + 60, 23.2, kk.slice(0, 34), 2.1, { aid:T + '/h/kakou1' }); if (kk.length > 34) kT(o, X + 60, 27.4, kk.slice(34, 68), 2.1, { aid:T + '/h/kakou2' }); }

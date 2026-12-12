@@ -361,11 +361,26 @@ var KM = (function(){
           mv(tw, r1((A.x0 + A.x1) / 2 - (gx0 + gx1) / 2), r1((A.z0 + A.z1) / 2 - (gz0 + gz1) / 2)); } }
       // 拝石エリアを 上下に 動かした ぶん（dy）拝石も 上げ下げ（v0.8.256 本人「拝石エリアは 腰石の 上に 登録して あるのに なぜ 下に」）
       var hy = +(st.areaH && st.areaH.dy) || 0; if (hy) b = { x0:b.x0, x1:b.x1, z0:b.z0, z1:b.z1, y0:r1(b.y0 + hy), y1:r1(b.y1 + hy) };
-      boxes[hk] = { x0:H.x0, y0:b.y0, z0:H.z0, x1:H.x1, y1:b.y1, z1:H.z1 }; p[hk] = Object.assign({}, p[hk], { w:H.W, d:H.D, areaFit:1 });
+      // v0.8.258（本人「セットの 拝石の 範囲は 設定して あるのに エリアに 合わない」「干渉と 出るが 絵では 干渉して いない」）：
+      //   ① 大きさは セットの 範囲（ts.range.parts[拝石]・幅／奥行の 最小〜最大。不変・空欄は 今の 大きさ）に 収めた エリアの 間口・奥行。収まらない ときは ✕
+      //   ② 形（3D の 絵）も その 大きさに 作り直す（前は 箱だけ エリアの 大きさで、絵は 元の 大きさ ＝ 干渉の 判定と 絵が 食い違った）
+      var tv = data && (data.partsData.TOWER_VARIANTS || {})[st.sel && st.sel.tower], ts = tv && tv.set, R = (ts && ts.range && ts.range.parts && ts.range.parts[hk]) || null, STR = !!(ts && ts.range && ts.range.strict);
+      var lim = function(f, cur){ var lo = R && R.min && +R.min[f] > 0 ? +R.min[f] : null, hi = R && R.max && +R.max[f] > 0 ? +R.max[f] : null;
+        if (R && R.fix) lo = hi = cur; else if (STR || R) { if (lo == null && hi == null && STR) lo = hi = cur; } return { lo:lo, hi:hi }; };
+      var cw = r1(b.x1 - b.x0), cd = r1(b.z1 - b.z0), LW = lim('w', cw), LD = lim('d', cd), nW = H.W, nD = H.D, nmH = p[hk].name || '拝石';
+      if (LW.lo != null && nW < LW.lo - 0.5) { ng.push(nmH + '：拝石エリアの 間口 ' + H.W + ' が 範囲の 最小 ' + LW.lo + ' より 狭い'); nW = LW.lo; }
+      if (LW.hi != null && nW > LW.hi + 0.5) { ng.push(nmH + '：拝石エリアの 間口 ' + H.W + ' が 範囲の 最大 ' + LW.hi + ' より 広い'); nW = LW.hi; }
+      if (LD.lo != null && nD < LD.lo - 0.5) { ng.push(nmH + '：拝石エリアの 奥行 ' + H.D + ' が 範囲の 最小 ' + LD.lo + ' より 狭い'); nD = LD.lo; }
+      if (LD.hi != null && nD > LD.hi + 0.5) { ng.push(nmH + '：拝石エリアの 奥行 ' + H.D + ' が 範囲の 最大 ' + LD.hi + ' より 広い'); nD = LD.hi; }
+      var cx = (H.x0 + H.x1) / 2, nx0 = r1(cx - nW / 2), nz0 = r1(H.z1 - nD);   // 左右の 真ん中・前を エリアの 前に そろえる（エリアに 収まる ときは エリア いっぱい）
+      boxes[hk] = { x0:nx0, y0:b.y0, z0:nz0, x1:r1(nx0 + nW), y1:b.y1, z1:H.z1 };
+      var q0 = p[hk], sh0 = q0.shape, nq = { w:nW, d:nD, areaFit:1 };
+      if (sh0 && sh0.params && !(q0.rot || q0.tilt || q0.roll)) { var ss = shapeSize(sh0); if (!ss || Math.abs(ss.w - nW) > 0.05 || Math.abs(ss.d - nD) > 0.05) nq.shape = setSize(clone(sh0), nW, nD, q0.h); }
+      p[hk] = Object.assign({}, q0, nq);
       // 中仕切への かかりは エリアの 位置で 見直す（前の 置き方の ✕ は 外す）
       var g = (gaps || []).filter(function(x){ return x.hk === hk; })[0];
       if (g && g.nk && boxes[g.nk] && ng) { for (var i = ng.length - 1; i >= 0; i--) if (/^拝石が 中仕切/.test(ng[i])) ng.splice(i, 1);
-        var kk = r1(boxes[g.nk].z1 - H.z0), need = +g.kakari || 30; g.bad = false; g.gap = 0;
+        var kk = r1(boxes[g.nk].z1 - boxes[hk].z0), need = +g.kakari || 30; g.bad = false; g.gap = 0;
         if (kk < need - 1) { ng.push('拝石が 中仕切に ' + r1(need - kk) + ' mm 届かない（拝石エリアの 後ろを 下げる）'); g.bad = true; g.gap = r1(need - kk); } } }
   }
   function areaOf(st){ var a = st && st.area; if (!a) return null; var x0 = Math.min(+a.x0, +a.x1), x1 = Math.max(+a.x0, +a.x1), z0 = Math.min(+a.z0, +a.z1), z1 = Math.max(+a.z0, +a.z1);

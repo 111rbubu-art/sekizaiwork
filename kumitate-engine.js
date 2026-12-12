@@ -337,6 +337,17 @@ var KM = (function(){
   // ── 石塔設置エリア（v0.8.241・2026-12-11 本人「石塔設置エリアを マスターに 架空の 部材として 登録し 貼り付ける。外柵の セットを 使わない ときにも 役に 立つ」）──
   //   st.area = { x0, x1, z0, z1 }（世界の 座標・敷地の 中心が 0・前が ＋z）。お墓ごとに 手で 置く 枠。石では ない（干渉・才数・図面に 入らない）
   //   外柵あり：外柵の 決まりで 出る 枠（wakuOf）の 代わりに これを 使う。外柵なし：敷地の 代わりに 石塔を ここに 置く（大きさは［自動で 設計する］で 合わせる）
+  // 拝石エリア（st.areaH）・塔婆建てエリア（st.areaT）（v0.8.248 本人「設置エリアに 拝石と 塔婆建てを 追加」案 A）：
+  //   拝石＝左右の 真ん中・前を エリアの 前に そろえる、塔婆柱（塔婆の 石 ぜんぶ）＝左右の 真ん中・後ろを エリアの 後ろに そろえる。大きさは 変えない
+  function areaOfK(st, f){ return areaOf({ area:st && st[f] }); }
+  function areaSub(st, p, boxes, gaps){
+    var mv = function(ks, dx, dz){ ks.forEach(function(k){ var b = boxes[k]; boxes[k] = { x0:r1(b.x0 + dx), y0:b.y0, z0:r1(b.z0 + dz), x1:r1(b.x1 + dx), y1:b.y1, z1:r1(b.z1 + dz) }; }); };
+    var T = areaOfK(st, 'areaT'), tk = T ? Object.keys(boxes).filter(function(k){ return p[k].visible !== false && tobaQ(p[k]); }) : [];
+    if (tk.length) { var x0 = Infinity, x1 = -Infinity, z0 = Infinity; tk.forEach(function(k){ var b = boxes[k]; x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); });
+      mv(tk, (T.x0 + T.x1) / 2 - (x0 + x1) / 2, T.z0 - z0); }
+    var H = areaOfK(st, 'areaH'), hk = H ? (gaps || []).map(function(g){ return g.hk; }).concat(Object.keys(boxes).filter(function(k){ return p[k].role === '拝石' || /拝石(?!台)/.test(p[k].name || ''); })).filter(function(k){ return k && boxes[k] && p[k].visible !== false; })[0] : null;   // 中仕切の 無い お墓も 名前・役目で
+    if (hk) { var b = boxes[hk]; mv([hk], (H.x0 + H.x1) / 2 - (b.x0 + b.x1) / 2, H.z1 - b.z1); }
+  }
   function areaOf(st){ var a = st && st.area; if (!a) return null; var x0 = Math.min(+a.x0, +a.x1), x1 = Math.max(+a.x0, +a.x1), z0 = Math.min(+a.z0, +a.z1), z1 = Math.max(+a.z0, +a.z1);
     if (!(x1 - x0 > 10) || !(z1 - z0 > 10) || [x0, x1, z0, z1].some(function(v){ return !isFinite(v); })) return null;
     return { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0) }; }
@@ -409,6 +420,7 @@ var KM = (function(){
       var q = p[k]; if (q.visible === false) return;
       var o = pos(k, p); boxes[k] = { x0:o.ox, y0:r1(o.oy - dy), z0:o.oz, x1:o.ox + q.w, y1:r1(o.oy + q.h - dy), z1:o.oz + q.d };   // 外柵が 埋まる ぶん 下げる（GL＝0）
     });
+    areaSub(st, p, boxes, gaps);
     followHost(st, p, p0, boxes);
     Object.keys(p).forEach(function(k){ p[k].nck = nochkOf(st.nochk, k, p[k]) ? 1 : 0; });
     var jerr = jointCheck(data, st, p, ng), waku = areaWaku(st, wakuOf(data, st, p, boxes)), A0 = areaOf(st), fen0 = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence];
@@ -1627,6 +1639,6 @@ var KM = (function(){
   }
 
   return { SHAKU:SHAKU, sai:sai, shapeSize:shapeSize, growOf:growOf, setSize:setSize, glOf:glOf, fixJoints:fixJoints, evalExpr:evalExpr, formula:formula, KINDS:KINDS, variants:variants, gather:gather, pos:pos,
-    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, areaOf:areaOf, jointOf:jointOf, addSets:addSets, normFit:normFit, towerExt:towerExt, towerExtSt:towerExtSt, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, nochkOf:nochkOf, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
+    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, areaOf:areaOf, areaOfK:areaOfK, jointOf:jointOf, addSets:addSets, normFit:normFit, towerExt:towerExt, towerExtSt:towerExtSt, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, nochkOf:nochkOf, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
 })();
 if (typeof module !== 'undefined') module.exports = KM;

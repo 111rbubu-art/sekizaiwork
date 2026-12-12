@@ -296,6 +296,13 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       wl.center.set(0.5, 0); wl.position.set(wcx, wy + 10, wk.z1 - 30); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
       if (wk.man) { wl.userData.key = '#waku'; wakuTags.push(wl); }   // 札を 押しても 選ぶ（エリアは 石の 下に 隠れる ため）
     }
+    // 拝石エリア・塔婆建てエリア（v0.8.248）：青・緑の 破線と 面・札。押す・右クリックで 選ぶ（石塔設置エリアと 同じ）
+    if (MODE !== 'real') (r.areas || []).forEach(function(A){ var w = A.x1 - A.x0, d = A.z1 - A.z0, ay = A.y0 + 2, cx = (A.x0 + A.x1) / 2; if (!(w > 1 && d > 1)) return;
+      var pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color:A.fill, transparent:true, opacity:A.sel ? 0.5 : 0.22, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
+      pl.rotation.x = -Math.PI / 2; pl.position.set(cx, ay, A.z0 + d / 2); pl.renderOrder = 6; pl.userData.key = A.key; group.add(pl); wakuMeshes.push(pl);
+      var pts = [[A.x0, A.z0], [A.x1, A.z0], [A.x1, A.z1], [A.x0, A.z1], [A.x0, A.z0]].map(function(q){ return new THREE.Vector3(q[0], ay, q[1]); });
+      var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:A.col, dashSize:30, gapSize:20, depthTest:false })); ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln);
+      var tl = textSprite(A.nm + ' ' + Math.round(w) + ' × ' + Math.round(d), '#ffffff', '#' + ('00000' + A.col.toString(16)).slice(-6)); tl.center.set(0.5, 0); tl.position.set(cx, ay + 10, A.z0 + d / 2); tl.renderOrder = 8; if (tl.material) tl.material.depthTest = false; tl.userData.key = A.key; group.add(tl); wakuTags.push(tl); });
     // 塔婆設置位置（v0.8.221）：緑の 破線。塔婆が 無い ときは 奥行 0 の 線
     if (MODE !== 'real' && r.waku && r.waku.tz) { var tz = r.waku.tz, ty = tz.y + 2, tw = tz.x1 - tz.x0, td = Math.max(0.5, tz.z1 - tz.z0);
       if (tz.D > 1) { var tp = new THREE.Mesh(new THREE.PlaneGeometry(tw, td), new THREE.MeshBasicMaterial({ color:0x86efac, transparent:true, opacity:0.22, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));

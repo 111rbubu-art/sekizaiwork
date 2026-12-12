@@ -341,7 +341,7 @@ var KM = (function(){
     if (!(x1 - x0 > 10) || !(z1 - z0 > 10) || [x0, x1, z0, z1].some(function(v){ return !isFinite(v); })) return null;
     return { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0) }; }
   function areaWaku(st, wk){ var A = areaOf(st); if (!A) return wk;
-    return Object.assign({}, wk || {}, A, { man:true, rule:true, ext:null, wmin:null, cx:r1((A.x0 + A.x1) / 2), fix:{ F:false, B:true }, y:wk && wk.y != null ? wk.y : 0, front:'', auto:wk ? { x0:wk.x0, x1:wk.x1, z0:wk.z0, z1:wk.z1, W:wk.W, D:wk.D } : null }); }
+    return Object.assign({}, wk || {}, A, { man:true, rule:true, ext:null, wmin:null, cx:r1((A.x0 + A.x1) / 2), fix:{ F:false, B:true }, y:wk && wk.y != null ? wk.y : 0, front:'', nm:st.area.name || '', auto:wk ? { x0:wk.x0, x1:wk.x1, z0:wk.z0, z1:wk.z1, W:wk.W, D:wk.D } : null }); }
   // 外柵なしで エリアが ある とき：石塔（敷地の 真ん中に 合わせた もの）を エリアの 真ん中へ
   function areaShiftTower(data, st, p){ var A = areaOf(st); if (!A) return; var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence]; if (f && f.set) return;
     var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower]; if (!v || !v.parts) return; var dx = r1((A.x0 + A.x1) / 2), dz = r1((A.z0 + A.z1) / 2); if (!dx && !dz) return;

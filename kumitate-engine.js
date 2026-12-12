@@ -340,13 +340,19 @@ var KM = (function(){
   // 拝石エリア（st.areaH）・塔婆建てエリア（st.areaT）（v0.8.248 本人「設置エリアに 拝石と 塔婆建てを 追加」案 A）：
   //   拝石＝左右の 真ん中・前を エリアの 前に そろえる、塔婆柱（塔婆の 石 ぜんぶ）＝左右の 真ん中・後ろを エリアの 後ろに そろえる。大きさは 変えない
   function areaOfK(st, f){ return areaOf({ area:st && st[f] }); }
-  function areaSub(st, p, boxes, gaps){
+  function areaSub(st, p, boxes, gaps, ng){
     var mv = function(ks, dx, dz){ ks.forEach(function(k){ var b = boxes[k]; boxes[k] = { x0:r1(b.x0 + dx), y0:b.y0, z0:r1(b.z0 + dz), x1:r1(b.x1 + dx), y1:b.y1, z1:r1(b.z1 + dz) }; }); };
     var T = areaOfK(st, 'areaT'), tk = T ? Object.keys(boxes).filter(function(k){ return p[k].visible !== false && tobaQ(p[k]); }) : [];
     if (tk.length) { var x0 = Infinity, x1 = -Infinity, z0 = Infinity; tk.forEach(function(k){ var b = boxes[k]; x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); });
       mv(tk, (T.x0 + T.x1) / 2 - (x0 + x1) / 2, T.z0 - z0); }
     var H = areaOfK(st, 'areaH'), hk = H ? (gaps || []).map(function(g){ return g.hk; }).concat(Object.keys(boxes).filter(function(k){ return p[k].role === '拝石' || /拝石(?!台)/.test(p[k].name || ''); })).filter(function(k){ return k && boxes[k] && p[k].visible !== false; })[0] : null;   // 中仕切の 無い お墓も 名前・役目で
-    if (hk) { var b = boxes[hk]; mv([hk], (H.x0 + H.x1) / 2 - (b.x0 + b.x1) / 2, H.z1 - b.z1); }
+    if (hk) {   // v0.8.251 本人「拝石エリアに 入れただけで 自動設置」：大きさも エリアの 間口・奥行に（高さは そのまま）
+      var b = boxes[hk]; boxes[hk] = { x0:H.x0, y0:b.y0, z0:H.z0, x1:H.x1, y1:b.y1, z1:H.z1 }; p[hk] = Object.assign({}, p[hk], { w:H.W, d:H.D, areaFit:1 });
+      // 中仕切への かかりは エリアの 位置で 見直す（前の 置き方の ✕ は 外す）
+      var g = (gaps || []).filter(function(x){ return x.hk === hk; })[0];
+      if (g && g.nk && boxes[g.nk] && ng) { for (var i = ng.length - 1; i >= 0; i--) if (/^拝石が 中仕切/.test(ng[i])) ng.splice(i, 1);
+        var kk = r1(boxes[g.nk].z1 - H.z0), need = +g.kakari || 30; g.bad = false; g.gap = 0;
+        if (kk < need - 1) { ng.push('拝石が 中仕切に ' + r1(need - kk) + ' mm 届かない（拝石エリアの 後ろを 下げる）'); g.bad = true; g.gap = r1(need - kk); } } }
   }
   function areaOf(st){ var a = st && st.area; if (!a) return null; var x0 = Math.min(+a.x0, +a.x1), x1 = Math.max(+a.x0, +a.x1), z0 = Math.min(+a.z0, +a.z1), z1 = Math.max(+a.z0, +a.z1);
     if (!(x1 - x0 > 10) || !(z1 - z0 > 10) || [x0, x1, z0, z1].some(function(v){ return !isFinite(v); })) return null;
@@ -420,7 +426,7 @@ var KM = (function(){
       var q = p[k]; if (q.visible === false) return;
       var o = pos(k, p); boxes[k] = { x0:o.ox, y0:r1(o.oy - dy), z0:o.oz, x1:o.ox + q.w, y1:r1(o.oy + q.h - dy), z1:o.oz + q.d };   // 外柵が 埋まる ぶん 下げる（GL＝0）
     });
-    areaSub(st, p, boxes, gaps);
+    areaSub(st, p, boxes, gaps, ng);
     followHost(st, p, p0, boxes);
     Object.keys(p).forEach(function(k){ p[k].nck = nochkOf(st.nochk, k, p[k]) ? 1 : 0; });
     var jerr = jointCheck(data, st, p, ng), waku = areaWaku(st, wakuOf(data, st, p, boxes)), A0 = areaOf(st), fen0 = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence];

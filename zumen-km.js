@@ -418,13 +418,13 @@ function kmSheetPut(o, pg, g, X, B){
   var labNo = kmLabOff(p), hidNo = kmNoHid(p);
   sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e) || hidNo(e)) return;
     var pts = e.t === 'line' ? [e.a, e.b] : e.t === 'pl' ? e.v : e.t === 'text' ? [e.p] : e.c ? [e.c] : []; if (!pts.length || !pts.every(inF)) return;
-    var n2 = JSON.parse(JSON.stringify(e)); n2.id = SEQ++; n2.auto = true; n2.vid = vid; n2.aid = kmEntAid(vid, e, i); if (e.lt) n2.fol = { aid:vid + '/t' + e.lt, f:'b' }; delete n2.ak; delete n2.lt; delete n2.pv; delete n2.iso; delete n2.frame; if (e.pv) n2.kpv = vid + ':' + e.pv;   // 面の 印（図ごと）＝別の 面の 穴へ 補助線を 伸ばさない（v0.9.188）
+    var n2 = JSON.parse(JSON.stringify(e)); n2.id = SEQ++; n2.auto = true; n2.vid = vid; n2.aid = kmEntAid(vid, e, i); if (e.lt) n2.fol = { aid:vid + '/t' + e.lt, f:'b' }; delete n2.ak; delete n2.lt; delete n2.pv; if (e.iso || e.mg) n2.kiso = e.mg ? 2 : 1; delete n2.iso; delete n2.frame; if (e.pv) n2.kpv = vid + ':' + e.pv;   // 面の 印（図ごと）＝別の 面の 穴へ 補助線を 伸ばさない（v0.9.188）
     if (e.t === 'line') { n2.a = M(e.a); n2.b = M(e.b); } else if (e.t === 'pl') n2.v = e.v.map(function(q){ var m = M(q); return { x:m.x, y:m.y, b:q.b || 0 }; });
     else if (e.t === 'text') { n2.p = M(e.p); n2.h = (e.h || 3.5) * s; } else { n2.c = M(e.c); n2.r = e.r * s; }
     if (/隠れ/.test(e.layer || '')) n2.layer = '隠れ線'; else if (n2.layer !== '文字' && e.t !== 'text' && !/寸法|中心/.test(e.layer || '')) n2.layer = '部材';
     o.ents.push(n2); });
   (sk.dims || []).forEach(function(d, i){ if (![d.a, d.b].every(inF)) return;
-    var n2 = JSON.parse(JSON.stringify(d)); n2.id = SEQ++; n2.a = M(d.a); n2.b = M(d.b); n2.off = M(d.off); n2.k = (d.k || 1) * n; n2.th = d.th > 0 ? d.th * s : 3.5; kmDimPaper(n2, d, s, n2.th); kmDsApply(n2, d, s, sk.ds); n2.auto = true; n2.vid = vid; n2.aid = vid + '/d' + (d.isoKey || (d.id != null ? d.id : i)); n2.layer = '寸法'; if (d.pv) n2.kpv = vid + ':' + d.pv; o.dims.push(n2); });
+    var n2 = JSON.parse(JSON.stringify(d)); n2.id = SEQ++; n2.a = M(d.a); n2.b = M(d.b); n2.off = M(d.off); n2.k = (d.k || 1) * n; n2.th = d.th > 0 ? d.th * s : 3.5; kmDimPaper(n2, d, s, n2.th); kmDsApply(n2, d, s, sk.ds); n2.auto = true; n2.vid = vid; n2.aid = vid + '/d' + (d.isoKey || (d.id != null ? d.id : i)); n2.layer = '寸法'; if (d.pv) n2.kpv = vid + ':' + d.pv; if (d.iso) n2.kiso = 1; o.dims.push(n2); });
   var info = (BM && BM.main && BM.main.info) || {}, pay = KM2.pay, nb = g.ks.length;
   var inf = { title:'【加工図面】　' + g.no + '.　' + g.name + (g.sym ? '（左右対称・図は ' + kmSide(g, p) + '）' : ''), ver:pg.skip ? '対象外' : (pg.no || 0) + ' / ' + (pg.tot || 0),
     sub1:g.w + '×' + g.d + '×' + g.h + ' mm　' + g.sai.toFixed(3) + ' × ' + nb + '本 = ' + (g.sai * nb).toFixed(3) + ' 才　' + (g.fin || '') + '　' + kmStoneName(B.stone), sub2:kmKakou(g.kakou),
@@ -620,9 +620,11 @@ function kmApply(pg, o){
     o.ents.concat(o.dims).forEach(function(it){ if (it.vid === vid) kmShiftItem(it, mv[0], mv[1]); });
     V.bb = { x0:V.bb.x0 + mv[0], x1:V.bb.x1 + mv[0], y0:V.bb.y0 + mv[1], y1:V.bb.y1 + mv[1] }; Object.keys(V.f).forEach(function(nm){ V.f[nm] = [V.f[nm][0] + mv[0], V.f[nm][1] + mv[1]]; });
     pg.regions.forEach(function(r){ if (r.vid === vid) { r.x0 += mv[0]; r.x1 += mv[0]; r.y0 += mv[1]; r.y1 += mv[1]; } }); });
+  // 立体の 絵（斜めの 絵）だけ 動かした（v0.9.202）：線・▲・寸法を いっしょに
+  Object.keys(pg.vw).forEach(function(vid){ var im = KMED.im && KMED.im[vid]; if (!im) return; o.ents.concat(o.dims).forEach(function(it){ if (it.vid === vid && it.kiso) kmShiftItem(it, im[0], im[1]); }); });
   // 自動の 寸法・文字の 直し（基準は 直す 前：手の 直しを 読む ときに 比べる）
   pg.base = {};
-  o.dims.forEach(function(d){ if (!d.aid) return; pg.base[d.aid] = { vid:d.vid, a:kCp(d.a), b:kCp(d.b), off:kCp(d.off), text:d.text, th:d.th, al:d.al, at:d.at, fmt:d.fmt, dec:d.dec, tx:d.tx };
+  o.dims.forEach(function(d){ if (!d.aid) return; pg.base[d.aid] = { vid:d.vid, iso:d.kiso ? 1 : 0, a:kCp(d.a), b:kCp(d.b), off:kCp(d.off), text:d.text, th:d.th, al:d.al, at:d.at, fmt:d.fmt, dec:d.dec, tx:d.tx };
     var ov = ovOf(d.aid); if (!ov) return; if (ov.hide) { d._hide = 1; return; }
     // 文字の ずらし（tx）：前は 基準に tx が 無く、紙に 縮める 前の 値（図面の mm）が 手の 直しとして 残って いた → 縮めた 値の 縮尺 倍・同じ 値は 直しで ない（2026-11-25 本人「35 の 寸法が 再現されない」）
     if (ov.tx != null && d.tx && (Math.abs(ov.tx - d.tx * (d.k || 1)) < 0.05 || Math.abs(ov.tx - d.tx) < 0.005)) { ov = Object.assign({}, ov); delete ov.tx; }
@@ -630,7 +632,7 @@ function kmApply(pg, o){
     KM_DF.forEach(function(f){ if (ov[f] !== undefined) d[f] = ov[f]; }); });
   o.dims = o.dims.filter(function(d){ return !d._hide; });
   var tdp = {};
-  o.ents.forEach(function(e){ if (!e.aid || e.t !== 'text') return; pg.base[e.aid] = { vid:e.vid, p:kCp(e.p), s:e.s, h:e.h }; var ov = ovOf(e.aid); if (!ov) return; if (ov.hide) { e._hide = 1; return; }
+  o.ents.forEach(function(e){ if (!e.aid || e.t !== 'text') return; pg.base[e.aid] = { vid:e.vid, iso:e.kiso ? 1 : 0, p:kCp(e.p), s:e.s, h:e.h }; var ov = ovOf(e.aid); if (!ov) return; if (ov.hide) { e._hide = 1; return; }
     if (ov.dp) { e.p = P(e.p.x + ov.dp[0], e.p.y + ov.dp[1]); tdp[e.aid] = ov.dp; } if (ov.s !== undefined) e.s = ov.s; if (ov.h) e.h = ov.h; });
   // 線・円・折れ線（v0.9.99 本人「この 選んだ 線を 変更したのに 保存して 開くと 元に 戻る」＝自動の 線は 直しを 覚えて いなかった）
   //   引出線（fol）は 先に 文字の ずらしに ついて 行かせ、それを 基準に する（手の 直しは その 上の ずれ）
@@ -647,9 +649,33 @@ function kmApply(pg, o){
   var vids = Object.keys(pg.vw);
   vids.concat(['pg:' + pg.key]).forEach(function(vk){ var L = KMED.man[vk];
     if (!L) { var T = Object.keys(tpl).filter(function(t){ return vk.indexOf(t + '/') === 0; })[0]; L = T && tpl[T].man && tpl[T].man[vk]; }
-    (L || []).forEach(function(m){ var it = kmUnbind(pg, m, lost); if (!it) return; if (m.type === 'd') o.dims.push(it); else o.ents.push(it); }); });
+    (L || []).forEach(function(m){ var it = kmUnbind(pg, m, lost); if (!it) return; if (m.type === 'd') o.dims.push(it); else { it._mk = vk; it._mm = m; o.ents.push(it); } }); });
+  kmIsoDupFix(pg, o);
+  o.ents.forEach(function(e){ delete e._mk; delete e._mm; });
   pg.lost = lost;
 }
+// 斜めの 絵が 2 個（v0.9.202・2026-12-12 本人「斜めの 絵が 2 個 出ました」）：
+//   前は ページの 上で 斜めの 絵を Ctrl+X → Ctrl+V で 動かすと、貼った 線が「手で 足した もの」に なり、作り直す たびに 元の 絵（寸法・▲つき）も 戻って 2 個 に なって いた。
+//   手で 足した 線の 中に 斜めの 絵の 線を ずらした だけの 写しが あれば、写しを 捨てて 斜めの 絵（寸法・▲ ごと）を その 位置へ 動かした と 見る
+function kmIsoDupFix(pg, o){ var hit = false;
+  Object.keys(pg.vw).forEach(function(vid){
+    var L = o.ents.filter(function(e){ return e.vid === vid && e.kiso === 1 && e.t === 'line' && e.auto; }), M = o.ents.filter(function(e){ return e._mk && e.t === 'line'; });
+    if (L.length < 3 || M.length < L.length * 0.8) return;
+    var tol = 0.3, near = function(p, q, dx, dy){ return Math.abs(p.x + dx - q.x) < tol && Math.abs(p.y + dy - q.y) < tol; };
+    var match = function(dx, dy){ var used = new Set(), n = 0; L.forEach(function(l){ for (var i = 0; i < M.length; i++) { var m = M[i]; if (used.has(m)) continue;
+        if ((near(l.a, m.a, dx, dy) && near(l.b, m.b, dx, dy)) || (near(l.a, m.b, dx, dy) && near(l.b, m.a, dx, dy))) { used.add(m); n++; return; } } }); return { n:n, used:used }; };
+    var best = null; L.slice(0, 6).forEach(function(l){ M.forEach(function(m){ [[m.a.x - l.a.x, m.a.y - l.a.y], [m.b.x - l.a.x, m.b.y - l.a.y]].forEach(function(dd){ if (Math.hypot(dd[0], dd[1]) < 0.5 || best && best.n === L.length) return; var r = match(dd[0], dd[1]); if (!best || r.n > best.n) best = { n:r.n, used:r.used, dd:dd }; }); }); });
+    if (!best || best.n < L.length * 0.8) return;
+    var dd = best.dd, L2 = o.ents.filter(function(e){ return e.vid === vid && e.kiso && e.auto && !(e.kiso === 1 && e.t === 'line'); });   // 磨きの 矢印・▲の 写しも
+    L2.forEach(function(l){ var hitM = o.ents.filter(function(m){ if (!m._mk || best.used.has(m) || m.t !== l.t) return false;
+      if (l.t === 'line') return (near(l.a, m.a, dd[0], dd[1]) && near(l.b, m.b, dd[0], dd[1])) || (near(l.a, m.b, dd[0], dd[1]) && near(l.b, m.a, dd[0], dd[1]));
+      return l.t === 'text' && l.p && m.p && m.s === l.s && near(l.p, m.p, dd[0], dd[1]); })[0]; if (hitM) best.used.add(hitM); });
+    o.ents = o.ents.filter(function(e){ return !best.used.has(e); });
+    best.used.forEach(function(e){ var k = e._mk; if (KMED.man[k]) KMED.man[k] = KMED.man[k].filter(function(x){ return x !== e._mm; }); if (KMED.man[k] && !KMED.man[k].length) delete KMED.man[k]; });
+    o.ents.concat(o.dims).forEach(function(it){ if (it.vid === vid && it.kiso) kmShiftItem(it, dd[0], dd[1]); });
+    Object.keys(pg.base).forEach(function(aid){ var b = pg.base[aid]; if (!b.iso || b.vid !== vid) return; pg.base[aid] = Object.assign({}, b, { a:b.a && P(b.a.x + dd[0], b.a.y + dd[1]), b:b.b && P(b.b.x + dd[0], b.b.y + dd[1]), off:b.off && P(b.off.x + dd[0], b.off.y + dd[1]), p:b.p && P(b.p.x + dd[0], b.p.y + dd[1]) }); });
+    KMED.im = KMED.im || {}; var old = KMED.im[vid] || [0, 0]; KMED.im[vid] = [old[0] + dd[0], old[1] + dd[1]]; hit = true; });
+  if (hit) kmSaveEd(); }
 // 点の むすび：図の 目印（角・穴の 中心）に 近ければ その 名前、無ければ 図の 枠の 中の 割合
 function kmBindPt(pg, q){
   var best = null, bd = 1e9, vids = Object.keys(pg.vw);
@@ -689,7 +715,7 @@ function kmHarvest(pg){
   // 図ごと 動かした：その 図の 自動の 線の 多く（6 割）が 同じ だけ ずれて いる（線の id で 前の 位置と 比べる）
   var vmove = {}, lp = pg.lpos || {};
   Object.keys(pg.vw).forEach(function(vid){ var cnt = {}, n = 0;
-    doc.ents.forEach(function(e){ if (!e.auto || e.vid !== vid || e.t !== 'line' || !lp[e.id]) return; n++;
+    doc.ents.forEach(function(e){ if (!e.auto || e.vid !== vid || e.t !== 'line' || e.kiso || !lp[e.id]) return; n++;   // 斜めの 絵は 別（im）
       var k = Math.round((e.a.x - lp[e.id][0]) * 20) + ',' + Math.round((e.a.y - lp[e.id][1]) * 20); cnt[k] = (cnt[k] || 0) + 1; });
     var best = null; Object.keys(cnt).forEach(function(k){ if (!best || cnt[k] > cnt[best]) best = k; });
     if (!best || best === '0,0' || cnt[best] < n * 0.6) return;
@@ -697,6 +723,16 @@ function kmHarvest(pg){
   // 図ごと 動かした ぶんは 基準も 動かす（いっしょに 動いた 寸法・文字は 直し なし、残した ものは その 場所を 覚える）
   Object.keys(pg.base).forEach(function(aid){ var b = pg.base[aid], mv = b.vid && vmove[b.vid]; if (!mv) return; var sh = function(q){ return q ? P(q.x + mv[0], q.y + mv[1]) : q; };
     pg.base[aid] = Object.assign({}, b, { a:sh(b.a), b:sh(b.b), off:sh(b.off), p:sh(b.p), c:sh(b.c), a0:sh(b.a0), b0:sh(b.b0), v:b.v ? b.v.map(function(q){ return [q[0] + mv[0], q[1] + mv[1]]; }) : b.v }); });
+  // 斜めの 絵 だけ 動かした（図の 線の 6 割に 足りない とき・v0.9.202）：KMED.im に。寸法の 基準も 動かす
+  var imove = {};
+  Object.keys(pg.vw).forEach(function(vid){ if (vmove[vid]) return; var cnt = {}, n = 0;
+    doc.ents.forEach(function(e){ if (!e.auto || e.vid !== vid || e.kiso !== 1 || e.t !== 'line' || !lp[e.id]) return; n++;
+      var k = Math.round((e.a.x - lp[e.id][0]) * 20) + ',' + Math.round((e.a.y - lp[e.id][1]) * 20); cnt[k] = (cnt[k] || 0) + 1; });
+    var best = null; Object.keys(cnt).forEach(function(k){ if (!best || cnt[k] > cnt[best]) best = k; });
+    if (n < 3 || !best || best === '0,0' || cnt[best] < n * 0.6) return;
+    var dd = best.split(',').map(function(v){ return +v / 20; }); KMED.im = KMED.im || {}; var old = KMED.im[vid] || [0, 0]; KMED.im[vid] = [old[0] + dd[0], old[1] + dd[1]]; imove[vid] = dd; });
+  Object.keys(pg.base).forEach(function(aid){ var b = pg.base[aid], mv = b.iso && imove[b.vid]; if (!mv) return;
+    pg.base[aid] = Object.assign({}, b, { a:b.a && P(b.a.x + mv[0], b.a.y + mv[1]), b:b.b && P(b.b.x + mv[0], b.b.y + mv[1]), off:b.off && P(b.off.x + mv[0], b.off.y + mv[1]), p:b.p && P(b.p.x + mv[0], b.p.y + mv[1]) }); });
   var sub = function(q, b){ return [q.x - b.x, q.y - b.y]; }, nz = function(v){ return Math.hypot(v[0], v[1]) > 0.02; };
   var seenAid = {}, tdpNow = {};
   doc.ents.forEach(function(e){ var b = e.auto && e.aid && e.t === 'text' && pg.base[e.aid]; if (b && b.p && e.p) tdpNow[e.aid] = sub(e.p, b.p); });
@@ -731,11 +767,13 @@ function kmLb(pg, vid){ var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -
 function kmLpos(pg){ var L = pg.lpos = {}; pg.doc.ents.forEach(function(e){ if (e.auto && e.vid && e.t === 'line') L[e.id] = [e.a.x, e.a.y]; }); }
 // 図ごと 動かす：図の 自動の 線の 半分 以上を 選んで 動かす ときは、その 図の 寸法・文字・残りの 線も いっしょに
 function kmMoveSet(es, ds){ if (!(BM && BM.active && BM.km)) return { e:[], d:[] };
-  var tot = {}, sel = {}, ex = { e:[], d:[] }, inE = new Set(es), inD = new Set(ds);
-  D.ents.forEach(function(e){ if (e.auto && e.vid && e.t === 'line') tot[e.vid] = (tot[e.vid] || 0) + 1; }); es.forEach(function(e){ if (e.auto && e.vid && e.t === 'line') sel[e.vid] = (sel[e.vid] || 0) + 1; });
-  var vs = Object.keys(sel).filter(function(v){ return sel[v] >= tot[v] * 0.5; }); if (!vs.length) return ex;
-  D.ents.forEach(function(e){ if (e.vid && vs.indexOf(e.vid) >= 0 && !inE.has(e)) { ex.e.push(e); ST.sel.add(e.id); } });
-  D.dims.forEach(function(d){ if (d.vid && vs.indexOf(d.vid) >= 0 && !inD.has(d)) { ex.d.push(d); ST.dsel.add(d.id); } });
+  var tot = {}, sel = {}, ti = {}, si = {}, ex = { e:[], d:[] }, inE = new Set(es), inD = new Set(ds);
+  // 斜めの 絵（kiso）は 別に 数える（v0.9.202）：絵だけ 選んで 動かすと 絵の 線・▲・寸法だけ いっしょに（正面図などは 動かさない）
+  D.ents.forEach(function(e){ if (e.auto && e.vid && e.t === 'line') { var o = e.kiso ? ti : tot; o[e.vid] = (o[e.vid] || 0) + 1; } }); es.forEach(function(e){ if (e.auto && e.vid && e.t === 'line') { var o = e.kiso ? si : sel; o[e.vid] = (o[e.vid] || 0) + 1; } });
+  var vs = Object.keys(sel).filter(function(v){ return sel[v] >= tot[v] * 0.5; }), vi = Object.keys(si).filter(function(v){ return vs.indexOf(v) < 0 && si[v] >= ti[v] * 0.5; }); if (!vs.length && !vi.length) return ex;
+  var on = function(it){ return it.vid && (vs.indexOf(it.vid) >= 0 || (it.kiso && vi.indexOf(it.vid) >= 0)); };
+  D.ents.forEach(function(e){ if (on(e) && !inE.has(e)) { ex.e.push(e); ST.sel.add(e.id); } });
+  D.dims.forEach(function(d){ if (on(d) && !inD.has(d)) { ex.d.push(d); ST.dsel.add(d.id); } });
   return ex; }
 function kmSaveEd(){ if (!KMED || !KM2) return; KMED.payT = KM2.pay.t; kmLs('zumen.kmEdit', KMED); if (BM && BM.main) BM.main.kmEdit = KMED; if (typeof zcPush === 'function') try { zcPush(); } catch (e) {} }   // v0.9.92 モデリングにも
 
@@ -905,13 +943,13 @@ function kmPanel(el){
 // 直しを 拾った あと（changed の 0.7 秒 あと）に ボタンの 押せる／押せないを 合わせる
 function kmRsSync(){ [].forEach.call(document.querySelectorAll('[data-kmrs]'), function(b){ var on = kmPartEd(null, b.dataset.kmrs); b.disabled = !on; var sm = b.nextElementSibling; if (on && sm) sm.remove(); else if (!on && !sm) { sm = document.createElement('small'); sm.textContent = '直し なし'; b.parentNode.appendChild(sm); } }); }
 function kmPartEd(pg, t){ var T = kmTpl(), U = kmUseMap(), pre = t + '/', any = function(o){ return Object.keys(o || {}).some(function(a){ return a.indexOf(pre) === 0 && !(Array.isArray(o[a]) && !o[a].length); }); };
-  return any(KMED.ov) || any(KMED.vm) || any(KMED.man) || !!T[t] || U[t] === 'auto'; }
+  return any(KMED.ov) || any(KMED.vm) || any(KMED.man) || any(KMED.im) || !!T[t] || U[t] === 'auto'; }
 // 修正リセット（v0.9.107）：その 部材の 手の 直し（ov・vm・man）・ひな形・自動の 図に した 印を 外して 描き直す（v0.9.106 ひな形から 描き直す を 部材ごとに）
 function kmResetPart(pg, t, nm){
   if (!confirm((nm ? nm + '：' : '') + 'この 部材の 手の 直し（動かした・消した・足した もの）を 外して、もとの 図に 戻します。\n（すぐ あとなら［元に 戻す］で 戻せます）')) return;
   var T = kmTpl(), U = kmUseMap(), pre = t + '/';
   KM2.hinaBak = { ed:JSON.parse(JSON.stringify(KMED)), tpl:JSON.parse(JSON.stringify(T)), use:JSON.parse(JSON.stringify(U)), key:pg.key, msg:(nm || '部材') + 'の 修正を リセット しました' };
-  ['ov', 'vm', 'man'].forEach(function(f){ Object.keys(KMED[f]).forEach(function(a){ if (a.indexOf(pre) === 0) delete KMED[f][a]; }); });
+  ['ov', 'vm', 'man', 'im'].forEach(function(f){ Object.keys(KMED[f] || {}).forEach(function(a){ if (a.indexOf(pre) === 0) delete KMED[f][a]; }); });
   delete T[t]; delete U[t]; kmLs('zumen.kmTpl', T);
   kmRegen(pg);   // 直しの ない 図に して から（kmEnter の 拾い直しで 外した 直しが 戻らない ように）
   KM2.sheetCache = {}; kmSaveEd(); kmEnter(true); kmHinaBan(); }
@@ -921,7 +959,7 @@ function kmHinaRedraw(pg, types){
   if (!confirm('この ページの 手の 直し（動かした・消した・足した もの）と ひな形を 外して、マスターの 加工図面から 描き直します。\n（すぐ あとなら［元に 戻す］で 戻せます）')) return;
   var T = kmTpl(), U = kmUseMap(), own = function(a){ return types.some(function(t){ return a.indexOf(t + '/') === 0; }) || a.indexOf(pg.key + '/') === 0 || Object.keys(pg.vw || {}).some(function(v){ return a.indexOf(v + '/') === 0; }); };
   KM2.hinaBak = { ed:JSON.parse(JSON.stringify(KMED)), tpl:JSON.parse(JSON.stringify(T)), use:JSON.parse(JSON.stringify(U)), key:pg.key };
-  ['ov', 'vm', 'man'].forEach(function(f){ Object.keys(KMED[f]).forEach(function(a){ if (own(a)) delete KMED[f][a]; }); });
+  ['ov', 'vm', 'man', 'im'].forEach(function(f){ Object.keys(KMED[f] || {}).forEach(function(a){ if (own(a)) delete KMED[f][a]; }); });
   delete KMED.man['pg:' + pg.key];
   types.forEach(function(t){ delete T[t]; delete U[t]; }); kmLs('zumen.kmTpl', T);
   kmRegen(pg);   // 手の 直しの ない 図に して から（kmEnter の 拾い直しで 外した 直しが 戻らない ように）

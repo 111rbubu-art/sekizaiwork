@@ -352,7 +352,7 @@ var KM = (function(){
     if (!(x1 - x0 > 10) || !(z1 - z0 > 10) || [x0, x1, z0, z1].some(function(v){ return !isFinite(v); })) return null;
     return { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0) }; }
   function areaWaku(st, wk){ var A = areaOf(st); if (!A) return wk;
-    return Object.assign({}, wk || {}, A, { man:true, rule:true, ext:null, wmin:null, cx:r1((A.x0 + A.x1) / 2), fix:{ F:false, B:true }, y:wk && wk.y != null ? wk.y : 0, front:'', nm:st.area.name || '', auto:wk ? { x0:wk.x0, x1:wk.x1, z0:wk.z0, z1:wk.z1, W:wk.W, D:wk.D } : null }); }
+    return Object.assign({}, wk || {}, A, { man:true, rule:true, ext:null, wmin:null, cx:r1((A.x0 + A.x1) / 2), fix:{ F:false, B:true }, y:r1((wk && wk.y != null ? +wk.y : 0) + (+st.area.dy || 0)), ybase:wk && wk.y != null ? +wk.y : 0, front:'', nm:st.area.name || '', auto:wk ? { x0:wk.x0, x1:wk.x1, z0:wk.z0, z1:wk.z1, W:wk.W, D:wk.D } : null }); }
   // 外柵なしで エリアが ある とき：石塔（敷地の 真ん中に 合わせた もの）を エリアの 真ん中へ
   function areaShiftTower(data, st, p){ var A = areaOf(st); if (!A) return; var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence]; if (f && f.set) return;
     var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower]; if (!v || !v.parts) return; var dx = r1((A.x0 + A.x1) / 2), dz = r1((A.z0 + A.z1) / 2); if (!dx && !dz) return;
@@ -1589,7 +1589,7 @@ var KM = (function(){
             if (wj.back || wj.shrink) s2.wfit[ts.id] = { back:wj.back || 0, D:wj.shrink ? r1((towerExtSt(t, st) || ts.size).D - wj.shrink) : 0 };
             if (wj.back) { var ty = Infinity; Object.keys(t.parts || {}).forEach(function(k){ var b = r0.boxes[k]; if (b) ty = Math.min(ty, b.y0); });
               changes.push('石塔を 後ろへ ' + wj.back + ' mm（塔婆立なし：腰石後の 上に のせる）');
-              if (isFinite(ty) && Math.abs(ty - r0.waku.y) > 0.5) say(1, '石塔の 底 ' + r1(ty) + ' と 腰石後の 上 ' + r0.waku.y + ' が ' + r1(Math.abs(ty - r0.waku.y)) + ' mm ちがう（高さを 確かめて）'); }
+              if (isFinite(ty) && Math.abs(ty - (r0.waku.ybase != null ? r0.waku.ybase : r0.waku.y)) > 0.5) say(1, '石塔の 底 ' + r1(ty) + ' と 腰石後の 上 ' + r0.waku.y + ' が ' + r1(Math.abs(ty - r0.waku.y)) + ' mm ちがう（高さを 確かめて）'); }
             if (wj.shrink) changes.push('石塔の 奥行 ' + wj.need + ' → ' + r1(wj.need - wj.shrink) + '（石塔設置枠 に 入れる・最小 ' + wj.min + '）');
             if (!wj.back && !wj.shrink && wj.waku - wj.need > 0.5) notes.push({ lv:0, msg:'石塔設置枠 ' + wj.waku + ' に ' + r1(wj.waku - wj.need) + ' mm 余裕（必要な 奥行 ' + wj.need + '）' });
           }

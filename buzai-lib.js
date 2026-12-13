@@ -214,8 +214,23 @@
   //   この 端末だけの 直し（__dirty・SP と 版が ちがう）と keep（今の 案件・選んで いる 部材）は 外さない。外した 部材は 開く ときに SP から 読み直す
   function libSpSaved(p){ return !!p && !p.__dirty && !!p.__sp && p.__sp === (p.version || 0); }
   function libSlim(L, keep){ var o = {}, n = 0; Object.keys(L || {}).forEach(function(id){ var p = L[id];
-      if (p && p.sketch && !(keep && keep[id]) && libSpSaved(p)) { var q = {}; Object.keys(p).forEach(function(k){ if (k !== 'sketch') q[k] = p[k]; }); q.__slim = 1; o[id] = q; n++; } else o[id] = p; });
+      if (p && p.sketch && !(keep && keep[id]) && libSpSaved(p)) { var q = {}; Object.keys(p).forEach(function(k){ if (k !== 'sketch') q[k] = p[k]; }); q.__slim = 1; q.__sk = 1; o[id] = q; n++; } else o[id] = p; });
     return { lib:o, n:n }; }
+  // 加工図面を 外した 写し（__slim）の 中身を SharePoint から 読む（v0.3.72・2026-12-13 本人の 画面「花立金具 Φ58 … SharePoint から 読み直せません」）
+  //   前は その 部材の id の ファイル だけ 読んで いた。［複製して 直す］で 作った 部材は 元の 写しの __slim を 引き継ぐ のに、
+  //   SP には まだ 無い（版 0）ので 読めず、保存が 止まって いた。→ 自分の ファイル → 複製元（sources の copy・その 版の 履歴 → 今の ファイル）の 順に 読む。
+  //   1 回 通信に 失敗したら もう 1 回。返す：{ d:読んだ 中身, from:読んだ 部材の id } ／{ err:理由, none:どこにも ファイルが 無い }
+  function spPartFull(w, dir, p){
+    var tries = [{ id:p.id, dir:dir, name:p.id + '.json' }];
+    (p.sources || []).slice().reverse().forEach(function(s){ if (!s || !s.copy || s.copy === p.id) return;
+      if (s.version) tries.push({ id:s.copy, dir:dir + '/履歴', name:s.copy + '_v' + s.version + '.json' });
+      tries.push({ id:s.copy, dir:dir, name:s.copy + '.json' }); });
+    var errs = [], none = true;
+    var get1 = function(t, again){ return w.downloadJsonFromFolderPassFromTekkyo(t.dir, t.name).then(function(x){ var d = null; try { d = JSON.parse(x); } catch (e) { none = false; errs.push('中身が 読めません（' + t.name + '）'); } return d && d.schema === 'buzai/1' ? d : null; },
+      function(e){ var m = (e && e.message) || String(e); if (/itemNotFound|could not be found|404/i.test(m)) return null; if (again) return get1(t, false); none = false; errs.push(m.slice(0, 120)); return null; }); };
+    var next = function(i){ if (i >= tries.length) return { err:errs.length ? errs[0] : 'SharePoint に この 部材の ファイルが ありません', none:none };
+      return get1(tries[i], true).then(function(d){ return d ? { d:d, from:tries[i].id } : next(i + 1); }); };
+    return next(0); }
   function libWrite(L, keep, keepFp){ if (lsTry('kumitate.lib', JSON.stringify(L), keepFp)) return true; var s = libSlim(L, keep); return s.n ? lsTry('kumitate.lib', JSON.stringify(s.lib), keepFp) : false; }
   // ほかの 画面が 書いた 写し（inc）を 取り込むか：新しい 版、または 同じ 版で 中身（加工図面）を 減らさない とき
   function libTake(cur, inc){ if (!inc) return false; if (!cur) return true; var a = inc.version || 0, b = cur.version || 0; return a > b || (a === b && !(inc.__slim && !cur.__slim)); }
@@ -263,6 +278,6 @@
     var W = S.waku; if (W) { if (W.front) W.front = R(W.front); var fx = function(e){ if (!e) return; ['a', 'b'].forEach(function(x){ if (e[x] && e[x].k) e[x].k = R(e[x].k); }); };
       if (W.e) Object.keys(W.e).forEach(function(k){ fx(W.e[k]); }); (W.c || []).forEach(fx); if (W.toba) ['F', 'B'].forEach(function(x){ if (W.toba[x] && W.toba[x].k) W.toba[x].k = R(W.toba[x].k); }); }
     return true; }
-  root.BL = { addPre:addPre, migKeys:migKeys, lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, notStone:notStone, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow, mhKey:mhKey, idxLite:idxLite, idxPart:idxPart, idxRead:idxRead, idxWrite:idxWrite, idxPlan:idxPlan };
+  root.BL = { addPre:addPre, migKeys:migKeys, lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, spPartFull:spPartFull, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, notStone:notStone, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow, mhKey:mhKey, idxLite:idxLite, idxPart:idxPart, idxRead:idxRead, idxWrite:idxWrite, idxPlan:idxPlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.BL;
 })(typeof window !== 'undefined' ? window : this);

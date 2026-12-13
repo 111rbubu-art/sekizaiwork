@@ -63,9 +63,24 @@ function poly(pts, noArc, A0){ var p = clean(pts); if (p.length < 3) throw new E
   while (i < A.st + n) { var run = A.runs[r];
     if (run && run[0] === i) { var j = run[1], m = i + ((j - i) >> 1), pm = run[2] || at(m), pe = at(j);
       if (j - i >= n) { d = d.threePointsArcTo(at(i + Math.floor(n / 2)), at(i + Math.floor(n / 4))).threePointsArcTo(at(i), at(i + Math.floor(3 * n / 4))); i = j; r++; continue; }   // 円 まるごと
+      var nx = A.runs[r + 1], prv = A.runs[r - 1] || A.runs[A.runs.length - 1], sIn = !(prv && prv !== run && (prv[1] - i) % n === 0), eOut = !(nx && (nx[0] - j) % n === 0) && !(A.runs.length === 1 && run[1] - run[0] >= n);
+      pm = tanArc(at(i), pm, pe, sIn ? at(i - 1 + n) : null, eOut ? at(j + 1) : null) || pm;
       d = d.threePointsArcTo(pe, pm); i = j; r++; }
     else { if (i + 1 < A.st + n) d = d.lineTo(at(i + 1)); i++; } }
   return d.close(); }
+// 弧の 端が 直線に つながり ほぼ 接して いる（折れ 0.1°〜5°）とき、その 端で 直線に 接する 円に 直す（v0.9.204）。
+//   本人「天面の 線が ずれて いる」（上台9寸：天端の 丸みの 弧が 平の 端 145 で 少し はみ出し、平と の 境が 145.8・146.3 に 出て いた）
+//   返す＝新しい 中の 点（直さない ときは null）。両端 とも 直線に 接する ときは 直さない
+function tanArc(ps, pm, pe, pPrev, pNext){
+  var C = circ(ps, pm, pe); if (!C) return null; var ang = function(u, v){ var c = (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]) || 1); return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI; };
+  var tg = function(p){ return [-(p[1] - C.y), p[0] - C.x]; }, near = function(p, q, L){ if (!q) return false; var a = ang(tg(p), L); a = Math.min(a, 180 - a); return a > 0.1 && a < 5; };
+  var Le = pNext ? [pNext[0] - pe[0], pNext[1] - pe[1]] : null, Ls = pPrev ? [ps[0] - pPrev[0], ps[1] - pPrev[1]] : null;
+  var ne = near(pe, pNext, Le), ns = near(ps, pPrev, Ls); if (ne === ns) return null;
+  var P = ne ? pe : ps, Q = ne ? ps : pe, L = ne ? Le : Ls, l = Math.hypot(L[0], L[1]), nn = [-L[1] / l, L[0] / l], w = [Q[0] - P[0], Q[1] - P[1]], k = nn[0] * w[0] + nn[1] * w[1];
+  if (Math.abs(k) < 1e-9) return null; var t = (w[0] * w[0] + w[1] * w[1]) / (2 * k), cx = P[0] + nn[0] * t, cy = P[1] + nn[1] * t, R0 = Math.abs(t);
+  var a1 = Math.atan2(ps[1] - cy, ps[0] - cx), a2 = Math.atan2(pe[1] - cy, pe[0] - cx), am = Math.atan2(pm[1] - cy, pm[0] - cx), dd = a2 - a1; while (dd > Math.PI) dd -= 2 * Math.PI; while (dd < -Math.PI) dd += 2 * Math.PI;
+  var dm = am - a1; while (dd > 0 ? dm < 0 : dm > 0) dm += dd > 0 ? 2 * Math.PI : -2 * Math.PI; if (Math.abs(dm) > Math.abs(dd)) dd = dd > 0 ? dd - 2 * Math.PI : dd + 2 * Math.PI;   // 前の 中の 点の 側を 通る 向き
+  var q = [cx + R0 * Math.cos(a1 + dd / 2), cy + R0 * Math.sin(a1 + dd / 2)]; return Math.abs(Math.hypot(pm[0] - cx, pm[1] - cy) - R0) < 0.3 ? q : null; }   // 前の 中の 点から 0.3 mm 以上 離れる（大きく 変わる）ときは 直さない
 // 平面に 置いて 押し出す：XZ＝正面（[x,y]・奥へ）、YZ＝側面（[d,y]・右へ）、XY＝天面（[x,d]・上へ）
 export function onXZ(pts, y0, len){ return poly(pts).sketchOnPlane('XZ', [0, y0 + len, 0]).extrude(len); }   // XZ は −Y へ 出る ので 奥の 端から 前へ
 function onYZ(pts, x0, len){ return poly(pts).sketchOnPlane('YZ', [x0, 0, 0]).extrude(len); }

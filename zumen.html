@@ -594,7 +594,7 @@ body.pdlist #pdList{display:block} body.pdlist .pdmain{display:none} body.pdlist
 <script src="buzai-lib.js?v=0.3.51"></script>
 <script src="zumen-km.js?v=0.9.202"></script>
 <script>
-var APP_VER = "v0.9.203";
+var APP_VER = "v0.9.204";
 document.getElementById('ver').textContent = APP_VER; document.getElementById('ver2').textContent = '石の 図面 ' + APP_VER;
 var PI = Math.PI;
 var KV = /[?&]kv=1/.test(location.search);   // モデリングの ダブルクリックで 開く 見る だけの 窓（v0.9.171）。自動保存・zumen.part を 書かない
@@ -6048,6 +6048,31 @@ function o3Sync(v){ var I = D.info; if (!I || !I.o3b || !I.o3b[v] || !I.o3e || !
   if (Math.abs((c.x1 - c.x0) - (E.x1 - E.x0)) > 0.5 || Math.abs((c.y1 - c.y0) - (E.y1 - E.y0)) > 0.5) return;
   var dx = c.x0 - E.x0, dy = c.y0 - E.y0; if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
   [B, E].forEach(function(b){ b.x0 += dx; b.x1 += dx; b.y0 += dy; b.y1 += dy; }); }
+// 斜め・曲がりの 細切れ（3D の 曲面どうしの 交わり＝隅の 斜めの 線は 0.1 mm ほどの 線分の 列）を 端で つないで 1 本に し、まっすぐな 所は まとめる（v0.9.204）。
+//   本人「斜めの 線が 出て いません」（上台9寸の 平面図：隅の 斜めの 線が 1 mm 未満の 切れ端ばかりで 捨てられて いた）
+function skChain(list){
+  var cs = 0.2, G = {}, used = [], res = [], gk = function(x, y){ return Math.floor(x / cs) + ',' + Math.floor(y / cs); };
+  list.forEach(function(sg, i){ [0, 1].forEach(function(e){ var k = gk(sg[e].x, sg[e].y); (G[k] = G[k] || []).push([i, e]); }); });
+  // 端 p から 向き（ux,uy）に 続く まだ 使って いない 線：端が 0.06 mm 以内・向きの ちがい 25° 未満で いちばん まっすぐ 続く もの（枝分かれ・小さな すき間も 越える）
+  var next = function(p, ux, uy){ var gx = Math.floor(p.x / cs), gy = Math.floor(p.y / cs), best = null, bc = Math.cos(25 * Math.PI / 180);
+    for (var dx = -1; dx <= 1; dx++) for (var dy = -1; dy <= 1; dy++) (G[(gx + dx) + ',' + (gy + dy)] || []).forEach(function(t){ if (used[t[0]]) return; var sg = list[t[0]], a = sg[t[1]], b = sg[1 - t[1]];
+      if (Math.hypot(a.x - p.x, a.y - p.y) > 0.06) return; var vx = b.x - a.x, vy = b.y - a.y, l = Math.hypot(vx, vy); if (!(l > 1e-9)) { best = best || { t:t, c:1 }; return; } var c = (vx * ux + vy * uy) / l; if (c > bc) { bc = c; best = { t:t, c:c }; } });
+    if (best) return best.t;
+    // 小さな すき間（3 mm まで）：同じ 向き（5° 未満）で 線の 延長の 上（0.08 mm 以内）に 始まる 線へ 飛ぶ（3D の つなぎ目で 斜めの 線が 切れ切れ だった）
+    var Gx = Math.floor(p.x / 3), Gy = Math.floor(p.y / 3), bd = 3, c5 = Math.cos(5 * Math.PI / 180);
+    for (var ex = -1; ex <= 1; ex++) for (var ey = -1; ey <= 1; ey++) (G3[(Gx + ex) + ',' + (Gy + ey)] || []).forEach(function(t){ if (used[t[0]]) return; var sg = list[t[0]], a = sg[t[1]], b = sg[1 - t[1]];
+      var wx = a.x - p.x, wy = a.y - p.y, along = wx * ux + wy * uy, perp = Math.abs(wx * uy - wy * ux); if (along < 0 || along > bd || perp > 0.08) return;
+      var vx = b.x - a.x, vy = b.y - a.y, l = Math.hypot(vx, vy); if (!(l > 1e-9) || (vx * ux + vy * uy) / l < c5) return; bd = along; best = { t:t }; });
+    return best && best.t; };
+  var G3 = {}; list.forEach(function(sg, i){ [0, 1].forEach(function(e){ var k = Math.floor(sg[e].x / 3) + ',' + Math.floor(sg[e].y / 3); (G3[k] = G3[k] || []).push([i, e]); }); });
+  list.forEach(function(sg, i){ if (used[i]) return; used[i] = 1; var pts = [sg[0], sg[1]];
+    [1, 0].forEach(function(dir){ for (var g = 0; g < 100000; g++) { var e = dir ? pts[pts.length - 1] : pts[0], f = dir ? pts[pts.length - 2] : pts[1], ux = e.x - f.x, uy = e.y - f.y, l = Math.hypot(ux, uy) || 1;
+        var nx = next(e, ux / l, uy / l); if (!nx) break; used[nx[0]] = 1; var o = list[nx[0]][1 - nx[1]]; if (dir) pts.push(o); else pts.unshift(o); } });
+    var keep = function(a, b){ var md = 0, mi = -1; for (var j = a + 1; j < b; j++) { var A = pts[a], B = pts[b], P0 = pts[j], dx = B.x - A.x, dy = B.y - A.y, L2 = dx * dx + dy * dy,
+        d = L2 > 1e-12 ? Math.abs((P0.x - A.x) * dy - (P0.y - A.y) * dx) / Math.sqrt(L2) : Math.hypot(P0.x - A.x, P0.y - A.y); if (d > md) { md = d; mi = j; } }
+      if (md > 0.03) { keep(a, mi); keep(mi, b); } else res.push([pts[a], pts[b]]); };
+    keep(0, pts.length - 1); });
+  return res; }
 function skInner(only){
   if (!PD || !PD.saveMain || !PD.m || !PD.mod) return;
   var occ = !!occR('front'), g = occ ? null : PD.mod.partGeo(PD.m); if (!occ && (!g || !g.tris.length)) return; if (g) g.tan = kmTan(g.tris);   // ためし：CAD の しくみの 立体から（v0.9.118）
@@ -6072,11 +6097,15 @@ function skInner(only){
     var M = function(q){ return P(sb.x0 + q[0] - r.u0, sb.y0 + q[1] - r.v0); }, tol = 0.8;
     var on = function(p){ return own.some(function(e){ return entDist(e, p) < tol; }); };
     // 細切れ・重なりを まとめる（縦横の 線は 1 本に、斜め・曲がりは 同じ 線を 1 回）
-    var merge = function(list){ var ax = {}, other = {}, out = [];
+    var merge = function(list){ var ax = {}, other = {}, out = [], oth = [];
       list.forEach(function(sg){ var a = M(sg.a), b = M(sg.b);
-        if (Math.abs(a.y - b.y) < 0.3) { var k = 'h' + Math.round((a.y + b.y)); (ax[k] = ax[k] || { h:1, c:(a.y + b.y) / 2, iv:[] }).iv.push([Math.min(a.x, b.x), Math.max(a.x, b.x)]); }
-        else if (Math.abs(a.x - b.x) < 0.3) { var k2 = 'v' + Math.round((a.x + b.x)); (ax[k2] = ax[k2] || { h:0, c:(a.x + b.x) / 2, iv:[] }).iv.push([Math.min(a.y, b.y), Math.max(a.y, b.y)]); }
-        else { var q = [a, b].sort(function(p1, p2){ return p1.x - p2.x || p1.y - p2.y; }), kk = q.map(function(p1){ return Math.round(p1.x * 2) + ',' + Math.round(p1.y * 2); }).join('|'); if (!other[kk]) { other[kk] = 1; out.push([q[0], q[1]]); } } });
+        // 縦横と 見るのは ほぼ まっすぐ（3° 未満）な 線だけ：0.1 mm の 斜めの 切れ端（隅の 斜めの 線）を 横線に 混ぜて 横線が はみ出して いた（v0.9.204）
+        var hz = Math.abs(a.y - b.y) < 0.3 && Math.abs(a.y - b.y) <= 0.05 * Math.abs(a.x - b.x), vt = Math.abs(a.x - b.x) < 0.3 && Math.abs(a.x - b.x) <= 0.05 * Math.abs(a.y - b.y);
+        if (hz) { var k = 'h' + Math.round((a.y + b.y)); (ax[k] = ax[k] || { h:1, c:(a.y + b.y) / 2, iv:[] }).iv.push([Math.min(a.x, b.x), Math.max(a.x, b.x)]); }
+        else if (vt) { var k2 = 'v' + Math.round((a.x + b.x)); (ax[k2] = ax[k2] || { h:0, c:(a.x + b.x) / 2, iv:[] }).iv.push([Math.min(a.y, b.y), Math.max(a.y, b.y)]); }
+        else oth.push([a, b]); });
+      // 同じ 線の 重なりを 外すのは つないだ 後（前は 0.1 mm の 切れ端が 0.5 mm の 升で 同じと 見られ 間引かれ、斜めの 線が 切れ切れに なって いた）
+      skChain(oth).forEach(function(sg){ var q = sg.slice().sort(function(p1, p2){ return p1.x - p2.x || p1.y - p2.y; }), kk = q.map(function(p1){ return Math.round(p1.x * 2) + ',' + Math.round(p1.y * 2); }).join('|'); if (!other[kk]) { other[kk] = 1; out.push([q[0], q[1]]); } });
       Object.keys(ax).forEach(function(k){ var o = ax[k], iv = o.iv.sort(function(x, y){ return x[0] - y[0]; }), cur = null;
         iv.forEach(function(I){ if (cur && I[0] <= cur[1] + 0.6) cur[1] = Math.max(cur[1], I[1]); else { if (cur) out.push(cur); cur = I.slice(); } }); if (cur) out.push(cur);
         out.forEach(function(I, i){ if (I.length === 2 && typeof I[0] === 'number') out[i] = o.h ? [P(I[0], o.c), P(I[1], o.c)] : [P(o.c, I[0]), P(o.c, I[1])]; }); });

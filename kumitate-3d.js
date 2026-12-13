@@ -628,6 +628,9 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var a = new THREE.Group(), sh = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.35, R * 0.35, L * 0.7, 12), mat), hd = new THREE.Mesh(new THREE.ConeGeometry(R, L * 0.35, 16), mat.clone());
       var dot = new THREE.Mesh(new THREE.SphereGeometry(R * 0.55, 12, 8), mat.clone());
       sh.position.y = L * 0.35; hd.position.y = L * 0.7 + L * 0.175; a.add(sh); a.add(hd); a.add(dot);
+      // v0.8.274 本人「大きく する 方向には 矢印が あるが 縮める 方向には 無い」→ 面の 外に 内向きの 矢じり（◀━▶）。どちらを 引いても 同じ（内へ 引くと 縮む）
+      if (SZ.both) { var L2 = L * 1.35; sh.scale.y = L2 * 0.95 / (L * 0.7); sh.position.y = L2 * 0.475; hd.position.y = L2 * 0.95 + L * 0.175;
+        var hi = new THREE.Mesh(new THREE.ConeGeometry(R, L * 0.35, 16), mat.clone()); hi.rotation.x = Math.PI; hi.position.y = L * 0.06 + L * 0.175; a.add(hi); }
       a.position.set(f.p.x, f.p.y, f.p.z); a.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(f.n[0], f.n[1], f.n[2]).normalize());
       a.traverse(function(c){ c.renderOrder = 998; c.userData.face = f.id; c.userData.ok = f.ok !== false; }); szG.add(a);
     });

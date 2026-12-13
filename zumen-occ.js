@@ -473,17 +473,27 @@ export function softSegs(shape){ if (shape.__soft && shape.__softDeg === RR_DEG)
     // 細い 平らな 面（平均の 幅 1 mm 未満）も 区切りと 見る：外形の 弧の 頂が 箱の 面に 触れて できる 細い 帯（花立（左）の 胴の いちばん 太い 所 z198 に 横線が 出て いた・v0.9.126）
     var WD = {}, wd = function(fi){ if (WD[fi] == null) { WD[fi] = 0; try { var f = faces[fi], bb = f.boundingBox.bounds, ex = Math.max(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]); if (ex > 0) WD[fi] = R.measureArea(f) / ex; } catch (er) {} } return WD[fi]; };   // 平均の 幅
     faces.forEach(function(f, fi){ if (f.geomType !== 'PLANE') return; var w = wd(fi); if (w > 0 && w < 1) facet[fi] = 1; });
-    var fn = {}, fp0 = {}, ff = function(x){ while (fp0[x] != null && fp0[x] !== x) x = fp0[x]; return x; }, fu = function(x, y){ if (fp0[x] == null) fp0[x] = x; if (fp0[y] == null) fp0[y] = y; x = ff(x); y = ff(y); if (x !== y) fp0[x] = y; };
+    var FE = [], fn = {}, fp0 = {}, ff = function(x){ while (fp0[x] != null && fp0[x] !== x) x = fp0[x]; return x; }, fu = function(x, y){ if (fp0[x] == null) fp0[x] = x; if (fp0[y] == null) fp0[y] = y; x = ff(x); y = ff(y); if (x !== y) fp0[x] = y; };
     Object.keys(E).forEach(function(k){ var c = E[k], F = c.f; if (c.seam != null || F.length !== 2) return; var fa = faces[F[0]], fb = faces[F[1]];
       if (fa.geomType !== 'PLANE' || fb.geomType !== 'PLANE') return; var m0 = c.e.pointAt(0.5).toTuple(), a = nAt(fa, m0), b = nAt(fb, m0);
       // 6° 未満の 折れは 区切りの 群れに 入れない（弓形の 帯は 4° 前後：香炉の 前の 面は 端まで 30° 曲がるが 平らな 面の 集まりと 見て、天端 R の 始まりを 線に・v0.9.131）
-      var dd = a && b ? Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) : -1; if (dd >= SOFT_COS && dd <= Math.cos(6 * Math.PI / 180)) { fn[F[0]] = fn[F[0]] || a; fn[F[1]] = fn[F[1]] || b; fu(F[0], F[1]); } });
+      var dd = a && b ? Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) : -1; if (dd >= SOFT_COS && dd <= Math.cos(6 * Math.PI / 180)) { fn[F[0]] = fn[F[0]] || a; fn[F[1]] = fn[F[1]] || b; fu(F[0], F[1]); FE.push([c.e, F[0], F[1]]); } });
+    // 区切りの 群れと 見るのは 同じ 向きの 折れ目で 面が 6 枚 以上 並ぶ 帯（点の 列で かいた 曲線を 区切った 面）が ある ときだけ（v0.9.203）。
+    //   本人「天面の 面取りが 3D だと ありません」（中台9寸 水垂：天端と 4 方の 水垂 8.6〜14° が 1 つの 群れに なり、後ろの 14° で 12° を 越えて
+    //   ぜんぶ 区切り＝つなぎ目に され、3D の 線と 陰が 消えて いた）。水垂・面取りは 同じ 向きの 折れ目で 並ぶ 面が 3 枚 まで
+    var bandOf = function(G){ var inG = {}; G.forEach(function(i){ inG[i] = 1; }); var D = [];
+      FE.forEach(function(t){ if (!inG[t[1]]) return; if (t[0].geomType !== 'LINE') { D.push({ cv:1 }); return; }
+        var p0 = t[0].pointAt(0).toTuple(), p1 = t[0].pointAt(1).toTuple(), d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], l = Math.hypot(d[0], d[1], d[2]); if (!(l > 1e-6)) return; d = [d[0] / l, d[1] / l, d[2] / l];
+        var g = null; D.some(function(q){ if (q.d && Math.abs(q.d[0] * d[0] + q.d[1] * d[1] + q.d[2] * d[2]) > 0.9998) { g = q; return true; } return false; }); if (!g) D.push(g = { d:d, E:[] }); g.E.push(t); });
+      return D.some(function(q){ if (q.cv) return true; var pp = {}, pf = function(x){ while (pp[x] != null && pp[x] !== x) x = pp[x]; return x; }, n = {};
+        q.E.forEach(function(t){ [t[1], t[2]].forEach(function(x){ if (pp[x] == null) pp[x] = x; }); var x = pf(t[1]), y = pf(t[2]); if (x !== y) pp[x] = y; });
+        Object.keys(pp).forEach(function(x){ var r = pf(+x); n[r] = (n[r] || 0) + 1; }); return Object.keys(n).some(function(r){ return n[r] >= 6; }); }); };
     // つながった 区切りの 群れ ぜんぶで 向きが 12° 未満しか 変わらない（弓形の ゆるい 前の 面を 断面で 区切った 帯）なら 区切りに しない＝平らな 面と 見る（v0.9.131）。
     //   区切りに すると 前の 面と R の 境目（R の 始まり）が 曲面どうし と 見られて 消えて いた（香炉の 正面図の 天端 R9 の 線）
     var grp = {}; Object.keys(fn).forEach(function(i){ var r = ff(+i); (grp[r] = grp[r] || []).push(+i); });
     Object.keys(grp).forEach(function(r){ var G = grp[r], m = [0, 0, 0]; G.forEach(function(i){ m[0] += fn[i][0]; m[1] += fn[i][1]; m[2] += fn[i][2]; }); var lm = Math.hypot(m[0], m[1], m[2]), mc = 1;
       G.forEach(function(i){ mc = Math.min(mc, lm > 1e-9 ? (fn[i][0] * m[0] + fn[i][1] * m[1] + fn[i][2] * m[2]) / lm : -1); });
-      if (mc < Math.cos(12 * Math.PI / 180)) G.forEach(function(i){ facet[i] = 1; }); });
+      if (mc < Math.cos(12 * Math.PI / 180) && bandOf(G)) G.forEach(function(i){ facet[i] = 1; }); });
     // 平らな 面どうしの 浅い 折れ（8° 未満）を つなぎ目に するのは、同じ 向きの 折れ目が 並ぶ 帯（弓形・点の 列の 曲線を 区切った 帯：面が 6 枚 以上 続く）だけ（v0.9.170→v0.9.177 で main）。
     //   本人「上台に 水垂を 追加したら 内側の 線が 出ない。四角の 線が 出るはず」＝面取り 90×12（折れ 7.6°）の 天端との 境が つなぎ目と 見られて 消えて いた。
     //   水垂・浅い 面取りは 面が 3 枚（面取り−天端−面取り）しか 並ばない ので 本当の 角と 見て 線に 残す。0.05° 未満（同じ 面の 割れ）だけ つなぎ目（本人「平面と 平面は 角度が ついて いれば 全て 線」）

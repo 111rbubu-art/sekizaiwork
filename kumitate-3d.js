@@ -94,7 +94,13 @@ export function create(box, onPick, onDbl, onCtx, onBox){
 
   // 線のみ の 線の 色：ソリッドの 色の まま。明るい 色（黄・既製品の 灰 など）は 白い 地で 見える ように 少し 濃く
   function colLine(c){ var q = c.getHSL({}), cc = c.clone(); if (q.l > 0.5) cc.setHSL(q.h, q.s, 0.5); return new THREE.LineBasicMaterial({ color:cc }); }
-  function clear(){ wtMap = new WeakMap(); var keep = [edgeMat, lineMat, darkLine, selMat, selDash, hitMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) c.material.dispose(); }); } meshes = []; wakuMeshes = []; wakuTags = []; jMeshes = []; ancMeshes = []; }
+  // 材質は すぐ 捨てず、次に 描いた あとで 捨てる（v0.8.272 本人「モデルを 動かすと 重い」）。
+  //   すぐ 捨てると 同じ 描き方（シェーダー）を 使う 材質が 0 に なり、three が プログラムを 消して 次の 描画で 作り直して いた（動かす 1 歩で 約 5 本）。
+  //   新しい 材質が 同じ プログラムを 使って から 前の 材質を 捨てれば、作り直さない
+  var MBIN = [];
+  function matBin(m){ if (!m) return; [].concat(m).forEach(function(x){ if (x && MBIN.indexOf(x) < 0) MBIN.push(x); }); if (MBIN.length > 3000) MBIN.splice(0, MBIN.length - 3000).forEach(function(x){ x.dispose(); }); }
+  function matFlush(){ if (!MBIN.length) return; var L = MBIN; MBIN = []; L.forEach(function(x){ x.dispose(); }); }
+  function clear(){ wtMap = new WeakMap(); var keep = [edgeMat, lineMat, darkLine, selMat, selDash, hitMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) matBin(c.material); }); } meshes = []; wakuMeshes = []; wakuTags = []; jMeshes = []; ancMeshes = []; }
 
   // 形の ある 部材の 立体（CSG・面の ならし・かどの 線）は 重いので、形が 同じ 間は 作り直さない。
   // 選ぶ・敷地を 打つ などで update が 来ても、形の 中身（JSON）が 同じなら 前に 作った 形を 写して 色と 線だけ 付け直す
@@ -415,7 +421,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     var m = new THREE.PointsMaterial({ color:new THREE.Color(color), size:size, sizeAttenuation:false, map:ring ? TEX.ring : TEX.dot, transparent:true, alphaTest:0.3, depthTest:false });
     var o = new THREE.Points(g, m); o.renderOrder = 999; return o;
   }
-  function clearG(G){ while (G.children.length) { var o = G.children.pop(); o.geometry.dispose(); o.material.dispose(); } }
+  function clearG(G){ while (G.children.length) { var o = G.children.pop(); o.geometry.dispose(); matBin(o.material); } }
   // 部材の 箱の 座標（回す 前）：底面の 中心が 原点
   function frame(k){ var r = last && last.r, b = r && r.boxes[k], p = r && r.parts[k]; if (!b) return null; var rot = +(p.rot || 0);
     return { c:new THREE.Vector3((b.x0 + b.x1) / 2, b.y0, (b.z0 + b.z1) / 2), w:rot ? p.ow || p.w : b.x1 - b.x0, h:b.y1 - b.y0, d:rot ? p.od || p.d : b.z1 - b.z0, rot:rot * Math.PI / 180 }; }
@@ -534,7 +540,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     return { t:best ? 'pt' : 'face', p:best ? best.clone() : h.point.clone(), n:n, key:h.object.userData.key, reg:reg };
   }
   function msOut(i){ var o = { t:i.t, p:{ x:i.p.x, y:i.p.y, z:i.p.z }, n:[i.n.x, i.n.y, i.n.z], key:i.key }; if (i.hole) o.hole = i.hole; return o; }
-  function clearDeep(G){ while (G.children.length) { var o = G.children.pop(); o.traverse(function(c){ if (c.geometry) c.geometry.dispose(); if (c.material) { if (c.material.map) c.material.map.dispose(); c.material.dispose(); } }); } }
+  function clearDeep(G){ while (G.children.length) { var o = G.children.pop(); o.traverse(function(c){ if (c.geometry) c.geometry.dispose(); if (c.material) { if (c.material.map) c.material.map.dispose(); matBin(c.material); } }); } }
   function faceMesh(reg, color, op){
     var a = []; reg.tris.forEach(function(i){ for (var j = 0; j < 9; j++) a.push(reg.w[i * 9 + j] + reg.n.getComponent(j % 3) * 0.6); });
     var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3));
@@ -589,7 +595,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   // 描くのは 変わった ときだけ（止まって いる 間は 描かない。回す・ズーム・慣性の 間と 部材・地面・大きさが 変わった とき）
   var dirty = true;
   controls.addEventListener('change', function(){ dirty = true; });
-  (function loop(){ if (!alive) return; requestAnimationFrame(loop); if (controls.update()) dirty = true; if (dirty) { if (LT.follow || MODE === 'real') placeLight(); dirty = false; renderer.render(scene, cam); if (tags.length) tagsPlace(); } })();
+  (function loop(){ if (!alive) return; requestAnimationFrame(loop); if (controls.update()) dirty = true; if (dirty) { if (LT.follow || MODE === 'real') placeLight(); dirty = false; renderer.render(scene, cam); matFlush(); if (tags.length) tagsPlace(); } })();
   // 3D の 中の 文字（赤い 札）。画面の 大きさで 一定
   // 敷地の 帯の しま（黒と 黄・斜め）
   var STRIPE = null;
@@ -619,7 +625,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   // faces = [{ id, p:{x,y,z}（面の 中心）, n:[x,y,z]（外向き）, ok（false＝灰色で 動かせない）}]
   var SZ = null, szG = new THREE.Group(), szDrag = null; szG.renderOrder = 998; scene.add(szG);
   function sizeMode(opts){
-    while (szG.children.length) { var o = szG.children.pop(); o.traverse(function(c){ if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }); }
+    while (szG.children.length) { var o = szG.children.pop(); o.traverse(function(c){ if (c.geometry) c.geometry.dispose(); if (c.material) matBin(c.material); }); }
     SZ = opts || null; dirty = true; if (!SZ) { renderer.domElement.style.cursor = ''; return; }
     var dist = cam.position.distanceTo(controls.target), L = Math.max(90, dist * 0.05), R = L * 0.12;
     SZ.faces.forEach(function(f){

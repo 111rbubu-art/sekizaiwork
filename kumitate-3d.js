@@ -106,13 +106,11 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     // 3D の 手順（加工図面の［3D］で 足した 押し出し・押し引き など・views.ops）が ある 部材は CAD の しくみ（OpenCascade）で 作る（段階 4・v0.8.134）。
     //   しくみを 読む 間は 前の 形で 出し、読めたら 作り直す。手順の ない 部材は 今まで どおり
     var m = window.BZ.model(shp, window.BZ.solve(shp)), ops = hasOps(m);
-    if (ops && !occOn()) { loadOcc(); var pg0 = partGroup(m, true, phMat, phLine); pg0.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; });
-      // v0.8.184 本人「切出水鉢だけ 小さい サイズで 読み込まれてから 大きさが 変わる」：しくみ（約 23 MB）を 読む 間の 仮の 形は 手順（押し引きで 外へ 出す 耳・高さ）を 入れて いない ので
-      //   2D の 大きさ（394×348×142）で 出て いた。仮の 形を 3D の 外形（BZ.grow・424×378×151）に 伸ばして 置く（しくみが 読めたら 本物に 差し替わる）
-      var g0 = window.BZ.grow && window.BZ.grow(shp), bb0 = g0 && new THREE.Box3().setFromObject(pg0);
-      if (g0 && isFinite(bb0.min.y)) { var sz = bb0.getSize(new THREE.Vector3()), W0 = sz.x + g0.x0 + g0.x1, H0 = sz.y + g0.h0 + g0.h1, D0 = sz.z + g0.d0 + g0.d1, wr0 = new THREE.Group();
-        pg0.scale.set(W0 / sz.x, H0 / sz.y, D0 / sz.z); pg0.position.set(-(bb0.min.x + bb0.max.x) / 2 * W0 / sz.x, -bb0.min.y * H0 / sz.y, -(bb0.min.z + bb0.max.z) / 2 * D0 / sz.z); wr0.add(pg0); pg0 = wr0; }
-      return pg0; }
+    if (ops && !occOn()) { loadOcc(); return phOf(m, shp, key); }
+    // v0.8.264 本人「部材を 差し替えると フリーズ した ように なる。読み込み中なら 表示して」：
+    //   3D の 手順の ある 部材を CAD の しくみで 作るのは 1 個 1〜数 秒 かかり、その 間 画面が 止まって いた（ほかの 部材を 押しても 反応 なし）。
+    //   まず 仮の 形で 出し、本物は 下の 欄に「3D の 形を 作り中」を 出して から 1 個ずつ 間を あけて 作る（でき次第 差し替わる）
+    if (ops && key) { occQueue(key, shp); return phOf(m, shp, key); }
     var pg = partGroup(m, true, phMat, phLine, ops ? phMat : null);
     pg.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; });
     // 3D の 手順で 箱より 外へ 出た 部材（v0.8.155）：置く 箱は 3D の 外形 なので、形の 外形の 底面の 中心を 0 に 合わせる
@@ -120,6 +118,32 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     if (key) { cache.set(key, pg); trim(); }
     return pg;
   }
+  // 仮の 形（CAD の しくみを 使わない 三角の 形）。3D の 手順で 外へ 出た 分は 外形に 伸ばす。同じ 形の 間は 覚えて おく
+  var phCache = new Map();
+  function phOf(m, shp, key){ var hit = key && phCache.get(key); if (hit) return hit;
+    var pg0 = partGroup(m, true, phMat, phLine); pg0.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; });
+      // v0.8.184 本人「切出水鉢だけ 小さい サイズで 読み込まれてから 大きさが 変わる」：しくみ（約 23 MB）を 読む 間の 仮の 形は 手順（押し引きで 外へ 出す 耳・高さ）を 入れて いない ので
+      //   2D の 大きさ（394×348×142）で 出て いた。仮の 形を 3D の 外形（BZ.grow・424×378×151）に 伸ばして 置く（しくみが 読めたら 本物に 差し替わる）
+      var g0 = window.BZ.grow && window.BZ.grow(shp), bb0 = g0 && new THREE.Box3().setFromObject(pg0);
+      if (g0 && isFinite(bb0.min.y)) { var sz = bb0.getSize(new THREE.Vector3()), W0 = sz.x + g0.x0 + g0.x1, H0 = sz.y + g0.h0 + g0.h1, D0 = sz.z + g0.d0 + g0.d1, wr0 = new THREE.Group();
+        pg0.scale.set(W0 / sz.x, H0 / sz.y, D0 / sz.z); pg0.position.set(-(bb0.min.x + bb0.max.x) / 2 * W0 / sz.x, -bb0.min.y * H0 / sz.y, -(bb0.min.z + bb0.max.z) / 2 * D0 / sz.z); wr0.add(pg0); pg0 = wr0; }
+    if (key) { phCache.set(key, pg0); if (phCache.size > 40) phCache.delete(phCache.keys().next().value); }
+    return pg0; }
+  // CAD の しくみで 作る 待ちの 形：1 個ずつ（あいだに 画面を 動かす）。できたら 覚えて 描き直す
+  var occQ = [], occQK = new Set(), occQT = 0, occQN = 0;
+  function occQueue(key, shp){ if (occQK.has(key)) return; occQK.add(key); occQ.push({ key:key, shp:JSON.parse(JSON.stringify(shp)) }); occQN++; occTick(); }
+  function occMsg(){ if (window.ldSet) window.ldSet('occb', '3D の 形を 作り中（部材の 差し替え など）', occQN - occQ.length, occQN); }
+  function occTick(){ if (occQT) return; occMsg();
+    // 少し 待って から（知らせと 仮の 形を 先に 画面に 出す。押した 操作も この 間に 通る）
+    occQT = setTimeout(function(){ occQT = 0; var it = occQ.shift();
+      if (it && alive && !cache.has(it.key)) { try { var m = window.BZ.model(it.shp, window.BZ.solve(it.shp)), pg = partGroup(m, true, phMat, phLine, phMat);
+          pg.traverse(function(o){ if (o.geometry) o.geometry.userData.cached = true; });
+          if (window.BZ.grow && window.BZ.grow(it.shp)) { var bb = new THREE.Box3().setFromObject(pg); if (isFinite(bb.min.y)) { var wr = new THREE.Group(); pg.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); wr.add(pg); pg = wr; } }
+          cache.set(it.key, pg); trim(); } catch (e) { console.error('3D の 形を 作れません', e); } }
+      if (it) occQK.delete(it.key);
+      if (occQ.length) { occTick(); return; }
+      occQN = 0; if (window.ldDone) window.ldDone('occb');
+      if (alive && last) update(last.r, last.col, last.sel, last.site, false); }, 60); }
   // ── 石目（v0.8.57）：部材に 石の 写真を 貼る。形に UV が 無いので 3 方向から 映す（triplanar）。部材の 座標で 映すので 動かしても 石目は ずれない ──
   // texFn(鍵) → { key, url, scale(写真 1 枚の 幅 mm) } か null。砂利も 同じ しくみ（r.jari）
   var texFn = null, texCache = new Map(), texLoader = new THREE.TextureLoader();

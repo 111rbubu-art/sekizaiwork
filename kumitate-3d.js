@@ -306,7 +306,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var wRect = function(z0, z1, op, dash, main){ var w = wk.x1 - wk.x0, d = z1 - z0;
         var pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color:wk.sel && main ? 0xf59e0b : 0xfdba74, transparent:true, opacity:wk.sel && main ? 0.42 : op, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
         pl.rotation.x = -Math.PI / 2; pl.position.set(wcx, wy, z0 + d / 2); pl.renderOrder = 6; group.add(pl);
-        if (main && wk.man) { pl.userData.key = '#waku'; wakuMeshes.push(pl); }   // 石塔設置エリアは 部材と 同じ ように 押して 選ぶ・右クリック（v0.8.246）
+        if (main) { pl.userData.key = '#waku'; wakuMeshes.push(pl); }   // v0.8.267 自動の 枠も 石塔設置エリア（自動）として 押して 選ぶ   // 石塔設置エリアは 部材と 同じ ように 押して 選ぶ・右クリック（v0.8.246）
         var pts = [[wk.x0, z0], [wk.x1, z0], [wk.x1, z1], [wk.x0, z1], [wk.x0, z0]].map(function(q){ return new THREE.Vector3(q[0], wy, q[1]); });
         var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:dash, gapSize:dash * 0.7, transparent:true, opacity:op > 0.1 ? 1 : 0.55, depthTest:false }));
         ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); };
@@ -316,9 +316,9 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       if (wk.wmin) [-1, 1].forEach(function(sg){ var x = wcx + sg * wk.wmin / 2, z0 = wk.ext ? Math.min(wk.z0, wk.ext.z0) : wk.z0, z1 = wk.ext ? Math.max(wk.z1, wk.ext.z1) : wk.z1;   // 横の 最小＝細い 点線（v0.8.187）
         var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, wy, z0), new THREE.Vector3(x, wy, z1)]), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:10, gapSize:12, depthTest:false }));
         ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); });
-      var wl = textSprite((wk.man ? wk.nm || '石塔設置エリア' : '石塔設置枠') + ' 間口 ' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W) + ' × 奥行 ' + Math.round(wk.D) + (wk.ext && wk.ext.D > wk.D + 0.5 ? '〜' + Math.round(wk.ext.D) : ''), '#fff7ed', '#c2410c');
+      var wl = textSprite((wk.man ? wk.nm || '石塔設置エリア' : '石塔設置エリア（自動）') + ' 間口 ' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W) + ' × 奥行 ' + Math.round(wk.D) + (wk.ext && wk.ext.D > wk.D + 0.5 ? '〜' + Math.round(wk.ext.D) : ''), '#fff7ed', '#c2410c');
       wl.center.set(0.5, 0); wl.position.set(wcx, wy + 10, wk.z1 - 30); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
-      if (wk.man) { wl.userData.key = '#waku'; wakuTags.push(wl); }   // 札を 押しても 選ぶ（エリアは 石の 下に 隠れる ため）
+      wl.userData.key = '#waku'; wakuTags.push(wl);   // 札を 押しても 選ぶ（自動も v0.8.267）   // 札を 押しても 選ぶ（エリアは 石の 下に 隠れる ため）
     }
     // 拝石エリア・塔婆建てエリア（v0.8.248）：青・緑の 破線と 面・札。押す・右クリックで 選ぶ（石塔設置エリアと 同じ）
     if (MODE !== 'real') (r.areas || []).forEach(function(A){ var w = A.x1 - A.x0, d = A.z1 - A.z0, ay = A.y0 + 2, cx = (A.x0 + A.x1) / 2; if (!(w > 1 && d > 1)) return;

@@ -1371,7 +1371,12 @@ var KM = (function(){
     var zmax = 0, n0 = 0, base = Object.keys(res.boxes);
     base.forEach(function(k){ zmax = Math.max(zmax, res.boxes[k].z1); });
     res.free = {};
-    free.forEach(function(fr, fi){
+    // 置く 先が 足した 部材の ものは その 部材の あとに 計算する（後から 足した 部材を 親に 選ぶと 外れて いた。v0.8.272）
+    var fk = {}; free.forEach(function(fr){ fk[fr.key] = 1; });
+    var fo = [], fdone = {}, frest = free.map(function(fr, i){ return { fr:fr, i:i }; }), guard = 0;
+    while (frest.length && guard++ < 500) { var nx = frest.filter(function(o){ return !(o.fr.tgt && o.fr.tgt.pts || []).some(function(q){ return q && fk[q.key] && !fdone[q.key] && q.key !== o.fr.key; }); });
+      if (!nx.length) nx = [frest[0]]; nx.forEach(function(o){ fdone[o.fr.key] = 1; fo.push(o); }); frest = frest.filter(function(o){ return !fdone[o.fr.key]; }); }
+    fo.forEach(function(o){ var fr = o.fr, fi = o.i;
       var sz = oriSize(freeSize(fr), fr), w = sz.w, h = sz.h, d = sz.d, rot = +fr.rot || 0, C = null, o = fr.off || {}, msg = '';
       var tp = (fr.tgt && fr.tgt.pts || []).filter(function(q){ return q && q.key && (res.boxes[q.key] || (q.key === '#site' && res.site)); });
       // 相手の 部材が 無く なった（消した・セットを 替えた など）：前は 墓所の 前に 並べて 動かせ なかった（部材構成に「→（無い 部材）」）。

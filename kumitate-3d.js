@@ -87,14 +87,14 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   var meshes = [], wakuMeshes = [], wakuTags = [], ancMeshes = [], alive = true, fitted = false, last = null, viewName = '3d';
   var badMat = new THREE.MeshBasicMaterial({ color:0xd92020, transparent:true, opacity:0.32, depthWrite:false, side:THREE.DoubleSide }), badLine = new THREE.LineBasicMaterial({ color:0xb42020 });
   var jmMat = new THREE.MeshBasicMaterial({ color:0x06b6d4, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide }), jmLine = new THREE.LineBasicMaterial({ color:0x0e7490 }), jmWMat = new THREE.MeshBasicMaterial({ color:0xf59e0b, transparent:true, opacity:0.4, depthWrite:false, side:THREE.DoubleSide }), jmWLine = new THREE.LineBasicMaterial({ color:0xb45309 });
-  var lineMat = new THREE.LineBasicMaterial({ color:0x1a1a1a }), darkLine = new THREE.LineBasicMaterial({ color:0x9aa0a8 }), selMat = new THREE.LineBasicMaterial({ color:0xe07a1f }), selDash = new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:14, gapSize:10 }), hitMat = new THREE.LineBasicMaterial({ color:0xd92020 });
+  var lineMat = new THREE.LineBasicMaterial({ color:0x1a1a1a }), darkLine = new THREE.LineBasicMaterial({ color:0x9aa0a8 }), selMat = new THREE.LineBasicMaterial({ color:0xe07a1f }), selDash = new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:14, gapSize:10 }), hitMat = new THREE.LineBasicMaterial({ color:0xd92020 }), kidMat = new THREE.LineBasicMaterial({ color:0xf0a050 });   // 子（親と 一緒に 動く）＝薄い 橙 v0.8.272
 
   function size(){ var w = box.clientWidth || 300, h = box.clientHeight || 300; renderer.setSize(w, h, false); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px'; cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
   new ResizeObserver(size).observe(box); size();
 
   // 線のみ の 線の 色：ソリッドの 色の まま。明るい 色（黄・既製品の 灰 など）は 白い 地で 見える ように 少し 濃く
   function colLine(c){ var q = c.getHSL({}), cc = c.clone(); if (q.l > 0.5) cc.setHSL(q.h, q.s, 0.5); return new THREE.LineBasicMaterial({ color:cc }); }
-  function clear(){ wtMap = new WeakMap(); var keep = [edgeMat, lineMat, darkLine, selMat, selDash, hitMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) c.material.dispose(); }); } meshes = []; wakuMeshes = []; wakuTags = []; jMeshes = []; ancMeshes = []; }
+  function clear(){ wtMap = new WeakMap(); var keep = [edgeMat, lineMat, darkLine, selMat, selDash, hitMat, kidMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) c.material.dispose(); }); } meshes = []; wakuMeshes = []; wakuTags = []; jMeshes = []; ancMeshes = []; }
 
   // 形の ある 部材の 立体（CSG・面の ならし・かどの 線）は 重いので、形が 同じ 間は 作り直さない。
   // 選ぶ・敷地を 打つ などで update が 来ても、形の 中身（JSON）が 同じなら 前に 作った 形を 写して 色と 線だけ 付け直す
@@ -248,13 +248,14 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       if (MODE === 'real') reflHook(sm, rlvOf(b.y1));   // 天端に 石どうしの 映り込み（書き出す ときだけ 効く）
       if (MODE === 'line') { sm.colorWrite = false; sm.depthWrite = false; }   // 面は 描かない（奥の 線も 見える）。押す ための 面は 残す
       var on = sel && typeof sel === 'object' ? !!sel[k] : k === sel; // sel＝1 つの 鍵 か、{鍵:1}（外柵 ぜんぶ など）
-      var lm = on ? selMat : hit[k] || bad ? hitMat : MODE === 'line' ? colLine(c0) : dark ? darkLine : lineMat;   // 線のみ＝ソリッドと 同じ 色の 線（v0.8.88）
+      var kd = !on && r.kid && r.kid[k] && !hl && !bad; if (kd) { sm.color.lerp(new THREE.Color(0xf0a050), src ? 0.45 : 0.4); if (sm.emissive) sm.emissive = new THREE.Color(0x3a1a00); }   // 選んだ 親の 子・孫（親と 一緒に 動く）＝薄い 橙（v0.8.272）
+      var lm = on ? selMat : kd ? kidMat : hit[k] || bad ? hitMat : MODE === 'line' ? colLine(c0) : dark ? darkLine : lineMat;   // 線のみ＝ソリッドと 同じ 色の 線（v0.8.88）
       var rot = +(r.parts[k].rot || 0) * Math.PI / 180;   // 足した 部材の 回転（箱＝回した 形を 囲む 箱）
       if (rot) { g.dispose(); g = new THREE.BoxGeometry(r.parts[k].ow || r.parts[k].w, h, r.parts[k].od || r.parts[k].d); }
       var m = new THREE.Mesh(g, sm);
       m.position.set(b.x0 + w / 2, b.y0 + h / 2, b.z0 + d / 2); m.rotation.y = rot; m.userData.key = k;
       var shp = r.parts[k].shape, pg = null;
-      if (shp && window.BZ) { try { var pr = shapeProto(shp); inUse.add(pr); pg = pr.clone(); pg.traverse(function(o){ if (o.isMesh) { o.material = sm; o.castShadow = o.receiveShadow = MODE === 'real'; } else if (o.isLine) { o.material = lm; if (MODE === 'real' && !(on || hit[k] || bad)) { if (REDGE) o.material = edgeMat; else o.visible = false; } } }); } catch (err) { pg = null; } }
+      if (shp && window.BZ) { try { var pr = shapeProto(shp); inUse.add(pr); pg = pr.clone(); pg.traverse(function(o){ if (o.isMesh) { o.material = sm; o.castShadow = o.receiveShadow = MODE === 'real'; } else if (o.isLine) { o.material = lm; if (MODE === 'real' && !(on || kd || hit[k] || bad)) { if (REDGE) o.material = edgeMat; else o.visible = false; } } }); } catch (err) { pg = null; } }
       if (pg) { // 形の ある 部材：底面の 中心に 置く。押せる ように 中の 面に 鍵を つける
         g.dispose(); pg.traverse(function(o){ if (o.isMesh) { o.userData.key = k; meshes.push(o); } });
         var tl = r.parts[k].tilt || 0, rl = r.parts[k].roll || 0;
@@ -265,7 +266,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         } else { pg.position.set(b.x0 + w / 2, b.y0, b.z0 + d / 2); pg.rotation.y = rot; group.add(pg); }
       } else {
         group.add(m); meshes.push(m); m.castShadow = m.receiveShadow = MODE === 'real';
-        var e = new THREE.LineSegments(new THREE.EdgesGeometry(g), lm); e.position.copy(m.position); e.rotation.y = rot; if (MODE === 'real' && !(on || hit[k] || bad)) { if (REDGE) e.material = edgeMat; else e.visible = false; } group.add(e);
+        var e = new THREE.LineSegments(new THREE.EdgesGeometry(g), lm); e.position.copy(m.position); e.rotation.y = rot; if (MODE === 'real' && !(on || kd || hit[k] || bad)) { if (REDGE) e.material = edgeMat; else e.visible = false; } group.add(e);
       }
       if (k === sel && typeof sel === 'string' && !(r.parts[k].role === '金具' || /金具/.test(r.parts[k].name || '') || (shp && shp.bolts && shp.bolts.length))) { var e2 = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 14, h + 14, d + 14)), selDash); e2.computeLineDistances(); e2.position.copy(m.position); group.add(e2); }   // 選んだ 印の 外の 枠（各面 7 mm 外）は 破線、石の 線は 実線（v0.8.85 本人「二重の 線を 実線と 破線に」）
     });

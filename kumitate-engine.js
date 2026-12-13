@@ -396,7 +396,7 @@ var KM = (function(){
     if (st.__pre || st.noRule) return null;
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set;
     if (!f || !f.set || !ts || !ts.range || !ts.range.strict) return null;
-    var pre = compute(data, Object.assign({}, st, { __pre:1 })), wk = pre.waku, E = towerExt(v, null); if (!wk || !E) return null;
+    var pre = compute(data, Object.assign({}, st, { __pre:1 })), wk = pre.waku, E = towerExt(vOut(v, haiOut(st, v, null)), null); if (!wk || !E) return null;   // 拝石エリアが ある ときは 拝石を 外した 外形（v0.8.266）
     var R = ts.range || {}, df = { W:[100, 300], D:[100, 300] }, o = { ng:[] }, LB = { W:'間口', D:'奥行' };
     // v0.8.227（2026-12-10 本人「標準が 入るなら 標準。枠の 最小より 標準が 小さい ときは 大きく、それが 設置寸法の 最大を 超えれば エラー」）：
     //   奥行・間口＝標準を 枠の 最小〜最大に 収めた 値。それが 石塔の 設置寸法の 最小〜最大を 外れたら ✕
@@ -607,7 +607,7 @@ var KM = (function(){
     // 塔婆立なしで 腰石後に のせる（wfit.back）ときは その ぶん 後ろへ
     var wf = st.wfit && st.wfit[t.set.id] || {}, tD = wf.D > 0 ? wf.D : t.set.size.D;
     var dx = 0, dz = r1((g.D / 2 - (pl.z + g.dD)) + tD / 2 - (+wf.back || 0)), dy = (pl.y || 0) + g.dH + (kdy || 0);
-    var TIN = st.__tin && st.__tin.id === t.set.id ? st.__tin : null; if (TIN) { dx = TIN.cx; var zm = Infinity, zx = -Infinity; Object.keys(t.parts || {}).forEach(function(k){ var q = p[k]; if (q && q.visible !== false && !kanaQ(q)) { zm = Math.min(zm, q.offZ || 0); zx = Math.max(zx, (q.offZ || 0) + q.d); } });
+    var TIN = st.__tin && st.__tin.id === t.set.id ? st.__tin : null; if (TIN) { dx = TIN.cx; var zm = Infinity, zx = -Infinity, HO = haiOut(st, t, p); Object.keys(t.parts || {}).forEach(function(k){ var q = p[k]; if (q && q.visible !== false && !kanaQ(q) && !HO[k]) { zm = Math.min(zm, q.offZ || 0); zx = Math.max(zx, (q.offZ || 0) + q.d); } });
       if (ng && zx - zm > TIN.D + 0.5) ng.push((t.label || '石塔') + '：奥行 ' + r1(zx - zm) + ' が 設置寸法 ' + TIN.D + ' まで 縮まない（' + r1(zx - zm - TIN.D) + ' mm 長い。部材の 範囲・不変を 見直す）');
       dz = zm < Infinity ? (TIN.al === 'F' ? r1(TIN.zb + TIN.D - zx) : r1(TIN.zb - zm)) : r1(TIN.zb + TIN.D / 2); }   // v0.8.228：固定の 辺（前 固定なら 前、ほかは 後ろ）に 石塔の いちばん 前／後ろの 面を そろえる（真ん中で 置くと 縮みきらない 石塔が 塔婆柱へ はみ出した）   // 設置寸法（枠を 最小〜最大に 収めた）の 真ん中・後ろ（v0.8.223）
     if (!TIN && st.__ash) { dx = r1(dx + st.__ash.dx); dz = r1(dz + st.__ash.dz); }   // v0.8.241 手で 置いた 石塔設置エリア：外柵の 自動の 枠から ずらした ぶん（真ん中・後ろ）だけ 石塔も ずらす
@@ -1124,9 +1124,19 @@ var KM = (function(){
       p[k] = Object.assign({}, q, { w:Math.abs(gw) >= 0.5 ? w : q.w, d:Math.abs(gd) >= 0.5 ? d : q.d, offX:r1(x.x0), offZ:r1(x.z0) }, (Math.abs(gw) >= 0.5 || Math.abs(gd) >= 0.5) ? { tfg:{ w:gw, d:gd } } : {}); });
     return out;
   }
+  // 拝石エリアが ある ときに 石塔の 合わせから 外す 石（拝石と その 子孫。v0.8.266 本人「石塔設置エリアの 奥行 920 なのに 芝台が 908」）：
+  //   拝石は あとで 拝石エリアへ 移る（areaSub）。前は 拝石 込みの 外形で エリアに 合わせ、芝台が 伸びなかった
+  function haiOut(st, v, p){ var o = {}; if (!areaOfK(st, 'areaH') || !v || !v.parts) return o;
+    var P = function(k){ return (p && p[k]) || v.parts[k] || {}; }, hk = Object.keys(v.parts).filter(function(k){ var q = P(k); return q.role === '拝石' || /^拝石(?!台)/.test(q.name || ''); });
+    if (!hk.length) return o; hk.forEach(function(k){ o[k] = 1; });
+    var oyaOf = function(k){ return st.oya && Object.prototype.hasOwnProperty.call(st.oya, k) ? st.oya[k] : (P(k).oya || ''); };
+    Object.keys(v.parts).forEach(function(k){ var c = oyaOf(k), n = 0; while (c && n++ < 20) { if (o[c] && hk.indexOf(c) >= 0) { o[k] = 1; return; } c = oyaOf(c); } });
+    return o; }
+  function vOut(v, o){ if (!v || !Object.keys(o).length) return v; var q = {}; Object.keys(v.parts || {}).forEach(function(k){ if (!o[k]) q[k] = v.parts[k]; }); return Object.assign({}, v, { parts:q }); }
   function towerFit(data, st, p, chg, ng){
     var f = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], fen = !!(f && f.set);   // 外柵の セットが ある ときは 外柵（fitFence）が 合わせる
     var v = (data.partsData.TOWER_VARIANTS || {})[st.sel.tower], ts = v && v.set; if (!ts || !ts.size) return null;
+    v = vOut(v, haiOut(st, v, p));   // 拝石エリアが ある ときは 拝石（と 子）を 外して 合わせる（v0.8.266）
     // 外柵の 中では 石塔設置枠に 入らない ときだけ 奥行を 縮める（st.wfit[セットの id].D。枠より 小さい 石塔は 伸ばさない。2026-12-05 本人）
     var TIN = fen && st.__tin && st.__tin.id === ts.id ? st.__tin : null, E0 = towerExt(v, null), c = TIN ? { W:TIN.W, D:TIN.D } : fen ? (st.wfit && st.wfit[ts.id] && st.wfit[ts.id].D > 0 && E0 ? { W:E0.W, D:st.wfit[ts.id].D } : null) : (st.tfit && st.tfit[ts.id]) || (E0 ? { W:E0.W, D:E0.D } : null);   // 外柵なしで 合わせない ときも 敷地の 中心へ（v0.8.205：標準で 芝台が 設置寸法の 線から 前へ 27 ずれて いた）
     if (!c || !(c.W > 0) || !(c.D > 0)) return null;

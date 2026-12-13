@@ -536,7 +536,7 @@ var KM = (function(){
     S.parts.forEach(function(q){
       parts[q.key] = { name:q.name, no:String(q.no), grp:S.kind, w:q.w, h:q.h, d:q.d, visible:true, parent:null,
         offX:r1(q.at.x - W / 2), offY:q.at.y, offZ:r1(Dd / 2 - (q.at.z + q.d)), shape:q.part || null, finish:q.finish || '', setId:S.id, setAt:{ x:q.at.x, y:q.at.y || 0, z:q.at.z },
-        role:q.role || '', partId:q.partId || (q.part && q.part.id) || '', mirror:!!q.mirror, stone:q.stone || '', kakou:q.kakou || '', added:!!q.added, kumi:q.kumi || '', kname:q.kumi && S.kname ? S.kname[q.kumi] || '' : '', oya:q.oya || '', nochk:q.nochk != null ? q.nochk : '' };
+        role:q.role || '', partId:q.partId || (q.part && q.part.id) || '', mirror:!!q.mirror, stone:q.stone || '', kakou:q.kakou || '', added:!!q.added, kumi:q.kumi || '', kname:q.kumi && S.kname ? S.kname[q.kumi] || '' : '', oya:q.oya || '', nochk:q.nochk != null ? q.nochk : '', jmode:q.jmode || '' };
       if (q.rot || q.tilt || q.roll) Object.assign(parts[q.key], { rot:+q.rot || 0, tilt:+q.tilt || 0, roll:+q.roll || 0, ow:q.ow, od:q.od });   // 回した・倒した 金具（v0.8.100）
     });
     return { label:S.name, colorGroup:S.kind === 'fence' ? 'fence' : 'tower', parts:parts, set:{ id:S.id, stretch:S.stretch || null, version:S.version || 0, size:S.size, place:S.place || null, waku:S.waku || null, range:S.range || null, cons:S.cons || null, fit:S.kind === 'fence' ? normFit(S) : null } };
@@ -1402,7 +1402,7 @@ var KM = (function(){
         shape:fr.shape || null, partId:fr.shape && fr.shape.id || '', kakou:fr.shape && fr.shape.kakou || '', mirror:!!(fr.shape && fr.shape.__mirror), free:true, placed:!!(hasSelf && (tp.length || miss || fix)), lost:miss, visible:true };
       var hk = tp.length && tp[0].key !== '#site' && tp.every(function(q){ return q.key === tp[0].key; }) ? tp[0].key : '';   // 親＝置く 先が 1 つの 部材（v0.8.177）
       if (hk && !miss) { res.parts[fr.key].host = hk; res.parts[fr.key].hostMan = true; }
-      res.parts[fr.key].nochk = fr.nochk != null ? fr.nochk : ''; res.parts[fr.key].nck = nochkOf(res.nochkM, fr.key, res.parts[fr.key]) ? 1 : 0;
+      res.parts[fr.key].nochk = fr.nochk != null ? fr.nochk : ''; res.parts[fr.key].jmode = fr.jmode || ''; res.parts[fr.key].nck = nochkOf(res.nochkM, fr.key, res.parts[fr.key]) ? 1 : 0;
       res.free[fr.key] = fr;
     });
     anchorHoles(res);

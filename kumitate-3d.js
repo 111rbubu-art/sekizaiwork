@@ -328,7 +328,8 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:A.col, dashSize:30, gapSize:20, depthTest:false })); ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln);
       var tl = textSprite(A.nm + ' ' + Math.round(w) + ' × ' + Math.round(d), '#ffffff', '#' + ('00000' + A.col.toString(16)).slice(-6)); tl.center.set(0.5, 0); tl.position.set(cx, ay + 10, A.z1 - Math.min(30, d / 3));   /* 札は どの エリアも 前の 辺の 内側（石塔設置エリアと 同じ・v0.8.250） */ tl.renderOrder = 8; if (tl.material) tl.material.depthTest = false; tl.userData.key = A.key; group.add(tl); wakuTags.push(tl); });
     // 塔婆設置位置（v0.8.221）：緑の 破線。塔婆が 無い ときは 奥行 0 の 線
-    if (MODE !== 'real' && r.waku && r.waku.tz) { var tz = r.waku.tz, ty = tz.y + 2, tw = tz.x1 - tz.x0, td = Math.max(0.5, tz.z1 - tz.z0);
+    if (MODE !== 'real' && r.waku && r.waku.tz && !(r.areas || []).some(function(a){ return a.key === '#areaT'; })) {   // 塔婆エリアが 出る ときは そちらに 1 つ（v0.8.270 案 B 段 3）
+      var tz = r.waku.tz, ty = tz.y + 2, tw = tz.x1 - tz.x0, td = Math.max(0.5, tz.z1 - tz.z0);
       if (tz.D > 1) { var tp = new THREE.Mesh(new THREE.PlaneGeometry(tw, td), new THREE.MeshBasicMaterial({ color:0x86efac, transparent:true, opacity:0.22, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
         tp.rotation.x = -Math.PI / 2; tp.position.set((tz.x0 + tz.x1) / 2, ty, tz.z0 + td / 2); tp.renderOrder = 6; group.add(tp); }
       var tpts = [[tz.x0, tz.z0], [tz.x1, tz.z0], [tz.x1, tz.z1], [tz.x0, tz.z1], [tz.x0, tz.z0]].map(function(q){ return new THREE.Vector3(q[0], ty, q[1]); });

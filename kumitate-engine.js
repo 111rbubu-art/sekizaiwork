@@ -344,7 +344,9 @@ var KM = (function(){
     var mv = function(ks, dx, dz){ ks.forEach(function(k){ var b = boxes[k]; boxes[k] = { x0:r1(b.x0 + dx), y0:b.y0, z0:r1(b.z0 + dz), x1:r1(b.x1 + dx), y1:b.y1, z1:r1(b.z1 + dz) }; }); };
     var T = areaOfK(st, 'areaT'), tk = T ? Object.keys(boxes).filter(function(k){ return p[k].visible !== false && tobaQ(p[k]); }) : [];
     if (tk.length) { var x0 = Infinity, x1 = -Infinity, z0 = Infinity; tk.forEach(function(k){ var b = boxes[k]; x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); });
-      mv(tk, (T.x0 + T.x1) / 2 - (x0 + x1) / 2, T.z0 - z0); }
+      // エリアの 後ろが 外柵の 石の 前の 面（例 腰石後）に そろう ときは 目地を あける（v0.8.270：自動の 塔婆エリア＝外柵の 塔婆設置位置を 直しても 塔婆柱が 6 mm 下がらない）
+      var jb = Object.keys(boxes).some(function(k){ var c = boxes[k]; return p[k].visible !== false && p[k].grp === 'fence' && !tobaQ(p[k]) && !kanaQ(p[k]) && Math.abs(c.z1 - T.z0) < 1 && c.x1 > T.x0 && c.x0 < T.x1; }) ? jointOf(st).h : 0;
+      mv(tk, (T.x0 + T.x1) / 2 - (x0 + x1) / 2, T.z0 + jb - z0); }
     var H = areaOfK(st, 'areaH'), hk = H ? (gaps || []).map(function(g){ return g.hk; }).concat(Object.keys(boxes).filter(function(k){ return p[k].role === '拝石' || /拝石(?!台)/.test(p[k].name || ''); })).filter(function(k){ return k && boxes[k] && p[k].visible !== false; })[0] : null;   // 中仕切の 無い お墓も 名前・役目で
     if (hk) {   // v0.8.251 本人「拝石エリアに 入れただけで 自動設置」：大きさも エリアの 間口・奥行に（高さは そのまま）
       var b = boxes[hk], sid = p[hk].setId || '';
@@ -1265,6 +1267,7 @@ var KM = (function(){
     var tb = fw.toba, tz = null;
     if (tb && tb.F && tb.B && boxes[tb.F.k] && boxes[tb.B.k]) { var bF = boxes[tb.F.k], bB = boxes[tb.B.k], zF = (tb.F.f === 'b' ? bF.z0 : bF.z1) + (+tb.F.o || 0), zB = (tb.B.f === 'f' ? bB.z1 : bB.z0) - (+tb.B.o || 0);
       if (!toba) zF = zB; tz = { x0:r1(X0), x1:r1(X1), z0:r1(Math.min(zB, zF)), z1:r1(Math.max(zB, zF)), D:r1(Math.abs(zF - zB)), on:toba, y:r1(y) }; }
+    var AT = areaOfK(st, 'areaT'); if (AT && toba) tz = { x0:AT.x0, x1:AT.x1, z0:AT.z0, z1:AT.z1, D:AT.D, on:true, y:r1(y), man:true };   // 手で 直した 塔婆エリアが 塔婆設置位置（v0.8.270 案 B 段 3「塔婆エリアを 1 つに」）
     o.tz = tz;
     return wakuRule(fw, o, p, boxes, toba, (X0 + X1) / 2, tz);
   }

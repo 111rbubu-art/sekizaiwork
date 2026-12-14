@@ -108,10 +108,10 @@ function kmHlr1(it, view, s, res){ var g = it.length === 1 && KM2 && KM2.geo[it[
 // 部材が 何個も ある 図（配置図・組の 斜め・展開図）：ためしの とき 全部の 部材を CAD の 立体で 並べて 隠れ線（1 つでも 作れなければ 前の kmHlr・v0.9.120）
 function kmHlrN(items, view, s, res){
   if (KM_MOD && KM_MOD.occOn && KM_MOD.occOn() && typeof occRM === 'function') {
-    var L = [], ok = items.every(function(it){ var g = KM2 && KM2.geo[it.k]; if (!g || it.rw) return false; /* 向きを 変えた 部材は CAD の 立体に 向きを 渡せない ので 前の しくみで（v0.9.207） */ if (g.m) L.push({ m:g.m, off:it.off || [0, 0, 0] }); else if (g.bx) L.push({ box:g.bx, off:it.off || [0, 0, 0] }); else return false; return true; });
+    var L = [], ok = items.every(function(it){ var g = KM2 && KM2.geo[it.k]; if (!g || it.rw) return false; /* 向きを 変えた 部材は CAD の 立体に 向きを 渡せない ので 前の しくみで（v0.9.208） */ if (g.m) L.push({ m:g.m, off:it.off || [0, 0, 0] }); else if (g.bx) L.push({ box:g.bx, off:it.off || [0, 0, 0] }); else return false; return true; });
     if (ok) { var r = occRM(KM_MOD, null, view, s, L); if (r && r.u1 > r.u0) return r; } }
   return kmHlr(items, view, s, res); }
-// world（配置図・加工指示図・展開図）：モデリングで 回した・倒した・裏返した 部材は 向きを 変えた 形（g.rw）で 置く（v0.9.207）。部品詳細図は 元の 向き
+// world（配置図・加工指示図・展開図）：モデリングで 回した・倒した・裏返した 部材は 向きを 変えた 形（g.rw）で 置く（v0.9.208）。部品詳細図は 元の 向き
 function kmItem(k, world){ var p = kmPart(k), g0 = KM2.geo[k], g = world && g0.rw ? g0.rw : g0, b = p.box, sh = g.sh || [0, 0, 0]; return { k:k, rw:!!(world && g0.rw), tris:g.tris, edges:g.edges, soft:g.soft, tan:g.tan, off:world ? [(b.x0 + b.x1) / 2 + sh[0], b.y0 + sh[1], (b.z0 + b.z1) / 2 + sh[2]] : sh }; }   // sh：3D の 外形の 底面の 中心へ（v0.9.173）
 
 // ── 枠・表題欄（修正の △ の 一覧も）──
@@ -858,7 +858,7 @@ function kmPrepare(pay){
     return geo; });
   });
 }
-// モデリングで 向きを 変えた 部材（足した 部材の 回す・倒す・裏返す、セットの 回した 金具など）の 形を 同じ 向きに（v0.9.207）
+// モデリングで 向きを 変えた 部材（足した 部材の 回す・倒す・裏返す、セットの 回した 金具など）の 形を 同じ 向きに（v0.9.208）
 //   2026-12-14 本人「モデリングで 反転した ものが、加工図面では 反映されて いません」＝図面へ 渡す 部材に rot・tilt・roll が 無く、形は いつも 元の 向きだった
 //   モデリング（kumitate-3d）と 同じ 順：roll（前から 見て Z 軸）→ tilt（X 軸・前へ）→ rot（上から Y 軸・度）。置く 所は 回した 形の 囲む 箱の 底面の 中心＝部材の 箱の 底面の 中心
 function kmOriGeo(g, p){

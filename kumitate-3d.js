@@ -300,7 +300,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         var bd = new THREE.Mesh(new THREE.PlaneGeometry(q[2], q[3]), bm2); bd.rotation.x = -Math.PI / 2; bd.position.set(q[0], 1.5, q[1]); bd.renderOrder = 2; bd.userData.site = q[4]; siteBands.push(bd); group.add(bd); });   // 帯を 押すと 設置寸法の 線（v0.8.212）
       // 札は 名前だけ・中心・半分の 大きさ。寸法は 選んだ ときだけ（v0.8.279・2026-12-14 本人「エリア名に 寸法は 不要で、選択した 際に 表示・エリアの 中心・文字を 半分」）
       if (r.selK === '#site') areaDims(group, -site.W / 2, site.W / 2, -site.D / 2, site.D / 2, 3, '#1f1f1f', '間口 ' + Math.round(site.W), '奥行 ' + Math.round(site.D), bw + 60);   // 帯の 外に
-      var sl = textSprite('敷地', '#1f1f1f', '#fde047', 0.5); sl.center.set(0.5, 0.5); sl.position.set(0, 3, site.D / 2 + bw / 2);   /* 敷地の 中心は 石塔設置エリアの 札と 重なる ので 前の 帯の 真ん中 */ sl.renderOrder = 8; if (sl.material) sl.material.depthTest = false; group.add(sl);
+      var sl = textSprite('敷地', '#1f1f1f', '#fde047', 0.5); sl.center.set(0.5, 0.5); sl.position.set(0, 3, site.D / 2 + bw / 2);   /* 敷地の 中心は 石塔設置エリアの 札と 重なる ので 前の 帯の 真ん中 */ if (sl.material) sl.material.depthTest = true;   /* 石の 下では 隠れる */ group.add(sl);
     }
     // 石塔設置枠（v0.8.149・2026-12-05 本人「石塔設置枠も 表示できますか」）：外柵の 内側を 橙の 破線と 薄い 面、前に「石塔設置枠 W×D」の 札。
     // 塔婆立なしの 墓所は 腰石後の 上（後ろの 端）まで 薄く 広げる。腰石の 天面の 高さに 描き、石に 隠れない（depthTest なし）
@@ -652,7 +652,9 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         st.position.set(d.a.x + d.tip[0] * L * 1.3, d.a.y + d.tip[1] * L * 1.3, d.a.z + d.tip[2] * L * 1.3); szG.add(st); return; }
       var col = d.hot ? 0xe07a1f : 0x1f3a5f, lm = new THREE.LineBasicMaterial({ color:col, depthTest:false }), A = new THREE.Vector3(d.a.x, d.a.y, d.a.z), B = new THREE.Vector3(d.b.x, d.b.y, d.b.z);
       var pts = [A, B], t = d.t ? new THREE.Vector3(d.t[0], d.t[1], d.t[2]).multiplyScalar(L * 0.18) : null;
-      if (t) pts.push(A.clone().sub(t), A.clone().add(t), B.clone().sub(t), B.clone().add(t));
+      if (d.arrow) { var AL = Math.min(26, A.distanceTo(B) / 4), u = B.clone().sub(A).normalize(), cm = new THREE.MeshBasicMaterial({ color:col, depthTest:false });   // 両端の 矢印（測定・エリアと 同じ 絵・v0.8.279）
+        [[A, u.clone().negate()], [B, u]].forEach(function(q){ var gg = new THREE.ConeGeometry(AL * 0.27, AL, 12); gg.translate(0, -AL / 2, 0); var o = new THREE.Mesh(gg, cm); o.position.copy(q[0]); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q[1]); o.renderOrder = 998; szG.add(o); }); }
+      else if (t) pts.push(A.clone().sub(t), A.clone().add(t), B.clone().sub(t), B.clone().add(t));
       var ln = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lm); ln.renderOrder = 997; szG.add(ln);
       if (d.e) d.e.forEach(function(e){ var el = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(e[0].x, e[0].y, e[0].z), new THREE.Vector3(e[1].x, e[1].y, e[1].z)]), lm.clone()); el.renderOrder = 997; szG.add(el); });
       if (d.text) { var sp = textSprite(d.text, d.hot ? '#e07a1f' : '#1f3a5f'); sp.center.set(0.5, 0.5); sp.position.copy(A).add(B).multiplyScalar(0.5); szG.add(sp); }   // 札が 無い ときは 線だけ（札は HTML。v0.8.42）

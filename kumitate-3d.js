@@ -298,7 +298,9 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       [[0, site.D / 2 + bw / 2, site.W + bw * 2, bw, 'F'], [0, -site.D / 2 - bw / 2, site.W + bw * 2, bw, 'B'], [site.W / 2 + bw / 2, 0, bw, site.D, 'R'], [-site.W / 2 - bw / 2, 0, bw, site.D, 'L']].forEach(function(q){
         var bm2 = bm.clone(); bm2.map = bm.map.clone(); bm2.map.needsUpdate = true; bm2.map.repeat.set(Math.max(q[2], q[3]) / (bw * 2), 1); if (q[3] > q[2]) bm2.map.rotation = Math.PI / 2;
         var bd = new THREE.Mesh(new THREE.PlaneGeometry(q[2], q[3]), bm2); bd.rotation.x = -Math.PI / 2; bd.position.set(q[0], 1.5, q[1]); bd.renderOrder = 2; bd.userData.site = q[4]; siteBands.push(bd); group.add(bd); });   // 帯を 押すと 設置寸法の 線（v0.8.212）
-      var sl = textSprite('敷地 ' + Math.round(site.W) + ' × ' + Math.round(site.D), '#1f1f1f', '#fde047'); sl.center.set(0.5, 1); sl.position.set(0, 2, site.D / 2 + bw * 1.6); group.add(sl);
+      // 札は 名前だけ・中心・半分の 大きさ。寸法は 選んだ ときだけ（v0.8.279・2026-12-14 本人「エリア名に 寸法は 不要で、選択した 際に 表示・エリアの 中心・文字を 半分」）
+      if (r.selK === '#site') areaDims(group, -site.W / 2, site.W / 2, -site.D / 2, site.D / 2, 3, '#1f1f1f', String(Math.round(site.W)), String(Math.round(site.D)), bw + 60);   // 帯の 外に
+      var sl = textSprite('敷地', '#1f1f1f', '#fde047', 0.5); sl.center.set(0.5, 0.5); sl.position.set(0, 3, site.D / 2 + bw / 2);   /* 敷地の 中心は 石塔設置エリアの 札と 重なる ので 前の 帯の 真ん中 */ if (sl.material) sl.material.depthTest = true;   /* 石の 下では 隠れる */ group.add(sl);
     }
     // 石塔設置枠（v0.8.149・2026-12-05 本人「石塔設置枠も 表示できますか」）：外柵の 内側を 橙の 破線と 薄い 面、前に「石塔設置枠 W×D」の 札。
     // 塔婆立なしの 墓所は 腰石後の 上（後ろの 端）まで 薄く 広げる。腰石の 天面の 高さに 描き、石に 隠れない（depthTest なし）
@@ -317,8 +319,9 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       if (wk.wmin) [-1, 1].forEach(function(sg){ var x = wcx + sg * wk.wmin / 2, z0 = wk.ext ? Math.min(wk.z0, wk.ext.z0) : wk.z0, z1 = wk.ext ? Math.max(wk.z1, wk.ext.z1) : wk.z1;   // 横の 最小＝細い 点線（v0.8.187）
         var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, wy, z0), new THREE.Vector3(x, wy, z1)]), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:10, gapSize:12, depthTest:false }));
         ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); });
-      var wl = textSprite((wk.man ? wk.nm || '石塔設置エリア' : '石塔設置エリア（自動）') + ' 間口 ' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W) + ' × 奥行 ' + Math.round(wk.D) + (wk.ext && wk.ext.D > wk.D + 0.5 ? '〜' + Math.round(wk.ext.D) : ''), '#fff7ed', '#c2410c');
-      wl.center.set(0.5, 0); wl.position.set(wcx, wy + 10, wk.z1 - 30); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
+      if (r.selK === '#waku') areaDims(group, wk.x0, wk.x1, wk.z0, wk.z1, wy + 2, '#c2410c', '' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W), '' + Math.round(wk.D) + (wk.ext && wk.ext.D > wk.D + 0.5 ? '〜' + Math.round(wk.ext.D) : ''));   // 選んだ ときだけ 寸法線（v0.8.279）
+      var wl = textSprite(wk.man ? wk.nm || '石塔設置エリア' : '石塔設置エリア（自動）', '#fff7ed', '#c2410c', 0.5);   // 名前だけ・中心・半分（v0.8.279）
+      wl.center.set(0.5, 0.5); wl.position.set(wcx, wy + 10, (wk.z0 + wk.z1) / 2); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
       wl.userData.key = '#waku'; wakuTags.push(wl);   // 札を 押しても 選ぶ（自動も v0.8.267）   // 札を 押しても 選ぶ（エリアは 石の 下に 隠れる ため）
     }
     // 拝石エリア・塔婆建てエリア（v0.8.248）：青・緑の 破線と 面・札。押す・右クリックで 選ぶ（石塔設置エリアと 同じ）
@@ -327,7 +330,8 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       pl.rotation.x = -Math.PI / 2; pl.position.set(cx, ay, A.z0 + d / 2); pl.renderOrder = 6; pl.userData.key = A.key; group.add(pl); wakuMeshes.push(pl);
       var pts = [[A.x0, A.z0], [A.x1, A.z0], [A.x1, A.z1], [A.x0, A.z1], [A.x0, A.z0]].map(function(q){ return new THREE.Vector3(q[0], ay, q[1]); });
       var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:A.col, dashSize:30, gapSize:20, depthTest:false })); ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln);
-      var tl = textSprite(A.nm + ' ' + Math.round(w) + ' × ' + Math.round(d), '#ffffff', '#' + ('00000' + A.col.toString(16)).slice(-6)); tl.center.set(0.5, 0); tl.position.set(cx, ay + 10, A.z1 - Math.min(30, d / 3));   /* 札は どの エリアも 前の 辺の 内側（石塔設置エリアと 同じ・v0.8.250） */ tl.renderOrder = 8; if (tl.material) tl.material.depthTest = false; tl.userData.key = A.key; group.add(tl); wakuTags.push(tl); });
+      if (A.sel) areaDims(group, A.x0, A.x1, A.z0, A.z1, ay + 2, '#' + ('00000' + A.col.toString(16)).slice(-6), String(Math.round(w)), String(Math.round(d)));
+      var tl = textSprite(A.nm, '#ffffff', '#' + ('00000' + A.col.toString(16)).slice(-6), 0.5); tl.center.set(0.5, 0.5); tl.position.set(cx, ay + 10, A.z0 + d / 2);   /* 札は 名前だけ・エリアの 中心・半分。寸法は 選んだ ときだけ（v0.8.279） */ tl.renderOrder = 8; if (tl.material) tl.material.depthTest = false; tl.userData.key = A.key; group.add(tl); wakuTags.push(tl); });
     // 塔婆設置位置（v0.8.221）：緑の 破線。塔婆が 無い ときは 奥行 0 の 線
     if (MODE !== 'real' && r.waku && r.waku.tz && !(r.areas || []).some(function(a){ return a.key === '#areaT'; })) {   // 塔婆エリアが 出る ときは そちらに 1 つ（v0.8.270 案 B 段 3）
       var tz = r.waku.tz, ty = tz.y + 2, tw = tz.x1 - tz.x0, td = Math.max(0.5, tz.z1 - tz.z0);
@@ -335,7 +339,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         tp.rotation.x = -Math.PI / 2; tp.position.set((tz.x0 + tz.x1) / 2, ty, tz.z0 + td / 2); tp.renderOrder = 6; group.add(tp); }
       var tpts = [[tz.x0, tz.z0], [tz.x1, tz.z0], [tz.x1, tz.z1], [tz.x0, tz.z1], [tz.x0, tz.z0]].map(function(q){ return new THREE.Vector3(q[0], ty, q[1]); });
       var tl = new THREE.Line(new THREE.BufferGeometry().setFromPoints(tpts), new THREE.LineDashedMaterial({ color:0x16a34a, dashSize:30, gapSize:20, depthTest:false })); tl.computeLineDistances(); tl.renderOrder = 7; group.add(tl);
-      var tlb = textSprite('塔婆設置位置 ' + (tz.on ? '奥行 ' + Math.round(tz.D) : '塔婆 なし（0）'), '#f0fdf4', '#15803d'); tlb.center.set(0.5, 0); tlb.position.set((tz.x0 + tz.x1) / 2, ty + 10, tz.z0 + td / 2); tlb.renderOrder = 8; if (tlb.material) tlb.material.depthTest = false; group.add(tlb); }
+      var tlb = textSprite(tz.on ? '塔婆設置位置' : '塔婆設置位置（なし）', '#f0fdf4', '#15803d', 0.5); tlb.center.set(0.5, 0.5); tlb.position.set((tz.x0 + tz.x1) / 2, ty + 10, tz.z0 + td / 2); tlb.renderOrder = 8; if (tlb.material) tlb.material.depthTest = false; group.add(tlb); }
     // 合わない 所（拝石が 中仕切に かかる 長さ・開口部 など）：赤い 半透明の 箱と 文字（v0.8.23）
     (MODE === 'real' ? [] : r.zones || []).forEach(function(z){   // 写実は 合わない 所の 赤い 箱を 出さない（部材の 赤い 色も 付けない）
       var w = Math.max(2, z.x1 - z.x0), h = Math.max(2, z.y1 - z.y0), d = Math.max(2, z.z1 - z.z0), g = new THREE.BoxGeometry(w, h, d);
@@ -562,6 +566,16 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       for (var i = 0, c = w.length / 9; i < c; i++) { var t = triN(w, i); if (!t || Math.abs(t.n.dot(N)) < 0.9995 || Math.abs(t.n.dot(t.a) * Math.sign(t.n.dot(N)) - d) > 0.6) continue; best = faceRegion(m, i); return; } });
     return best;
   }
+  // エリアを 選んだ ときの 寸法線（測定と 同じ 絵：補助線＋両端の 矢印＋数字・v0.8.279 本人「方向が 分からないので 測定の ように 絵で」）
+  // 床の 長方形 x0..x1 × z0..z1（高さ y）の 前の 辺に 間口、左の 辺に 奥行。辺から off mm 外に 出す
+  function areaDims(g, x0, x1, z0, z1, y, col, wTxt, dTxt, off0){ var c = new THREE.Color(col), lm = new THREE.LineBasicMaterial({ color:c, depthTest:false }), cm = new THREE.MeshBasicMaterial({ color:c, depthTest:false }), off = off0 || 70, AL = 26;
+    var line = function(P){ var l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(P), lm); l.renderOrder = 1000; g.add(l); };
+    var cone = function(tip, dir){ var gg = new THREE.ConeGeometry(7, AL, 12); gg.translate(0, -AL / 2, 0); var o = new THREE.Mesh(gg, cm); o.position.copy(tip); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); o.renderOrder = 1001; g.add(o); };
+    var dim = function(A, B, e1, e2, txt){ line([e1, A]); line([e2, B]); line([A, B]); var u = B.clone().sub(A).normalize(); cone(A, u.clone().negate()); cone(B, u.clone());
+      var sp = textSprite(txt, '#ffffff', col, 0.5); sp.center.set(0.5, 0.5); sp.position.copy(A).add(B).multiplyScalar(0.5); sp.renderOrder = 1002; g.add(sp); };
+    var zf = z1 + off, xl = x0 - off;
+    dim(new THREE.Vector3(x0, y, zf), new THREE.Vector3(x1, y, zf), new THREE.Vector3(x0, y, z1), new THREE.Vector3(x1, y, z1), wTxt);   // 間口（前）
+    dim(new THREE.Vector3(xl, y, z0), new THREE.Vector3(xl, y, z1), new THREE.Vector3(x0, y, z0), new THREE.Vector3(x0, y, z1), dTxt); }   // 奥行（左）
   function tagSprite(txt, bg){ var sp = textSprite(txt, bg); sp.center.set(0.5, 0.5); sp.scale.multiplyScalar(0.8); return sp; }
   // 測った 結果：list = [{ a:{x,y,z}, b:{x,y,z}, text, color, faces:[{key,p,n,color}]（色を ぬる 面）, tags:[{p,text,color}]（A・B の 札） }]、one＝1 つ目を 押した ところ（info）
   function setMeasures(list, one){
@@ -598,7 +612,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     x.fillStyle = '#fde047'; x.fillRect(0, 0, 64, 32); x.fillStyle = '#1f1f1f';
     [-32, 0, 32, 64].forEach(function(o){ x.beginPath(); x.moveTo(o, 32); x.lineTo(o + 16, 32); x.lineTo(o + 32, 0); x.lineTo(o + 16, 0); x.closePath(); x.fill(); });
     STRIPE = new THREE.CanvasTexture(c); STRIPE.wrapS = STRIPE.wrapT = THREE.RepeatWrapping; STRIPE.colorSpace = THREE.SRGBColorSpace; STRIPE.center.set(0.5, 0.5); return STRIPE; }
-  function textSprite(txt, bg, fg){
+  function textSprite(txt, bg, fg, sc){   // sc＝大きさの 倍率（字は 同じ 解像度で 描き、見た目だけ 小さく）
     var c = document.createElement('canvas'), x = c.getContext('2d'), fs = 30, LS = String(txt).split('\n'), lh = fs + 10; x.font = 'bold ' + fs + 'px sans-serif';   // 改行で 2 行（v0.8.217）
     var tw = Math.ceil(Math.max.apply(null, LS.map(function(t){ return x.measureText(t).width; }))) + 28; c.width = tw; c.height = fs + 22 + lh * (LS.length - 1); x = c.getContext('2d'); x.font = 'bold ' + fs + 'px sans-serif';
     x.fillStyle = bg || '#b42020'; x.beginPath(); if (x.roundRect) x.roundRect(0, 0, c.width, c.height, 10); else x.rect(0, 0, c.width, c.height); x.fill();
@@ -607,7 +621,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     if (al) { var w2 = Math.max.apply(null, LS.map(function(t){ return x.measureText(t.slice(t.indexOf('：'))).width; })); c.width = Math.ceil(cw + w2) + 28; x = c.getContext('2d'); x.font = 'bold ' + fs + 'px sans-serif'; x.fillStyle = bg || '#b42020'; x.beginPath(); if (x.roundRect) x.roundRect(0, 0, c.width, c.height, 10); else x.rect(0, 0, c.width, c.height); x.fill(); x.fillStyle = fg || '#fff'; x.textBaseline = 'middle'; }
     LS.forEach(function(t, i){ var y = fs / 2 + 11 + lh * i + 1; if (!al) { x.fillText(t, 14, y); return; } var k = t.indexOf('：'), hd = t.slice(0, k); x.fillText(hd, 14 + cw - x.measureText(hd).width, y); x.fillText(t.slice(k), 14 + cw, y); });
     var t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; var m = new THREE.SpriteMaterial({ map:t, depthTest:false, sizeAttenuation:false }), s = new THREE.Sprite(m);
-    s.scale.set(c.width / 3600, c.height / 3600, 1); s.center.set(0.5, 0); s.renderOrder = 1000; return s;
+    sc = sc || 1; s.scale.set(c.width / 3600 * sc, c.height / 3600 * sc, 1); s.center.set(0.5, 0); s.renderOrder = 1000; return s;
   }
   // ── 右クリック：押した 部材と 画面の 位置を 返す（メニューは kumitate.html）──
   renderer.domElement.addEventListener('contextmenu', function(e){
@@ -638,7 +652,9 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         st.position.set(d.a.x + d.tip[0] * L * 1.3, d.a.y + d.tip[1] * L * 1.3, d.a.z + d.tip[2] * L * 1.3); szG.add(st); return; }
       var col = d.hot ? 0xe07a1f : 0x1f3a5f, lm = new THREE.LineBasicMaterial({ color:col, depthTest:false }), A = new THREE.Vector3(d.a.x, d.a.y, d.a.z), B = new THREE.Vector3(d.b.x, d.b.y, d.b.z);
       var pts = [A, B], t = d.t ? new THREE.Vector3(d.t[0], d.t[1], d.t[2]).multiplyScalar(L * 0.18) : null;
-      if (t) pts.push(A.clone().sub(t), A.clone().add(t), B.clone().sub(t), B.clone().add(t));
+      if (d.arrow) { var AL = Math.min(26, A.distanceTo(B) / 4), u = B.clone().sub(A).normalize(), cm = new THREE.MeshBasicMaterial({ color:col, depthTest:false });   // 両端の 矢印（測定・エリアと 同じ 絵・v0.8.279）
+        [[A, u.clone().negate()], [B, u]].forEach(function(q){ var gg = new THREE.ConeGeometry(AL * 0.27, AL, 12); gg.translate(0, -AL / 2, 0); var o = new THREE.Mesh(gg, cm); o.position.copy(q[0]); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q[1]); o.renderOrder = 998; szG.add(o); }); }
+      else if (t) pts.push(A.clone().sub(t), A.clone().add(t), B.clone().sub(t), B.clone().add(t));
       var ln = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lm); ln.renderOrder = 997; szG.add(ln);
       if (d.e) d.e.forEach(function(e){ var el = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(e[0].x, e[0].y, e[0].z), new THREE.Vector3(e[1].x, e[1].y, e[1].z)]), lm.clone()); el.renderOrder = 997; szG.add(el); });
       if (d.text) { var sp = textSprite(d.text, d.hot ? '#e07a1f' : '#1f3a5f'); sp.center.set(0.5, 0.5); sp.position.copy(A).add(B).multiplyScalar(0.5); szG.add(sp); }   // 札が 無い ときは 線だけ（札は HTML。v0.8.42）

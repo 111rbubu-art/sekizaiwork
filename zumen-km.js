@@ -108,10 +108,11 @@ function kmHlr1(it, view, s, res){ var g = it.length === 1 && KM2 && KM2.geo[it[
 // 部材が 何個も ある 図（配置図・組の 斜め・展開図）：ためしの とき 全部の 部材を CAD の 立体で 並べて 隠れ線（1 つでも 作れなければ 前の kmHlr・v0.9.120）
 function kmHlrN(items, view, s, res){
   if (KM_MOD && KM_MOD.occOn && KM_MOD.occOn() && typeof occRM === 'function') {
-    var L = [], ok = items.every(function(it){ var g = KM2 && KM2.geo[it.k]; if (!g) return false; if (g.m) L.push({ m:g.m, off:it.off || [0, 0, 0] }); else if (g.bx) L.push({ box:g.bx, off:it.off || [0, 0, 0] }); else return false; return true; });
+    var L = [], ok = items.every(function(it){ var g = KM2 && KM2.geo[it.k]; if (!g || it.rw) return false; /* 向きを 変えた 部材は CAD の 立体に 向きを 渡せない ので 前の しくみで（v0.9.207） */ if (g.m) L.push({ m:g.m, off:it.off || [0, 0, 0] }); else if (g.bx) L.push({ box:g.bx, off:it.off || [0, 0, 0] }); else return false; return true; });
     if (ok) { var r = occRM(KM_MOD, null, view, s, L); if (r && r.u1 > r.u0) return r; } }
   return kmHlr(items, view, s, res); }
-function kmItem(k, world){ var p = kmPart(k), g = KM2.geo[k], b = p.box, sh = g.sh || [0, 0, 0]; return { k:k, tris:g.tris, edges:g.edges, soft:g.soft, tan:g.tan, off:world ? [(b.x0 + b.x1) / 2 + sh[0], b.y0 + sh[1], (b.z0 + b.z1) / 2 + sh[2]] : sh }; }   // sh：3D の 外形の 底面の 中心へ（v0.9.173）
+// world（配置図・加工指示図・展開図）：モデリングで 回した・倒した・裏返した 部材は 向きを 変えた 形（g.rw）で 置く（v0.9.207）。部品詳細図は 元の 向き
+function kmItem(k, world){ var p = kmPart(k), g0 = KM2.geo[k], g = world && g0.rw ? g0.rw : g0, b = p.box, sh = g.sh || [0, 0, 0]; return { k:k, rw:!!(world && g0.rw), tris:g.tris, edges:g.edges, soft:g.soft, tan:g.tan, off:world ? [(b.x0 + b.x1) / 2 + sh[0], b.y0 + sh[1], (b.z0 + b.z1) / 2 + sh[2]] : sh }; }   // sh：3D の 外形の 底面の 中心へ（v0.9.173）
 
 // ── 枠・表題欄（修正の △ の 一覧も）──
 function kmFrame(o, pg, title, kind){
@@ -853,9 +854,25 @@ function kmPrepare(pay){
       if (m && p.shape && BZ.grow && BZ.grow(p.shape) && g.tris.length) { var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
         for (var i = 0; i < g.tris.length; i += 3) for (var a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], g.tris[i + a]); hi[a] = Math.max(hi[a], g.tris[i + a]); }
         g.sh = [-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2]; }
-      g.tan = kmTan(g.tris); g.m = m; geo[p.k] = g; });
+      g.tan = kmTan(g.tris); g.m = m; if (+p.rot || (+p.tilt & 3) || (+p.roll & 3)) g.rw = kmOriGeo(g, p); geo[p.k] = g; });
     return geo; });
   });
+}
+// モデリングで 向きを 変えた 部材（足した 部材の 回す・倒す・裏返す、セットの 回した 金具など）の 形を 同じ 向きに（v0.9.207）
+//   2026-12-14 本人「モデリングで 反転した ものが、加工図面では 反映されて いません」＝図面へ 渡す 部材に rot・tilt・roll が 無く、形は いつも 元の 向きだった
+//   モデリング（kumitate-3d）と 同じ 順：roll（前から 見て Z 軸）→ tilt（X 軸・前へ）→ rot（上から Y 軸・度）。置く 所は 回した 形の 囲む 箱の 底面の 中心＝部材の 箱の 底面の 中心
+function kmOriGeo(g, p){
+  var rl = (+p.roll & 3) * Math.PI / 2, tl = (+p.tilt & 3) * Math.PI / 2, ry = (+p.rot || 0) * Math.PI / 180;
+  var cz = Math.cos(rl), sz = Math.sin(rl), cx = Math.cos(tl), sx = Math.sin(tl), cy = Math.cos(ry), sy = Math.sin(ry);
+  var R = function(x, y, z){ var a = x * cz - y * sz, b = x * sz + y * cz; x = a; y = b; b = y * cx - z * sx; var c = y * sx + z * cx; y = b; z = c; a = x * cy + z * sy; c = -x * sy + z * cy; return [a, y, c]; };
+  var cl = function(v){ return Math.abs(v) < 1e-9 ? 0 : v; }, tris = new Array(g.tris.length), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (var i = 0; i < g.tris.length; i += 3) { var q = R(g.tris[i], g.tris[i + 1], g.tris[i + 2]); for (var a = 0; a < 3; a++) { tris[i + a] = cl(q[a]); lo[a] = Math.min(lo[a], q[a]); hi[a] = Math.max(hi[a], q[a]); } }
+  var t = [-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2];   // 囲む 箱の 底面の 中心を 原点へ
+  for (var j = 0; j < tris.length; j += 3) for (var b2 = 0; b2 < 3; b2++) tris[j + b2] += t[b2];
+  var P = function(v){ var q = R(v[0], v[1], v[2]); return [q[0] + t[0], q[1] + t[1], q[2] + t[2]]; };
+  var soft = [], S = g.soft || [];
+  for (var k = 0; k + 11 < S.length; k += 12) { var a1 = P([S[k], S[k + 1], S[k + 2]]), a2 = P([S[k + 3], S[k + 4], S[k + 5]]), n1 = R(S[k + 6], S[k + 7], S[k + 8]), n2 = R(S[k + 9], S[k + 10], S[k + 11]); soft.push(a1[0], a1[1], a1[2], a2[0], a2[1], a2[2], n1[0], n1[1], n1[2], n2[0], n2[1], n2[2]); }
+  return { tris:tris, edges:(g.edges || []).map(function(e){ return [P(e[0]), P(e[1])]; }), soft:soft, tan:kmTan(tris), sh:[0, 0, 0] };
 }
 function kmHasOps(m){ return ((m && m.comps) || []).some(function(c){ return c.type === 'views' && c.views && (c.views.ops || []).some(function(o){ return o && !o.off; }); }); }
 function kmBoxGeo(w, h, d){ var x = w / 2, z = d / 2, V = [[-x, 0, -z], [x, 0, -z], [x, h, -z], [-x, h, -z], [-x, 0, z], [x, 0, z], [x, h, z], [-x, h, z]];

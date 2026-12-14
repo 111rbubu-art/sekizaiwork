@@ -322,14 +322,14 @@ function kmDiffTxt(S){ return S.diff.map(function(d){ return d.n + ' ' + kmR(d.s
 function kmR(v){ return String(Math.round(+v * 10) / 10); }
 // 図枠の 寸法の 矢印・文字の ずらしを 紙の 大きさに（図面で 直すと 同じ 見え方）。設定の「矢印の 長さ」は 図面の 単位なので 縮尺で 割る
 // （2026-11-24 設定の 矢印 16 が 紙の 16mm に なり、図枠の ページだけ 矢印が 大きく なって いた）
-//   v0.9.207 から 設定の 矢印の 長さは 紙の mm（ページは 紙の mm）なので そのまま
+//   v0.9.210 から 設定の 矢印の 長さは 紙の mm（ページは 紙の mm）なので そのまま
 function kmDimPaper(n2, d, s, th){ n2.al = d.al > 0 ? d.al * s : S.arrow > 0 ? S.arrow : th; if (d.tx) n2.tx = d.tx * s; }
 // 部材の 図に 保存した 寸法の 書き方（sk.ds：表記・mm の 小数・文字の 高さ・矢印。v0.9.91）を 束の ページの 寸法に。1 本ずつ 決めた ものは そのまま
 //   （2026-11-26 本人「マスターの 寸法の 書き方が 反映されない」：束は 加工図面タブの 設定で かいて いた）。ds の 無い 前の 図は 今までどおり
 function kmDsApply(n2, d, s, ds){ if (!ds) return;
   if (!d.fmt && ds.fmt && d.mode !== 'hole') n2.fmt = ds.fmt;
   if (d.dp == null && ds.mmDec != null) n2.dp = +ds.mmDec;
-  var u = ds.pu ? 1 : s;   // pu＝紙の mm（v0.9.207）。前の 書き方は 図面の 上の 値
+  var u = ds.pu ? 1 : s;   // pu＝紙の mm（v0.9.210）。前の 書き方は 図面の 上の 値
   if (!(d.th > 0) && ds.th > 0) n2.th = ds.th * u;
   if (!(d.al > 0)) n2.al = ds.arrow > 0 ? ds.arrow * u : n2.th;
   if (!d.at && ds.arrowType) n2.at = ds.arrowType; }

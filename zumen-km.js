@@ -226,9 +226,10 @@ function kmPgIndex(o, pg){
 }
 function kmPgDetail(o, pg){
   var B = pg.B;
-  if (pg.sheet) { pg.groups.forEach(function(g, j){ kmSheetPut(o, pg, g, j * 148.5, B); }); return; }
+  var put = function(g, f){ var n0 = o.ents.length; f(); kmFaceRename(o.ents.slice(n0), g); };   // 置いた 向きで 面の 名前を 付け替える（v0.9.208）
+  if (pg.sheet) { pg.groups.forEach(function(g, j){ put(g, function(){ kmSheetPut(o, pg, g, j * 148.5, B); }); }); return; }
   kL(o, [148.5, 15], [148.5, 190], null, false, '枠');
-  pg.groups.forEach(function(g, j){ kmDetail(o, pg, g, j ? 148.5 : 8, B); });
+  pg.groups.forEach(function(g, j){ put(g, function(){ kmDetail(o, pg, g, j ? 148.5 : 8, B); }); });
   kmFrame(o, pg, '【部品詳細図】　' + B.title, '部品詳細図');
 }
 // 部材の 図枠（部材マスターの 図面で 直す＝加工図面 1 枚）：{ fr, paper, n }。図枠が 無い・前の 範囲の 枠だけ なら null
@@ -874,6 +875,21 @@ function kmOriGeo(g, p){
   for (var k = 0; k + 11 < S.length; k += 12) { var a1 = P([S[k], S[k + 1], S[k + 2]]), a2 = P([S[k + 3], S[k + 4], S[k + 5]]), n1 = R(S[k + 6], S[k + 7], S[k + 8]), n2 = R(S[k + 9], S[k + 10], S[k + 11]); soft.push(a1[0], a1[1], a1[2], a2[0], a2[1], a2[2], n1[0], n1[1], n1[2], n2[0], n2[1], n2[2]); }
   return { tris:tris, edges:(g.edges || []).map(function(e){ return [P(e[0]), P(e[1])]; }), soft:soft, tan:kmTan(tris), sh:[0, 0, 0] };
 }
+// 部品詳細図の 面の 名前を モデリングで 置いた 向きに（v0.9.208・2026-12-14 本人「面の 名称は 変更する 様に」）
+//   図の 並び（レイアウト）は マスターの まま、名前だけ：例 回す 180° → 正面図⇔背面図・右側面図⇔左側面図。裏返す → 平面図⇔下面図 など
+//   束の 部材が 同じ 向き の とき だけ（向きが ちがう 部材が まざる 束は マスターの 名前の まま）
+var KM_FACE = { front:[0, 0, 1, '正面'], back:[0, 0, -1, '背面'], right:[1, 0, 0, '右側面'], left:[-1, 0, 0, '左側面'], top:[0, 1, 0, '平面'], bottom:[0, -1, 0, '下面'] };
+function kmFaceMap(p){ if (!p || !(+p.rot || (+p.tilt & 3) || (+p.roll & 3))) return null;
+  var rl = (+p.roll & 3) * Math.PI / 2, tl = (+p.tilt & 3) * Math.PI / 2, ry = (+p.rot || 0) * Math.PI / 180, out = {};
+  Object.keys(KM_FACE).forEach(function(k){ var v = KM_FACE[k], x = v[0] * Math.cos(rl) - v[1] * Math.sin(rl), y = v[0] * Math.sin(rl) + v[1] * Math.cos(rl), z = v[2], t;
+    t = y * Math.cos(tl) - z * Math.sin(tl); z = y * Math.sin(tl) + z * Math.cos(tl); y = t; t = x * Math.cos(ry) + z * Math.sin(ry); z = -x * Math.sin(ry) + z * Math.cos(ry); x = t;
+    var best = k, bd = -2; Object.keys(KM_FACE).forEach(function(q){ var w = KM_FACE[q], d = w[0] * x + w[1] * y + w[2] * z; if (d > bd) { bd = d; best = q; } }); out[k] = best; });
+  return Object.keys(out).some(function(k){ return out[k] !== k; }) ? out : null; }
+function kmFaceRename(ents, g){
+  var ms = g.ks.map(function(k){ return kmFaceMap(kmPart(k)); }), sig = JSON.stringify(ms[0]); if (!ms[0] || ms.some(function(m){ return JSON.stringify(m) !== sig; })) return;
+  var M = ms[0], W2K = { '正面':'front', '背面':'back', '右側面':'right', '左側面':'left', '平面':'top', '下面':'bottom', '底面':'bottom' };
+  ents.forEach(function(e){ if (e.t !== 'text' || typeof e.s !== 'string') return; var m = /^(正面|背面|右側面|左側面|平面|下面|底面)(図?(?:（.*）)?)$/.exec(e.s); if (!m) return;
+    if (!e.lab && !/\/name$/.test(e.aid || '')) return; var k = W2K[m[1]], n = M[k]; if (n && n !== k) e.s = KM_FACE[n][3] + (m[2] === '図（上）' ? '図' : m[2]); }); }   // 「平面図（上）」の（上）は 平面 だけ
 function kmHasOps(m){ return ((m && m.comps) || []).some(function(c){ return c.type === 'views' && c.views && (c.views.ops || []).some(function(o){ return o && !o.off; }); }); }
 function kmBoxGeo(w, h, d){ var x = w / 2, z = d / 2, V = [[-x, 0, -z], [x, 0, -z], [x, h, -z], [-x, h, -z], [-x, 0, z], [x, 0, z], [x, h, z], [-x, h, z]];
   var F = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 4, 7, 3], [1, 2, 6, 5], [3, 7, 6, 2], [0, 1, 5, 4]], tris = [], edges = [];

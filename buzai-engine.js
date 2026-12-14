@@ -169,7 +169,7 @@ var BZ = (function(){
     var KP = v.keep || {}, X = edgeMap(-b.W / 2, b.W / 2, -W / 2, W / 2, KP.X), Y = edgeMap(0, b.H, 0, H, KP.Y), Z = edgeMap(0, b.D, 0, Dd, KP.Z);
     var AX = [-b.W / 2, b.W / 2, -W / 2, W / 2], AY = [0, b.H, 0, H], AZ = [0, b.D, 0, Dd];
     var o = { front:{ out:mp(v.front.out, X, Y), holes:(v.front.holes || []).map(function(h){
-      if (h.ogami) { var r = { pts:m(h.pts, kx, ky), depth:h.depth * kd, from:h.from, ogami:1, d0:(h.d0 || 0) * kd }; return r; }
+      if (h.ogami) { var r = { pts:m(h.pts, kx, ky), depth:h.depth * kd, from:h.from, ogami:1, d0:(h.d0 || 0) * kd }; if (h.nige) { r.nige = 1; r.run = m(h.run || [], kx, ky); } return r; }   // 下の 拝みは 逃げの 印も 残す（無いと 正面図に 底の 2mm 下まで 描く・2026-12-14 水鉢）
       if (h.nige) { var r2 = { pts:mp(h.pts, X, Y), depth:depthMap(h.depth, b.D, Dd), from:h.from, nige:1, run:mp(h.run || [], X, Y) }; return r2; }
       return hole(h, AX, AY, b.D, Dd); }) } };
     if (v.side && v.side.out) o.side = { out:mp(v.side.out, Z, Y),

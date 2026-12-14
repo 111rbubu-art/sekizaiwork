@@ -601,7 +601,7 @@ function kmDetail(o, pg, g, X, B){
       var ta = vid + '/hole/' + key;   // 引出線にも 名前・文字を 動かすと ついて 行く（v0.9.99）
       kL(o, c, lp, vid, false, '文字', { aid:ta + '/l1', fol:{ aid:ta, f:'b' } }); kL(o, lp, [lp[0] + txt.length * 1.75, lp[1]], vid, false, '文字', { aid:ta + '/l2', fol:{ aid:ta, f:'ab' } }); kT(o, lp[0] + 0.5, lp[1] - 0.7, txt, 1.9, { vid:vid, aid:ta }); });
   });
-  var pdr = (p && p.shape && p.shape.drawing) || {}, lbH = pdr.labH > 0 ? pdr.labH / 2 : 2;   // 面の 名前の 大きさ・出さない 面は 部材の 図と 同じ（labH は 加工図面の 紙 mm、ここは その 半分・v0.9.183）
+  var pdr = (p && p.shape && p.shape.drawing) || {}, lbH = (pdr.labH > 0 ? pdr.labH : 2) / 2;   /* 既定 2 → 1（v0.9.206 面名称高さの 既定を 4 → 2）*/   // 面の 名前の 大きさ・出さない 面は 部材の 図と 同じ（labH は 加工図面の 紙 mm、ここは その 半分・v0.9.183）
   var lb = function(txt, q, vid){ var f = vid.split('/').pop(); if (pdr.labOff && pdr.labOff[f === 'right' ? 'side' : f]) return; kT(o, q[0], q[1], txt, lbH, { ha:1, vid:vid, aid:vid + '/name' }); };
   lb('正面', [Mf([0, 0])[0], fyb + 9], T + '/front'); lb('右側面', [Mr([0, 0])[0], fyb + 9], T + '/right'); if (rl) lb('左側面', [Ml([0, 0])[0], fyb + 9], T + '/left');
   if (rt) { if (rot) lb('平面（回して いる。左が 前）', [MtR([0, 0])[0], MtR([0, 0])[1] - W / 2 * t - 2.5], T + '/top'); else lb('平面', [Mt([0, 0])[0] - W / 2 * t - 6, Mt([0, 0])[1]], T + '/top'); }

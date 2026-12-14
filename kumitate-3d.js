@@ -194,7 +194,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   var tags = [];
   function tagsBuild(r, sel){ tagL.textContent = ''; tags = []; if (MODE !== 'line' || !r) return;
     Object.keys(r.boxes).forEach(function(k){ var b = r.boxes[k], p = r.parts[k]; if (!p || !(b.x1 > b.x0)) return;
-      var el = document.createElement('div'), on = sel && typeof sel === 'object' ? !!sel[k] : k === sel; el.className = 'k3tag' + (on ? ' on' : ''); el.textContent = p.name || k; el.title = (p.name || k) + '（押すと 選ぶ）';
+      var el = document.createElement('div'), on = sel && typeof sel === 'object' ? !!sel[k] : k === sel; el.className = 'k3tag' + (on ? ' on' : ''); el.textContent = p.dname || p.name || k; el.title = (p.dname || p.name || k) + '（押すと 選ぶ）';
       el.addEventListener('pointerdown', function(e){ e.stopPropagation(); });
       el.addEventListener('click', function(e){ e.stopPropagation(); if (onPick) onPick(k, e); });
       el.addEventListener('dblclick', function(e){ e.stopPropagation(); if (onDbl) onDbl(k); });

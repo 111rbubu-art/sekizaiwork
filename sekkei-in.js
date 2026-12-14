@@ -1,6 +1,7 @@
 // sekkei.html（墓石設計の タブの 枠）の 中で 開いた ときの つなぎ（2026-11-10 本人「組み立てと 図面と 加工図面を タブで」）
 // ・SKP＝枠の 窓口（SK）。単独で 開いた ときは null で、今までと 同じ 動き
 // v0.3.1：sk= に 数字も（図面2＝sk=zumen2）
+// v0.3.4：処理の 時間（skNetMark）も 記録に
 // v0.3.3：SP の 通信を 測って 枠の［📶 通信］に（SPLINK.host() の 包み）・部材の 中身を 端末（IndexedDB）に 覚える（SKFC）
 // ・SK_TAB＝この 画面の タブ（'kumi' 'zumen' 'kakou' 'buzai'）
 // ・SharePoint：業務アプリの *FromTekkyo は 枠の opener に ある ので、この 画面の opener を それに する
@@ -169,6 +170,8 @@ var SPLINK = (function(){   // v0.3.0：業務アプリの タブが 止まっ�
   function fcHook(n, a, x){ try {
     if (n === 'downloadJsonFromFolderPassFromTekkyo') fcPut(fcKey(a[0], a[1]), x);
     else if (n === 'uploadJsonToFolderPassFromTekkyo') fcPut(fcKey(a[2], a[1]), a[0]); } catch (e) {} }
+  // 通信で ない 処理（読んだ あとの 組み立て 等）も 同じ 記録に（v0.3.4・2026-12-14 本人の 記録で 読み終わりから 22 秒 空いた）
+  window.skNetMark = function(fn, path, ms, kb){ try { var L = netLog(); L.push({ at:Date.now(), page:PAGE, how:'処理', fn:fn, path:path || '', kb:kb || 0, ms:Math.round(ms || 0), ok:true, up:false, local:true }); if (L.length > 800) L.splice(0, L.length - 800); } catch (e) {} };
   var LOGN = /FromTekkyo$|^_fetchStonePriceListItems$/, logged = null, logBase = null;
   function logWrap(base){ if (!base || typeof Proxy !== 'function') return base; if (logged && logBase === base) return logged; logBase = base;
     logged = new Proxy({}, {

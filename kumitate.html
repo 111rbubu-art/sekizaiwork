@@ -313,7 +313,7 @@ input.kmn{width:110px;text-align:left}
 #svBar{display:flex;align-items:center;gap:12px;background:#fff3e0;border-bottom:3px solid #e07a1f;padding:7px 14px;font-size:14px;flex:none}#svBar b{color:#9a4a00}#svBar .sp{flex:1}#svBar .btn{margin:0}
 .btn.sv{background:#e07a1f;color:#fff;border-color:#e07a1f;font-weight:700;font-size:15px;box-shadow:0 0 0 3px #ffd2a8}.btn.sv.np{background:#c0392b;border-color:#c0392b;box-shadow:0 0 0 3px #f3c0b9}.svok{color:#1d7a3a;font-weight:700;font-size:13px}.svno{color:#c0392b;font-weight:700;font-size:13px}
 </style>
-<script src="sekkei-in.js?v=0.3.3"></script>
+<script src="sekkei-in.js?v=0.3.4"></script>
 </head>
 <body>
 <div class="top">
@@ -378,7 +378,7 @@ input.kmn{width:110px;text-align:left}
 <script src="buzai-lib.js?v=0.3.76"></script>
 <script src="zumen-hlr.js?v=0.8.6"></script>
 <script>
-var APP_VER = 'v0.8.290';
+var APP_VER = 'v0.8.291';
 // 部材の データ：見本（kumitate-data.js）か、読んだ 旧シミュレーターの 保存ファイル
 function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 // いっぱいの ときは 古い 案件の 下書きを 片づけて もう 1 回（v0.8.129）。それでも だめなら 1 回だけ 帯で 知らせる（前は 黙って 失敗）
@@ -407,7 +407,14 @@ function libSave(){ if (!BL.libWrite(LIB, libKeep(), lsFp()) && !lsSet.told) { l
 // 端末の 写しから 加工図面を 外さない 部材＝今の 案件で 使って いる 部材（v0.8.131）
 function libKeep(){ var k = {}; try { ((RES && RES.parts) || []).forEach(function(q){ if (q.partId) k[q.partId] = 1; }); } catch (e) {} return k; }
 // 端末の 写しで 加工図面を 外した 部材（__slim）を SharePoint から 読み直す（ids 無しは 全部）。この 画面の 中だけ 元に 戻す（v0.8.131）
-function libHeal(ids){ var w = spHost(); if (!w) return Promise.resolve(0); ids = (ids || Object.keys(LIB)).filter(function(id){ return LIB[id] && LIB[id].__slim; }); var n = 0;
+// v0.8.291：同じ 部材を 2 か所（開いた あと と 図面化）から 同時に 読んで いた（本人の 記録で 12 件 × 2）→ 読んで いる 最中の 部材は その 読みを 待つ
+var HEALING = {};
+function libHeal(ids){ var w = spHost(); if (!w) return Promise.resolve(0); ids = (ids || Object.keys(LIB)).filter(function(id){ return LIB[id] && LIB[id].__slim; });
+  var wait = ids.filter(function(id){ return HEALING[id]; }).map(function(id){ return HEALING[id]; }); ids = ids.filter(function(id){ return !HEALING[id]; });
+  var p = libHeal0(w, ids); ids.forEach(function(id){ HEALING[id] = p; }); var off = function(){ ids.forEach(function(id){ if (HEALING[id] === p) delete HEALING[id]; }); };
+  p.then(off, off);
+  return Promise.all([p].concat(wait.map(function(q){ return q.then(function(){ return 0; }, function(){ return 0; }); }))).then(function(r){ return r[0]; }); }
+function libHeal0(w, ids){ var n = 0;
   return ldPool('heal', '部材の 加工図面を 読み込み中', ids, 6, function(id){ var o0 = LIB[id]; return BL.spPartFull(w, PART_DIR, o0).then(function(r){ var p = r.d, o = LIB[id]; if (!p || !o || !o.__slim) return;
     if (r.from === id && !o.__dirty && (p.version || 0) >= (o.version || 0)) { p.__sp = p.version || 0; if (o.thumb && !p.thumb) p.thumb = o.thumb; BL.mhIn(p); LIB[id] = p; n++; return; }
     if (r.from !== id || o.__dirty) { BL.mhIn(p); var q = Object.assign({}, o); if (p.sketch) q.sketch = p.sketch; delete q.__slim; delete q.__sk; LIB[id] = q; n++; } }); }).then(function(){ return n; }); }   // 複製した 部材（SP に まだ 無い）は 複製元の 加工図面を 入れる（v0.8.262・BL.spPartFull）
@@ -4422,14 +4429,23 @@ function caseLoad(n){ n = n || 0;
   var cand = [[caseDir(), CUR_FN]]; if (CUR_FN !== CASE_FN) cand.push([caseDir(), CASE_FN]); cand.push([CASE.folderPass, CASE_FN]);
   var find = function(i){ if (i >= cand.length) return Promise.resolve(null); return w.fileExistsInFolderPassFromTekkyo(cand[i][0], cand[i][1]).catch(function(e){ if (e && e.spStop) throw e; return false; }).then(function(ex){ return ex ? cand[i] : find(i + 1); }); };   // v0.8.193：業務アプリが 止まって いる ときは「まだ ありません」に しない
   return find(0).then(function(hit){ if (!hit) { if (!casePcAsk('この 案件の 図面ファイル（SharePoint）は まだ ありません。')) busy('☁️ この 案件の 図面ファイルは まだ ありません：空から 始めます（［💾 保存］で 工事仕様/図面 に 作ります）', 'ok', 6000); caseMark(); return; } var dir = hit[0]; if (hit[1] !== CUR_FN) setCurFn(hit[1]);
-    return w.downloadJsonFromFolderPassFromTekkyo(dir, hit[1]).then(function(txt){ var j = JSON.parse(txt); if (!j || j.schema !== 'kumitate/1') { caseMark(); return; }
+    return w.downloadJsonFromFolderPassFromTekkyo(dir, hit[1]).then(function(txt){ var mk = window.skNetMark || function(){}, t0 = performance.now(); var j = JSON.parse(txt); mk('JSON を 読む', hit[1], performance.now() - t0, txt.length / 1024); if (!j || j.schema !== 'kumitate/1') { caseMark(); return; }
+      caseSizeLog(j, mk);
       var fs = strSig(JSON.stringify(j)), loc = CASE_PC ? JSON.stringify(CASE_PC) : '';
       if (loc && strSig(loc) !== fs && caseUnsaved(loc) && !confirm('この PC に、案件の 図面ファイルへ まだ 保存して いない 作業が あります。\n\n［OK］案件の 図面ファイル（SharePoint）を 開く（この PC の 作業は 消えます）\n［キャンセル］この PC の 作業を 開く（あとで［💾 保存］）')) { applyState(CASE_PC); CASE_PC = null; lsSet(STK, ST); busy('💻 この PC の 保存して いない 作業を 開きました', 'ok', 6000); caseMark(); zmAfterLoad(); return; }
       CASE_PC = null;
-      applyState(j); lsSet(CASE_SIGK, strSig(JSON.stringify(ST))); lsSet(STK, ST); busy('☁️ 案件の 図面ファイルを 開きました（図面・加工図面も 作りました）', 'ok', 4000); zmAfterLoad(); }); })
+      t0 = performance.now(); applyState(j); mk('開く（3D・計算）', '', performance.now() - t0);
+      t0 = performance.now(); lsSet(CASE_SIGK, strSig(JSON.stringify(ST))); lsSet(STK, ST); mk('PC に 覚える', '', performance.now() - t0); busy('☁️ 案件の 図面ファイルを 開きました（図面・加工図面も 作りました）', 'ok', 4000); zmAfterLoad(); }); })
     .then(function(){ ldDone('case'); }, function(e){ if (n < 2 && caseNetErr(e)) return new Promise(function(r){ setTimeout(r, n ? 3000 : 1000); }).then(function(){ return caseLoad(n + 1); });
       ldDone('case'); caseMark(); CASE_NGSIG = strSig(JSON.stringify(ST)); busy('案件の 図面ファイルを 読めませんでした：' + (e && e.message || e), 'ng', 0, caseReload); });
 }
+// 案件の 図面ファイルの 中身の 大きさ（v0.8.291・本人の 記録で 9.2 MB）：上の 段の 項目と、形（shapes）の 大きい 部材を［📶 通信］に
+function caseSizeLog(j, mk){ try { var kb = function(v){ return JSON.stringify(v == null ? null : v).length / 1024; };
+  Object.keys(j).map(function(k){ return [k, kb(j[k])]; }).filter(function(x){ return x[1] >= 50; }).sort(function(a, b){ return b[1] - a[1]; }).forEach(function(x){ mk('中身', x[0], 0, x[1]); });
+  var S = j.shapes || {}; Object.keys(S).map(function(k){ var d = S[k] || {}, sub = Object.keys(d).map(function(f){ return [f, kb(d[f])]; }).sort(function(a, b){ return b[1] - a[1]; }).slice(0, 3).map(function(x){ return x[0] + ' ' + Math.round(x[1]); }).join('・'); return [k + '（' + (d.id || '') + '：' + sub + '）', kb(d)]; })
+    .sort(function(a, b){ return b[1] - a[1]; }).slice(0, 8).forEach(function(x){ mk('中身 shapes', x[0], 0, x[1]); });
+  var Z = j.zmEd; if (Z && typeof Z === 'object') Object.keys(Z).map(function(k){ return [k, kb(Z[k])]; }).sort(function(a, b){ return b[1] - a[1]; }).slice(0, 5).forEach(function(x){ mk('中身 zmEd', x[0], 0, x[1]); });
+} catch (e) {} }
 // ［🔄 再読み込み］（v0.8.239）：案件の 図面ファイルを 読み直す。読めない あとに 手で 変えて いれば 確かめる
 var CASE_NGSIG = '';   // 読めなかった ときの 画面の 印（その あと 変えたか を 見る）
 function caseReload(){
@@ -4669,7 +4685,7 @@ function zmMake(quiet, healed){
   if (SKP && SKP.zumenize) { SKP.zumenize(pay.t, quiet, zmSigOf(pay)); return; }   // 枠の 中：束（配置図・部品図）は 加工図面タブ、展開図は 図面タブ
   if (!quiet) window.open('zumen.html#km' + pay.t, 'zumen');
 }
-function zmAfterLoad(){ if (SETEDIT || !SKP || !SKP.zumenize) return; setTimeout(function(){ try { zmMake(true); } catch (e) {} }, 300); }
+function zmAfterLoad(){ if (SETEDIT || !SKP || !SKP.zumenize) return; setTimeout(function(){ var t0 = performance.now(); try { zmMake(true); } catch (e) {} if (window.skNetMark) window.skNetMark('図面・加工図面を 作る', '', performance.now() - t0); }, 300); }
 function zmPay(parts){ var d = new Date(); return { schema:'kmz/1', t:Date.now(), name:ST.name || '', date:d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2),
     site:ST.site || {}, joint:ST.joint || {}, open:null, gl:RES.gl || null, parts:parts }; }
 // 図面へ 渡す 部材 1 つ（いま 3D に ある 形・箱・石種・加工）

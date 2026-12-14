@@ -709,7 +709,7 @@ function kmUnbind(pg, m, lost){
 }
 // 今の ページの 手の 直しを 読む（作り直す 前・ページを 変える 時・閉じる 時）
 function kmHarvest(pg){
-  if (!pg || !pg.doc || !pg.vw || !KMED) return;
+  if (!pg || !pg.doc || !pg.vw || !KMED || kmKkLocked(pg)) return;   // 確定した ページの 直しは 拾わない（v0.9.210）
   var doc = pg.doc, near = function(a, b){ return Math.abs(a - b) < 0.02; };
   // 図ごと 動かした（自動の 線が そろって ずれて いる）
   // 図ごと 動かした：その 図の 自動の 線の 多く（6 割）が 同じ だけ ずれて いる（線の id で 前の 位置と 比べる）
@@ -778,6 +778,27 @@ function kmMoveSet(es, ds){ if (!(BM && BM.active && BM.km)) return { e:[], d:[]
 function kmSaveEd(){ if (!KMED || !KM2) return; KMED.payT = KM2.pay.t; kmLs('zumen.kmEdit', KMED); if (BM && BM.main) BM.main.kmEdit = KMED; if (typeof zcPush === 'function') try { zcPush(); } catch (e) {} }   // v0.9.92 モデリングにも
 
 // ── ページの 一覧・作り直し ──
+// ── 確定した お墓の 加工図面（v0.9.210・モデリング v0.8.286）──
+// モデリングで［🔒 確定］した お墓（pay.kk.lock）は ページを 直せない（作り直しも モデリングの 確定の 写しから）。
+// ページごとに［この ページの 確定を 解除］→ 直して［この ページを 確定］（△ の 記録を 足す）。解除した ページは KMED.kkOpen[件名][ページの 鍵]
+function kmKk(){ return KM2 && KM2.pay && KM2.pay.kk || null; }
+function kmKkOpen(){ if (!KMED) return {}; KMED.kkOpen = KMED.kkOpen || {}; var nm = (KM2 && KM2.pay && KM2.pay.name) || ''; return KMED.kkOpen[nm] = KMED.kkOpen[nm] || {}; }
+function kmKkLocked(pg){ var K = kmKk(); return !!(K && K.lock && pg && !kmKkOpen()[pg.key]); }
+function kmKkNow(){ return typeof BM !== 'undefined' && BM && BM.active && BM.km && !(typeof PD !== 'undefined' && PD) && BM.pages && kmKkLocked(BM.pages[BM.cur]); }
+var KM_KKT = 0;
+function kmKkMsg(){ var n = Date.now(); if (n - KM_KKT < 2000) return; KM_KKT = n; if (typeof toastMsg === 'function') toastMsg('🔒 確定図 です。下の 帯の［この ページの 確定を 解除］で 直せます', 4000); }
+function kmKkBan(){ var el = document.getElementById('kmKk'); if (!el) { var w = document.querySelector('.cwrap'); if (!w) return; el = document.createElement('div'); el.id = 'kmKk'; w.appendChild(el);
+    el.addEventListener('click', function(e){ var b = e.target.closest('button'); if (!b) return; var pg = BM.pages[BM.cur]; if (!pg) return; var O = kmKkOpen();
+      if (b.dataset.kk === 'open') { if (!confirm('この ページ（' + pg.title + '）の 確定を 解除して 直せる ように します。\n直したら［この ページを 確定］を 押して ください（△ の 記録が 付きます）')) return; O[pg.key] = 1; }
+      else { var s = prompt('直した 内容（表題欄の △ に 出ます）', ''); if (s == null) return; delete O[pg.key];
+        if (s) { kmHarvest(pg); var L = KMED.revs[pg.key] = KMED.revs[pg.key] || [], dt = new Date(); L.push({ n:L.length + 1, date:dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2), s:s }); kmRegen(pg); D = pg.doc; } }
+      kmSaveEd(); kmKkBan(); bmPanel(); if (typeof redraw === 'function') redraw(); }); }
+  var K = kmKk(), pg = BM && BM.active && BM.km && BM.pages && BM.pages[BM.cur];
+  if (!K || !K.lock || !pg || (typeof PD !== 'undefined' && PD)) { el.className = ''; el.innerHTML = ''; return; }
+  var op = !!kmKkOpen()[pg.key], dt = K.at ? String(K.at).slice(0, 10) : '';
+  el.className = op ? 'on op' : 'on';
+  el.innerHTML = op ? '<b>✏️ この ページだけ 確定を 解除中</b><span>（確定 版' + K.rev + '）</span><button data-kk="lock">🔒 この ページを 確定</button>'
+    : '<b>🔒 確定図 版' + K.rev + '</b><span>' + dt + '・作り直しません</span><button data-kk="open">この ページの 確定を 解除</button>'; }
 function kmPagesDef(){
   var one = KM2.pay.only === 'detail';
   KM2.sheetDiff = []; KM2.sheetCache = {};   // 保存した 加工図面が 大きさ違いの 部材（右の 欄・ページの 名前に ⚠）   // 部材マスターの［📄 加工図面］：この 部材の 部品詳細図 だけ
@@ -824,7 +845,7 @@ function kmNumber(){ var m = kmSkipMap(), n = 0, only = KM2 && KM2.pay && KM2.pa
   var tot = BM.pages.filter(function(pg){ return !pg.skip; }).length;
   BM.pages.forEach(function(pg){ pg.no = pg.skip ? 0 : ++n; pg.tot = tot; }); }
 function kmSetSkip(keys, on){
-  if (!KMED || !KM2) return; KMED.skip = KMED.skip || {}; var nm = KM2.pay.name || '', m = KMED.skip[nm] = KMED.skip[nm] || {};
+  if (!KMED || !KM2) return; if (kmKk() && kmKk().lock) { kmKkMsg(); return; } KMED.skip = KMED.skip || {}; var nm = KM2.pay.name || '', m = KMED.skip[nm] = KMED.skip[nm] || {};
   keys.forEach(function(k){ if (on) m[k] = 1; else delete m[k]; }); if (!Object.keys(m).length) delete KMED.skip[nm];
   BM.pages.forEach(kmHarvest); kmNumber(); BM.pages.forEach(function(pg){ kmRegen(pg); });   // 番号が 変わる ので 全部の ページを 作り直す（手の 直しは 当て直し）
   kmSaveEd(); D = BM.pages[BM.cur].doc; VER++; changed(); bmPages(); bmPanel(); redraw();
@@ -881,7 +902,7 @@ function kmEnter(again){
     if (!(BM && BM.active)) { BM = { main:D, layers:null, pages:null, cur:0, active:true, km:true }; }
     BM.km = true; bmSetupLayers(); kmLayers();
     if (!BM.main.info) BM.main.info = {}; if (!BM.main.info.name && pay.name) BM.main.info.name = pay.name;
-    kmBuildAll(); kmSaveEd();
+    kmBuildAll(); kmSaveEd(); window.KM_READY_T = pay.t;   // 確定の PDF（枠の SK.kkPdf）が 待つ 印
     document.body.classList.add('bmode'); document.body.classList.add('kmmode');
     bmShow(Math.min(keep, BM.pages.length - 1), true);
     toastMsg(again ? 'モデリングの 今の 形で 作り直しました（手の 直しは 当て直し）' + '' : '図面を 作りました（' + BM.pages.length + ' ページ）', 6000);
@@ -917,6 +938,7 @@ function kmPendBan(){ var el = document.getElementById('kmPend'); if (!el) retur
   [].forEach.call(el.querySelectorAll('[data-pa]'), function(b){ b.onclick = function(){ var k = b.dataset.pa; SKP.zmAccept(k === '*' ? null : [k], false); }; });
   [].forEach.call(el.querySelectorAll('[data-pk]'), function(b){ b.onclick = function(){ SKP.zmAccept([b.dataset.pk], true); }; }); }
 function kmPanel(el){
+  try { kmKkBan(); } catch (e) {}
   // v0.9.107 本人「見づらい。不要な 物も あるので 整理」→ 案 4：部材ごとの 行（名前・大きさ・もとの 図の 札・📄 マスターを 開く・↺ 修正リセット）と △ 修正の 印 だけ。
   //   外した もの：説明文・作り直す（タブで 自動）・自動の 図に する（自動は マスター図が 無い ときだけ）・ひな形（直しは マスターで）・ページの 直しを 消す・当て直せなかった 直しの 一覧（自動で 捨てる）
   var pg = BM.pages[BM.cur], tpl = kmTpl(), U = kmUseMap(), fromPd = KM2.pay && KM2.pay.master, h = '<h3>' + esc(pg.title) + '</h3><div class="bd">';
@@ -946,6 +968,7 @@ function kmPartEd(pg, t){ var T = kmTpl(), U = kmUseMap(), pre = t + '/', any = 
   return any(KMED.ov) || any(KMED.vm) || any(KMED.man) || any(KMED.im) || !!T[t] || U[t] === 'auto'; }
 // 修正リセット（v0.9.107）：その 部材の 手の 直し（ov・vm・man）・ひな形・自動の 図に した 印を 外して 描き直す（v0.9.106 ひな形から 描き直す を 部材ごとに）
 function kmResetPart(pg, t, nm){
+  if (kmKkLocked(pg)) { kmKkMsg(); return; }
   if (!confirm((nm ? nm + '：' : '') + 'この 部材の 手の 直し（動かした・消した・足した もの）を 外して、もとの 図に 戻します。\n（すぐ あとなら［元に 戻す］で 戻せます）')) return;
   var T = kmTpl(), U = kmUseMap(), pre = t + '/';
   KM2.hinaBak = { ed:JSON.parse(JSON.stringify(KMED)), tpl:JSON.parse(JSON.stringify(T)), use:JSON.parse(JSON.stringify(U)), key:pg.key, msg:(nm || '部材') + 'の 修正を リセット しました' };
@@ -956,6 +979,7 @@ function kmResetPart(pg, t, nm){
 // ひな形から 描き直す（v0.9.106）：手の 直し（ov・vm・man）・部材の ひな形（zumen.kmTpl）・［自動の 図に する］の 印を 外し、束を 作り直す。
 //   前の 状態は KM2.hinaBak に 残し、上の 案内の［元に 戻す］で 戻せる
 function kmHinaRedraw(pg, types){
+  if (kmKkLocked(pg)) { kmKkMsg(); return; }
   if (!confirm('この ページの 手の 直し（動かした・消した・足した もの）と ひな形を 外して、マスターの 加工図面から 描き直します。\n（すぐ あとなら［元に 戻す］で 戻せます）')) return;
   var T = kmTpl(), U = kmUseMap(), own = function(a){ return types.some(function(t){ return a.indexOf(t + '/') === 0; }) || a.indexOf(pg.key + '/') === 0 || Object.keys(pg.vw || {}).some(function(v){ return a.indexOf(v + '/') === 0; }); };
   KM2.hinaBak = { ed:JSON.parse(JSON.stringify(KMED)), tpl:JSON.parse(JSON.stringify(T)), use:JSON.parse(JSON.stringify(U)), key:pg.key };

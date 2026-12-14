@@ -108,10 +108,10 @@ function kmHlr1(it, view, s, res){ var g = it.length === 1 && KM2 && KM2.geo[it[
 // 部材が 何個も ある 図（配置図・組の 斜め・展開図）：ためしの とき 全部の 部材を CAD の 立体で 並べて 隠れ線（1 つでも 作れなければ 前の kmHlr・v0.9.120）
 function kmHlrN(items, view, s, res){
   if (KM_MOD && KM_MOD.occOn && KM_MOD.occOn() && typeof occRM === 'function') {
-    var L = [], ok = items.every(function(it){ var g = KM2 && KM2.geo[it.k]; if (!g || it.rw) return false; /* 向きを 変えた 部材は CAD の 立体に 向きを 渡せない ので 前の しくみで（v0.9.208） */ if (g.m) L.push({ m:g.m, off:it.off || [0, 0, 0] }); else if (g.bx) L.push({ box:g.bx, off:it.off || [0, 0, 0] }); else return false; return true; });
+    var L = [], ok = items.every(function(it){ var g = KM2 && KM2.geo[it.k]; if (!g || it.rw) return false; /* 向きを 変えた 部材は CAD の 立体に 向きを 渡せない ので 前の しくみで（v0.9.211） */ if (g.m) L.push({ m:g.m, off:it.off || [0, 0, 0] }); else if (g.bx) L.push({ box:g.bx, off:it.off || [0, 0, 0] }); else return false; return true; });
     if (ok) { var r = occRM(KM_MOD, null, view, s, L); if (r && r.u1 > r.u0) return r; } }
   return kmHlr(items, view, s, res); }
-// world（配置図・加工指示図・展開図）：モデリングで 回した・倒した・裏返した 部材は 向きを 変えた 形（g.rw）で 置く（v0.9.208）。部品詳細図は 元の 向き
+// world（配置図・加工指示図・展開図）：モデリングで 回した・倒した・裏返した 部材は 向きを 変えた 形（g.rw）で 置く（v0.9.211）。部品詳細図は 元の 向き
 function kmItem(k, world){ var p = kmPart(k), g0 = KM2.geo[k], g = world && g0.rw ? g0.rw : g0, b = p.box, sh = g.sh || [0, 0, 0]; return { k:k, rw:!!(world && g0.rw), tris:g.tris, edges:g.edges, soft:g.soft, tan:g.tan, off:world ? [(b.x0 + b.x1) / 2 + sh[0], b.y0 + sh[1], (b.z0 + b.z1) / 2 + sh[2]] : sh }; }   // sh：3D の 外形の 底面の 中心へ（v0.9.173）
 
 // ── 枠・表題欄（修正の △ の 一覧も）──
@@ -226,7 +226,7 @@ function kmPgIndex(o, pg){
 }
 function kmPgDetail(o, pg){
   var B = pg.B;
-  var put = function(g, f){ var n0 = o.ents.length; f(); kmFaceRename(o.ents.slice(n0), g); };   // 置いた 向きで 面の 名前を 付け替える（v0.9.208）
+  var put = function(g, f){ var n0 = o.ents.length; f(); kmFaceRename(o.ents.slice(n0), g); };   // 置いた 向きで 面の 名前を 付け替える（v0.9.211）
   if (pg.sheet) { pg.groups.forEach(function(g, j){ put(g, function(){ kmSheetPut(o, pg, g, j * 148.5, B); }); }); return; }
   kL(o, [148.5, 15], [148.5, 190], null, false, '枠');
   pg.groups.forEach(function(g, j){ put(g, function(){ kmDetail(o, pg, g, j ? 148.5 : 8, B); }); });
@@ -324,14 +324,16 @@ function kmDiffTxt(S){ return S.diff.map(function(d){ return d.n + ' ' + kmR(d.s
 function kmR(v){ return String(Math.round(+v * 10) / 10); }
 // 図枠の 寸法の 矢印・文字の ずらしを 紙の 大きさに（図面で 直すと 同じ 見え方）。設定の「矢印の 長さ」は 図面の 単位なので 縮尺で 割る
 // （2026-11-24 設定の 矢印 16 が 紙の 16mm に なり、図枠の ページだけ 矢印が 大きく なって いた）
-function kmDimPaper(n2, d, s, th){ n2.al = d.al > 0 ? d.al * s : S.arrow > 0 ? S.arrow * s : th; if (d.tx) n2.tx = d.tx * s; }
+//   v0.9.210 から 設定の 矢印の 長さは 紙の mm（ページは 紙の mm）なので そのまま
+function kmDimPaper(n2, d, s, th){ n2.al = d.al > 0 ? d.al * s : S.arrow > 0 ? S.arrow : th; if (d.tx) n2.tx = d.tx * s; }
 // 部材の 図に 保存した 寸法の 書き方（sk.ds：表記・mm の 小数・文字の 高さ・矢印。v0.9.91）を 束の ページの 寸法に。1 本ずつ 決めた ものは そのまま
 //   （2026-11-26 本人「マスターの 寸法の 書き方が 反映されない」：束は 加工図面タブの 設定で かいて いた）。ds の 無い 前の 図は 今までどおり
 function kmDsApply(n2, d, s, ds){ if (!ds) return;
   if (!d.fmt && ds.fmt && d.mode !== 'hole') n2.fmt = ds.fmt;
   if (d.dp == null && ds.mmDec != null) n2.dp = +ds.mmDec;
-  if (!(d.th > 0) && ds.th > 0) n2.th = ds.th * s;
-  if (!(d.al > 0)) n2.al = ds.arrow > 0 ? ds.arrow * s : n2.th;
+  var u = ds.pu ? 1 : s;   // pu＝紙の mm（v0.9.210）。前の 書き方は 図面の 上の 値
+  if (!(d.th > 0) && ds.th > 0) n2.th = ds.th * u;
+  if (!(d.al > 0)) n2.al = ds.arrow > 0 ? ds.arrow * u : n2.th;
   if (!d.at && ds.arrowType) n2.at = ds.arrowType; }
 // 保存した 加工図面（図枠）に モデリングの アンカーの 穴（L金具の ボルト・anc:1）を 足す（v0.9.63）
 //   2026-11-25 本人「穴加工の 位置ずれは 直ったが 今回は 消えた」：v0.9.59 で 保存した 加工図面を 使う ように なり、
@@ -403,7 +405,7 @@ function kmAncSheet(sk0, g, n){ var k = g.ks[0], p = kmPart(k); if (!p || !p.sha
 // 穴の 位置の 寸法の 文字が 矢印の 間に 入らない とき、文字を 横（寸法線に 沿って）の 外へ ずらす（v0.9.91）
 //   2026-11-26 本人「2 つの 穴で 10mm 位置が 違う（151・161）。この 様に 自動で 横に ずらせないか」（見本：151 は 端の 外＝左、161 は 穴の 外＝右）
 //   L＝端から 穴（＋は 右・上）、i＝段（端に 近い 方から 0,1,…）。偶数の 段は 端の 外へ、奇数の 段は 穴の 外へ。寸法線は 文字の 下まで 伸びる（dimGeom）
-function kmAncTx(d, L, i, ds, n){ var th = ds && ds.th > 0 ? ds.th : 3.5 * n, f = (ds && ds.fmt) || S.fmt, len = Math.abs(L);
+function kmAncTx(d, L, i, ds, n){ var th = ds && ds.th > 0 ? ds.th * (ds.pu ? n : 1) : 3.5 * n, f = (ds && ds.fmt) || S.fmt, len = Math.abs(L);
   var s = typeof fmtLen === 'function' ? String(fmtLen(len, f)) : String(Math.round(len)), tw = Math.max.apply(null, s.split('\n').map(function(x){ var w = 0; for (var j = 0; j < x.length; j++) w += x.charCodeAt(j) < 256 ? 0.55 : 1; return w; })) * th;
   if (len >= tw + th * 1.6) return d;   // 矢印の 間に 入る
   var sg = L > 0 ? 1 : -1, out = i % 2 === 0 ? -sg : sg;   // 端の 外＝穴と 反対の 向き
@@ -859,7 +861,7 @@ function kmPrepare(pay){
     return geo; });
   });
 }
-// モデリングで 向きを 変えた 部材（足した 部材の 回す・倒す・裏返す、セットの 回した 金具など）の 形を 同じ 向きに（v0.9.208）
+// モデリングで 向きを 変えた 部材（足した 部材の 回す・倒す・裏返す、セットの 回した 金具など）の 形を 同じ 向きに（v0.9.211）
 //   2026-12-14 本人「モデリングで 反転した ものが、加工図面では 反映されて いません」＝図面へ 渡す 部材に rot・tilt・roll が 無く、形は いつも 元の 向きだった
 //   モデリング（kumitate-3d）と 同じ 順：roll（前から 見て Z 軸）→ tilt（X 軸・前へ）→ rot（上から Y 軸・度）。置く 所は 回した 形の 囲む 箱の 底面の 中心＝部材の 箱の 底面の 中心
 function kmOriGeo(g, p){
@@ -875,7 +877,7 @@ function kmOriGeo(g, p){
   for (var k = 0; k + 11 < S.length; k += 12) { var a1 = P([S[k], S[k + 1], S[k + 2]]), a2 = P([S[k + 3], S[k + 4], S[k + 5]]), n1 = R(S[k + 6], S[k + 7], S[k + 8]), n2 = R(S[k + 9], S[k + 10], S[k + 11]); soft.push(a1[0], a1[1], a1[2], a2[0], a2[1], a2[2], n1[0], n1[1], n1[2], n2[0], n2[1], n2[2]); }
   return { tris:tris, edges:(g.edges || []).map(function(e){ return [P(e[0]), P(e[1])]; }), soft:soft, tan:kmTan(tris), sh:[0, 0, 0] };
 }
-// 部品詳細図の 面の 名前を モデリングで 置いた 向きに（v0.9.208・2026-12-14 本人「面の 名称は 変更する 様に」）
+// 部品詳細図の 面の 名前を モデリングで 置いた 向きに（v0.9.211・2026-12-14 本人「面の 名称は 変更する 様に」）
 //   図の 並び（レイアウト）は マスターの まま、名前だけ：例 回す 180° → 正面図⇔背面図・右側面図⇔左側面図。裏返す → 平面図⇔下面図 など
 //   束の 部材が 同じ 向き の とき だけ（向きが ちがう 部材が まざる 束は マスターの 名前の まま）
 var KM_FACE = { front:[0, 0, 1, '正面'], back:[0, 0, -1, '背面'], right:[1, 0, 0, '右側面'], left:[-1, 0, 0, '左側面'], top:[0, 1, 0, '平面'], bottom:[0, -1, 0, '下面'] };

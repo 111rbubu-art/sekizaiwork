@@ -322,14 +322,16 @@ function kmDiffTxt(S){ return S.diff.map(function(d){ return d.n + ' ' + kmR(d.s
 function kmR(v){ return String(Math.round(+v * 10) / 10); }
 // 図枠の 寸法の 矢印・文字の ずらしを 紙の 大きさに（図面で 直すと 同じ 見え方）。設定の「矢印の 長さ」は 図面の 単位なので 縮尺で 割る
 // （2026-11-24 設定の 矢印 16 が 紙の 16mm に なり、図枠の ページだけ 矢印が 大きく なって いた）
-function kmDimPaper(n2, d, s, th){ n2.al = d.al > 0 ? d.al * s : S.arrow > 0 ? S.arrow * s : th; if (d.tx) n2.tx = d.tx * s; }
+//   v0.9.207 から 設定の 矢印の 長さは 紙の mm（ページは 紙の mm）なので そのまま
+function kmDimPaper(n2, d, s, th){ n2.al = d.al > 0 ? d.al * s : S.arrow > 0 ? S.arrow : th; if (d.tx) n2.tx = d.tx * s; }
 // 部材の 図に 保存した 寸法の 書き方（sk.ds：表記・mm の 小数・文字の 高さ・矢印。v0.9.91）を 束の ページの 寸法に。1 本ずつ 決めた ものは そのまま
 //   （2026-11-26 本人「マスターの 寸法の 書き方が 反映されない」：束は 加工図面タブの 設定で かいて いた）。ds の 無い 前の 図は 今までどおり
 function kmDsApply(n2, d, s, ds){ if (!ds) return;
   if (!d.fmt && ds.fmt && d.mode !== 'hole') n2.fmt = ds.fmt;
   if (d.dp == null && ds.mmDec != null) n2.dp = +ds.mmDec;
-  if (!(d.th > 0) && ds.th > 0) n2.th = ds.th * s;
-  if (!(d.al > 0)) n2.al = ds.arrow > 0 ? ds.arrow * s : n2.th;
+  var u = ds.pu ? 1 : s;   // pu＝紙の mm（v0.9.207）。前の 書き方は 図面の 上の 値
+  if (!(d.th > 0) && ds.th > 0) n2.th = ds.th * u;
+  if (!(d.al > 0)) n2.al = ds.arrow > 0 ? ds.arrow * u : n2.th;
   if (!d.at && ds.arrowType) n2.at = ds.arrowType; }
 // 保存した 加工図面（図枠）に モデリングの アンカーの 穴（L金具の ボルト・anc:1）を 足す（v0.9.63）
 //   2026-11-25 本人「穴加工の 位置ずれは 直ったが 今回は 消えた」：v0.9.59 で 保存した 加工図面を 使う ように なり、
@@ -401,7 +403,7 @@ function kmAncSheet(sk0, g, n){ var k = g.ks[0], p = kmPart(k); if (!p || !p.sha
 // 穴の 位置の 寸法の 文字が 矢印の 間に 入らない とき、文字を 横（寸法線に 沿って）の 外へ ずらす（v0.9.91）
 //   2026-11-26 本人「2 つの 穴で 10mm 位置が 違う（151・161）。この 様に 自動で 横に ずらせないか」（見本：151 は 端の 外＝左、161 は 穴の 外＝右）
 //   L＝端から 穴（＋は 右・上）、i＝段（端に 近い 方から 0,1,…）。偶数の 段は 端の 外へ、奇数の 段は 穴の 外へ。寸法線は 文字の 下まで 伸びる（dimGeom）
-function kmAncTx(d, L, i, ds, n){ var th = ds && ds.th > 0 ? ds.th : 3.5 * n, f = (ds && ds.fmt) || S.fmt, len = Math.abs(L);
+function kmAncTx(d, L, i, ds, n){ var th = ds && ds.th > 0 ? ds.th * (ds.pu ? n : 1) : 3.5 * n, f = (ds && ds.fmt) || S.fmt, len = Math.abs(L);
   var s = typeof fmtLen === 'function' ? String(fmtLen(len, f)) : String(Math.round(len)), tw = Math.max.apply(null, s.split('\n').map(function(x){ var w = 0; for (var j = 0; j < x.length; j++) w += x.charCodeAt(j) < 256 ? 0.55 : 1; return w; })) * th;
   if (len >= tw + th * 1.6) return d;   // 矢印の 間に 入る
   var sg = L > 0 ? 1 : -1, out = i % 2 === 0 ? -sg : sg;   // 端の 外＝穴と 反対の 向き

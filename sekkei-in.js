@@ -17,6 +17,16 @@ function skGo(tab, hash){ if (!SKP) return false; try { SKP.go(tab, hash || '');
 //   前に 保存した ときの 印（__back）つきの 古い zumen.part が 残って いて 図面が 何も 開かなかった。枠の 中は 保存に 頼らず 渡す
 function skPartPut(d){ if (!SKP) return false; try { SKP.zpart = JSON.stringify(d); return true; } catch (e) { return false; } }
 function skPartTake(){ if (!SKP) return null; try { var s = SKP.zpart; SKP.zpart = null; return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+// 見えて いない タブの 重い 作り直し（3D・サムネ）は 見えた ときに 1 回（v0.3.2・2026-12-14 本人「マスター部材に 保存を 押すと ページが 応答しません」）
+//   枠の タブは 同じ 1 本の 流れで 動く。加工図面で 保存すると、後ろの モデリングが 3D を 何回も 作り直し、部材マスターが サムネを 作って いた
+//   skHidden()＝この 画面が 今 見えて いない（枠の 中で 選ばれて いない タブ／ブラウザの タブが 後ろ）
+//   skWhenShown(鍵, fn)＝見えて いれば すぐ、見えて いなければ 見えた ときに 1 回（同じ 鍵は 後の fn 1 つ）
+function skHidden(){ try { if (document.hidden) return true; var fe = window.frameElement; return !!(SKP && fe && fe.classList && !fe.classList.contains('on')); } catch (e) { return false; } }
+var SK_SHOWQ = {};
+function skWhenShown(key, fn){ if (!skHidden()) { delete SK_SHOWQ[key]; fn(); return true; } SK_SHOWQ[key] = fn; return false; }
+function skShownNow(){ if (skHidden()) return; var q = SK_SHOWQ; SK_SHOWQ = {}; Object.keys(q).forEach(function(k){ try { q[k](); } catch (e) { console.error(e); } }); }
+window.addEventListener('focus', function(){ setTimeout(skShownNow, 0); });
+document.addEventListener('visibilitychange', function(){ setTimeout(skShownNow, 0); });
 // SharePoint の つなぎ（v0.2.0・2026-12-04 本人「SPとつながっていませんとメッセージがありますが、右のメッセージではつながっていると出ています」）
 //   前：画面ごとに 判定が 別（枠は opener を 1 段・部材マスターは 開いた ときに 1 回だけ）。業務アプリの 窓を 閉じる・
 //       読み直す・ログインし直す と opener の つながりが 切れ、枠は「未接続」、部材マスターの 右上は「つながって います」の まま だった

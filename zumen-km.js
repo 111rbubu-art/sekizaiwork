@@ -847,10 +847,16 @@ function kmPrepare(pay){
   return import('./zumen-3d.js?v=' + APP_VER).then(function(mod){
     KM_MOD = mod;   // ためし［🧪 CAD の しくみで 3D・図］が 入って いれば 部品詳細図の 線を CAD の 立体から（v0.9.119）
     return (occ && mod.useOcc ? mod.useOcc(true).catch(function(e){ console.error(e); }) : Promise.resolve()).then(function(){
-    var geo = {};
-    pay.parts.forEach(function(p){
-      var g = null, m = null;
-      if (p.shape && window.BZ) { try { m = BZ.model(p.shape, BZ.solve(p.shape)); g = mod.partGeo(m, occ && kmHasOps(m)); } catch (e) { g = null; } }   // 3D の 手順（押し引き 等）も 入れる。モデリングの 3D と 同じ 形（v0.9.181
+    var geo = {}, T0 = performance.now();
+    // v0.9.217：部材ごとの 形（partGeo）を PC（IndexedDB zumen-geo）に 覚える。図面タブと 加工図面タブで 同じ 形を 2 回 作らない（枠の 中の 窓は 同じ 鍵で 共有）
+    //   2026-12-14 本人の 記録：開いた あと 裏の 図面化で 画面が 約 70 秒 止まり、モデリングの 3D の 読み込みが 41.9 秒 待たされて いた
+    var ids = pay.parts.map(function(p){ return p.shape && window.BZ ? kgId(p.shape, occ) : ''; });
+    return Promise.all(ids.map(function(id){ return id ? kgGet(id) : null; })).then(function(got){
+    pay.parts.forEach(function(p, pi){
+      var g = null, m = null, t1 = performance.now(), how = '';
+      if (p.shape && window.BZ) { try { m = BZ.model(p.shape, BZ.solve(p.shape)); var hit = kgMem()[ids[pi]] || (got[pi] && kgIn(got[pi]));
+          if (hit) { g = kgCopy(hit); how = 'PC の 図の 形'; } else { g = mod.partGeo(m, occ && kmHasOps(m)); how = '図の 形を 作る'; var o = kgOut(g); kgMem()[ids[pi]] = kgIn(o); kgPut(ids[pi], o); } } catch (e) { g = null; } }
+      if (how && window.skNetMark) window.skNetMark(how, (p.name || p.k || '') + '（' + (SK_TAB || '') + '）', performance.now() - t1, 0);   // 3D の 手順（押し引き 等）も 入れる。モデリングの 3D と 同じ 形（v0.9.181
       //   2026-12-05 本人「水鉢の 位置関係が ダメ」＝配置図の 斜めの 絵が 手順の 前の 形（切出水鉢 394×348）で、モデリングは 手順の 後（424×378・下へ 30）だった）
       if (!g || !g.tris.length) { g = kmBoxGeo(p.w, p.h, p.d); m = null; g.bx = [p.w, p.h, p.d]; }
       // 3D の 手順で 箱より 外へ 出た 部材（v0.9.173）：置く 箱は 3D の 外形。形の 外形の 底面の 中心と 箱の 底面の 中心の ずれ（配置図で 使う）
@@ -858,9 +864,30 @@ function kmPrepare(pay){
         for (var i = 0; i < g.tris.length; i += 3) for (var a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], g.tris[i + a]); hi[a] = Math.max(hi[a], g.tris[i + a]); }
         g.sh = [-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2]; }
       g.tan = kmTan(g.tris); g.m = m; if (+p.rot || (+p.tilt & 3) || (+p.roll & 3)) g.rw = kmOriGeo(g, p); geo[p.k] = g; });
-    return geo; });
+    if (window.skNetMark) window.skNetMark('図の 形 ぜんぶ', (SK_TAB || '') + ' ' + pay.parts.length + ' 個', performance.now() - T0, 0);
+    return geo; }); });
   });
 }
+// ── 図の 形の 覚え（v0.9.217）：鍵＝形の 中身＋CAD の しくみの 有無＋作る しくみの 版（関数の 中身の 印）──
+function kgH(str){ var h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (var i = 0; i < str.length; i++) { var c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36); }
+var KG_VER = '';
+function kgId(shape, occ){ if (!KG_VER && KM_MOD) try { KG_VER = 'k1.' + kgH(String(KM_MOD.partGeo) + String(KM_MOD.partGroup) + String(KM_MOD.featureEdges)); } catch (e) { KG_VER = 'k1'; }
+  var t = JSON.stringify(shape); return KG_VER + '.' + (occ ? 'o' : 'n') + '.' + t.length + '.' + kgH(t) + kgH(t.split('').reverse().join('')); }
+function kgMem(){ var w = window; try { if (window.top && window.top !== window && window.top.location.origin === location.origin) w = window.top; } catch (e) {} return w.__kmGeoMem || (w.__kmGeoMem = {}); }
+var KG_DB = null;
+function kgDb(){ if (KG_DB) return KG_DB; KG_DB = new Promise(function(ok, ng){ if (!window.indexedDB) { ng(new Error('no idb')); return; } var r = indexedDB.open('zumen-geo', 1);
+  r.onupgradeneeded = function(){ r.result.createObjectStore('g'); }; r.onsuccess = function(){ ok(r.result); }; r.onerror = function(){ ng(r.error); }; }); KG_DB.catch(function(){}); return KG_DB; }
+function kgGet(id){ return kgDb().then(function(db){ return new Promise(function(ok){ try { var q = db.transaction('g', 'readonly').objectStore('g').get(id); q.onsuccess = function(){ ok(q.result || null); }; q.onerror = function(){ ok(null); }; } catch (e) { ok(null); } }); }, function(){ return null; }); }
+function kgPut(id, v){ kgDb().then(function(db){ try { var tx = db.transaction('g', 'readwrite'), st = tx.objectStore('g'); v.at = Date.now(); st.put(v, id);
+    var c = st.count(); c.onsuccess = function(){ if (c.result <= 200) return; var all = st.getAll(), ks = st.getAllKeys(); all.onsuccess = function(){ ks.onsuccess = function(){ var L = ks.result.map(function(k, i){ return [k, (all.result[i] || {}).at || 0]; }).sort(function(a, b){ return a[1] - b[1]; }); L.slice(0, L.length - 150).forEach(function(x){ st.delete(x[0]); }); }; }; }; } catch (e) {} }, function(){}); }
+// 中身は 数の 列（Float64Array）で：tris・edges（6 個ずつ）・soft
+function kgOut(g){ var E = new Float64Array((g.edges || []).length * 6); (g.edges || []).forEach(function(e, i){ E.set(e[0], i * 6); E.set(e[1], i * 6 + 3); });
+  return { t:new Float64Array(g.tris || []), e:E, s:new Float64Array(g.soft || []) }; }
+function kgIn(v){ if (!v || !v.t) return null; var E = v.e, edges = []; for (var i = 0; i + 5 < E.length; i += 6) edges.push([[E[i], E[i + 1], E[i + 2]], [E[i + 3], E[i + 4], E[i + 5]]]);
+  return { tris:Array.prototype.slice.call(v.t), edges:edges, soft:Array.prototype.slice.call(v.s || []) }; }
+function kgCopy(g){ return { tris:g.tris.slice(), edges:g.edges.map(function(e){ return [e[0].slice(), e[1].slice()]; }), soft:(g.soft || []).slice() }; }
 // モデリングで 向きを 変えた 部材（足した 部材の 回す・倒す・裏返す、セットの 回した 金具など）の 形を 同じ 向きに（v0.9.211）
 //   2026-12-14 本人「モデリングで 反転した ものが、加工図面では 反映されて いません」＝図面へ 渡す 部材に rot・tilt・roll が 無く、形は いつも 元の 向きだった
 //   モデリング（kumitate-3d）と 同じ 順：roll（前から 見て Z 軸）→ tilt（X 軸・前へ）→ rot（上から Y 軸・度）。置く 所は 回した 形の 囲む 箱の 底面の 中心＝部材の 箱の 底面の 中心
@@ -916,7 +943,7 @@ function kmEnter(again){
     if (!(BM && BM.active)) { BM = { main:D, layers:null, pages:null, cur:0, active:true, km:true }; }
     BM.km = true; bmSetupLayers(); kmLayers();
     if (!BM.main.info) BM.main.info = {}; if (!BM.main.info.name && pay.name) BM.main.info.name = pay.name;
-    kmBuildAll(); kmSaveEd();
+    var tb = performance.now(); kmBuildAll(); if (window.skNetMark) window.skNetMark('加工図面の ページを 作る', BM.pages.length + ' ページ', performance.now() - tb, 0); kmSaveEd();
     document.body.classList.add('bmode'); document.body.classList.add('kmmode');
     bmShow(Math.min(keep, BM.pages.length - 1), true);
     toastMsg(again ? 'モデリングの 今の 形で 作り直しました（手の 直しは 当て直し）' + '' : '図面を 作りました（' + BM.pages.length + ' ページ）', 6000);

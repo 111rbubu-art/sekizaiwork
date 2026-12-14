@@ -225,6 +225,9 @@
     var fc = typeof window !== 'undefined' && window.SKFC;
     if (!fc || !p || !p.version || /\/履歴$/.test(dir)) return spPartFull0(w, dir, p);
     return fc.get(p.id + '.json').then(function(t){ var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) {}
+      // v0.3.78：PC の 写しの 方が 新しい（この PC で 保存した あと 目次・写しが 古い まま）なら PC の 写しを 使う（2026-12-14 本人の 記録：水鉢 PC v10 ／ 目次 v5 で 毎回 SP から）
+      var newer = d && d.schema === 'buzai/1' && d.id === p.id && (d.version || 0) > (p.version || 0) && (d.savedAt || '') > (p.savedAt || '');
+      if (newer) { FC_HIT++; if (window.skNetMark) window.skNetMark('PC の 写し（目次より 新しい）', p.id + '（PC 版 ' + d.version + ' ／ 目次 版 ' + p.version + '）', 0, t.length / 1024); return { d:d, from:p.id, cache:true }; }
       if (d && d.schema === 'buzai/1' && d.id === p.id && (d.version || 0) === (p.version || 0) && (d.savedAt || '') === (p.savedAt || '')) { FC_HIT++; if (window.skNetMark) window.skNetMark('PC の 写し', p.id + '（版 ' + d.version + '）', 0, t.length / 1024); return { d:d, from:p.id, cache:true }; }
       if (window.skNetMark) window.skNetMark('写しが 合わない', p.id + '：PC ' + (d ? 'v' + d.version + ' ' + (d.savedAt || '') : 'なし') + ' ／ 目次 v' + p.version + ' ' + (p.savedAt || ''), 0, 0);
       return spPartFull0(w, dir, p); }, function(){ return spPartFull0(w, dir, p); }); }

@@ -915,7 +915,7 @@ var KM = (function(){
         var fl = F.parts[k]; if (fl) RP[k] = { min:{ w:mmR({ min:fl.min }, 'w') ? +fl.min.w || 0 : 0, d:mmR({ min:fl.min }, 'd') ? +fl.min.d || 0 : 0 }, max:{ w:fl.max && +fl.max.w > 0 ? +fl.max.w : 0, d:fl.max && +fl.max.d > 0 ? +fl.max.d : 0 } }; });
       // 解くのは 外の 輪（敷地に 接する 地面の 石）だけ。中の 石（カロート・敷石・塔婆柱・金具）は 大きさを 変えず、向きごとに 接して いる 石の 面に ついて 動く（接して いなければ 真ん中）
       var RK = SK.filter(function(k){ var fl = F.parts[k]; return SR[k] || (fl && (mmR(fl, 'w') || mmR(fl, 'd')) && !kanaQ(p[k])); }), chg2 = [], so = RK.length ? towerSolve(v, { range:{ parts:RP, order:(fs.range && fs.range.order) || {} }, cons:fs.cons || [] }, SB, RK, SR, SS, { W:c.W, D:c.D }, p, chg2) : null;
-      if (so && so.left >= 0.5) ng.push(v.label + '：範囲・目地・敷地の 線を 全部は 守れない（' + so.left + ' mm。部材の 範囲を 見直す）');
+      if (so && so.left >= 0.5) ng.push(v.label + '：範囲・目地・設置寸法の 線を 全部は 守れない（' + so.left + ' mm。部材の 範囲を 見直す）');
       RK.forEach(function(k){ var q = p[k], x0 = (q.offX || 0) + c.W / 2, z0 = c.D / 2 - (q.offZ || 0) - q.d, y = q.setAt.y || 0; b0[k] = SB[k]; b1[k] = { x0:x0, x1:x0 + q.w, y0:y, y1:y + q.h, z0:z0, z1:z0 + q.d }; });
       var DL = { x:dW, z:dD }, ovA = function(A, B, X){ return Math.min(A[X + '1'], B[X + '1']) - Math.max(A[X + '0'], B[X + '0']); };
       var rest = SK.filter(function(k){ return RK.indexOf(k) < 0; }).sort(function(a, b){ return SB[a].y0 - SB[b].y0; });
@@ -1221,7 +1221,7 @@ var KM = (function(){
     var out = { W:c.W, D:c.D, dW:dl.x, dD:dl.z, parts:[] };
     ks.forEach(function(k){ var q = p[k], b = B[k], m = mv[k]; if (!m) return;
       var sw = q.swd || { w:0, d:0 }, w = m.x.g ? r1(q.w - sw.w + m.x.g) : q.w, d = m.z.g ? r1(q.d - sw.d + m.z.g) : q.d, x = b.x0 + m.x.s + (m.x.g ? 0 : m.x.al === 'lo' ? 0 : m.x.al === 'hi' ? -sw.w : -sw.w / 2), z = b.z0 + m.z.s + (m.z.al === 'hi' ? -sw.d : 0);   // 差し替えた 石：伸びない 向きは 形の 大きさで 幅の 中心・前の 面 そろえ
-      if (m.x.g || m.z.g) { out.parts.push(k); chg.push(q.name + ' ' + [m.x.g ? '幅 ' + q.w + ' → ' + w : '', m.z.g ? '奥行 ' + q.d + ' → ' + d : ''].filter(Boolean).join('・') + (fen ? '（石塔設置枠に 入れる）' : '（敷地に 接する）')); }
+      if (m.x.g || m.z.g) { out.parts.push(k); chg.push(q.name + ' ' + [m.x.g ? '幅 ' + q.w + ' → ' + w : '', m.z.g ? '奥行 ' + q.d + ' → ' + d : ''].filter(Boolean).join('・') + (fen ? '（石塔設置枠に 入れる）' : '（設置寸法に 接する）')); }
       p[k] = Object.assign({}, q, { w:w, d:d, offX:r1(x - c.W / 2), offZ:r1(c.D / 2 - (z + d)) }, m.x.g || m.z.g ? { tfg:{ w:m.x.g, d:m.z.g } } : {}); });
     return dl.x || dl.z ? out : null;
   }
@@ -1603,11 +1603,11 @@ var KM = (function(){
           var k = a[0], to = a[1], R = F[k];
           if (!R.auto) {
             var df = r1(to - c[k]);
-            if (df < 0) say(2, '敷地が 足りない：' + LB[k] + ' ' + (-df) + ' mm（外柵の ' + LB[k] + 'は 自動で 変えない 設定）');
-            else if (df > 0) say(1, '敷地が 余る：' + LB[k] + ' ' + df + ' mm（外柵の ' + LB[k] + 'は 自動で 変えない 設定）');
+            if (df < 0) say(2, '設置寸法が 足りない：' + LB[k] + ' ' + (-df) + ' mm（外柵の ' + LB[k] + 'は 自動で 変えない 設定）');
+            else if (df > 0) say(1, '設置寸法が 余る：' + LB[k] + ' ' + df + ' mm（外柵の ' + LB[k] + 'は 自動で 変えない 設定）');
             return;
           }
-          if (to < R.min) { say(2, '外柵の ' + LB[k] + 'は ' + R.min + ' から（敷地が ' + r1(R.min - to) + ' mm 足りない）→ 最小を 直すか、別の 外柵'); to = R.min; }
+          if (to < R.min) { say(2, '外柵の ' + LB[k] + 'は ' + R.min + ' から（設置寸法が ' + r1(R.min - to) + ' mm 足りない）→ 最小を 直すか、別の 外柵'); to = R.min; }
           else if (to > R.max) { say(2, '外柵の ' + LB[k] + 'は ' + R.max + ' まで（' + r1(to - R.max) + ' mm 足りない）→ 最大を 直すか、別の 外柵'); to = R.max; }
           c[k] = to;
         });
@@ -1618,14 +1618,14 @@ var KM = (function(){
         s2.fit[fs.id] = c; dD = r1(c.D - F.D.std);
       } else if (fs && fs.size) {
         var dW = r1(s2.site.W - fs.size.W), dD0 = r1(s2.site.D - fs.size.D);
-        if (dW < 0 || dD0 < 0) say(2, '敷地が 足りない：' + (dW < 0 ? '間口 ' + (-dW) + ' mm ' : '') + (dD0 < 0 ? '奥行 ' + (-dD0) + ' mm' : '') + '（外柵 ' + fs.size.W + '×' + fs.size.D + '）');
-        else if (dW > 0 || dD0 > 0) say(1, '敷地が 余る：' + (dW > 0 ? '間口 ' + dW + ' mm ' : '') + (dD0 > 0 ? '奥行 ' + dD0 + ' mm' : '') + '（この 外柵は 伸びない）');
+        if (dW < 0 || dD0 < 0) say(2, '設置寸法が 足りない：' + (dW < 0 ? '間口 ' + (-dW) + ' mm ' : '') + (dD0 < 0 ? '奥行 ' + (-dD0) + ' mm' : '') + '（外柵 ' + fs.size.W + '×' + fs.size.D + '）');
+        else if (dW > 0 || dD0 > 0) say(1, '設置寸法が 余る：' + (dW > 0 ? '間口 ' + dW + ' mm ' : '') + (dD0 > 0 ? '奥行 ' + dD0 + ' mm' : '') + '（この 外柵は 伸びない）');
       }
       // 外柵の セットが ない 石塔の セット：敷地に 接する 部材（芝台）を 敷地の 大きさに（v0.8.148）
       if (!fs && ts && ts.size && tk !== 'none') {
         var AA = areaOf(st), sw = AA ? AA.W : s2.site.W, sdd = AA ? AA.D : s2.site.D; s2.tfit = clone(st.tfit || {}); s2.tfit[ts.id] = { W:sw, D:sdd };   // v0.8.241 石塔設置エリアが あれば その 大きさ
         var TE = towerExtSt(t, st) || { W:ts.size.W, D:ts.size.D };
-        if (sw !== TE.W || sdd !== TE.D) changes.push('石塔 ' + TE.W + '×' + TE.D + ' → ' + sw + '×' + sdd + (AA ? '（石塔設置エリアに' : '（敷地に') + ' 接する 部材の 大きさを 変え、ほかは 真ん中に ついて 動く）');
+        if (sw !== TE.W || sdd !== TE.D) changes.push('石塔 ' + TE.W + '×' + TE.D + ' → ' + sw + '×' + sdd + (AA ? '（石塔設置エリアに' : '（設置寸法に') + ' 接する 部材の 大きさを 変え、ほかは 真ん中に ついて 動く）');
       }
       // 石塔の 奥行：外柵の 置き場所（後ろ z・前の 限り front）に 入るか。入らなければ 伸び縮みの ある セットだけ 縮める（伸ばしは しない）
       var sd = ts && ts.stretch && ts.stretch.depth, wj = null;

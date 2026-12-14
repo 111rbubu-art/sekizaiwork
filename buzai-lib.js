@@ -225,7 +225,8 @@
     var fc = typeof window !== 'undefined' && window.SKFC;
     if (!fc || !p || !p.version || /\/履歴$/.test(dir)) return spPartFull0(w, dir, p);
     return fc.get(p.id + '.json').then(function(t){ var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) {}
-      if (d && d.schema === 'buzai/1' && d.id === p.id && (d.version || 0) === (p.version || 0) && (d.savedAt || '') === (p.savedAt || '')) { FC_HIT++; return { d:d, from:p.id, cache:true }; }
+      if (d && d.schema === 'buzai/1' && d.id === p.id && (d.version || 0) === (p.version || 0) && (d.savedAt || '') === (p.savedAt || '')) { FC_HIT++; if (window.skNetMark) window.skNetMark('PC の 写し', p.id + '（版 ' + d.version + '）', 0, t.length / 1024); return { d:d, from:p.id, cache:true }; }
+      if (window.skNetMark) window.skNetMark('写しが 合わない', p.id + '：PC ' + (d ? 'v' + d.version + ' ' + (d.savedAt || '') : 'なし') + ' ／ 目次 v' + p.version + ' ' + (p.savedAt || ''), 0, 0);
       return spPartFull0(w, dir, p); }, function(){ return spPartFull0(w, dir, p); }); }
   var FC_HIT = 0;
   // 保存：本体と 履歴を 同時に 送る（v0.3.76 案 C。前は 本体の あとに 履歴で 2 倍 待った）

@@ -8290,7 +8290,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.709';
+var APP_VERSION = 'v1.9.710';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -25928,6 +25928,7 @@ function _confirmKoujiFinal() {
 }
 
 function toggleKoujiEdit(d, tabIdx) {
+  if (editMode && !_amtFormulaFlushAll()) return;   // 金額の 欄の 式（v1.9.710）
   var wasEdit = editMode;
   editMode = !editMode;
   showKoujiTab(tabIdx, d);
@@ -34270,6 +34271,139 @@ function parseDateToISO(val) {
 var AMOUNT_FIELDS = ['tui_ContractMoney','tui_OutsourcingCosts','MF_cloud_1','MF_cloud_2','MF_cloud_3','MF_cloud_4','ContractMoney','OutsourcingCosts',
   'ContractAmount','InvoiceAmount','PaymentValue','kh_kingaku'];
 
+/* 金額の 欄に 式（v1.9.710。本人「式で計算できるようにして」）。
+   先頭が「=」の 式（+ - * / と 括弧・× ÷ も可。全角数字・カンマ・円・¥ は 無視）を 入れると、
+   欄を 出る とき／Enter／保存の とき に 計算した 数（円未満は 四捨五入）に 置き換える。
+   読めない 式は そのまま 残して 赤く 知らせ、保存しない。eval は 使わず 下の 小さな 読み取りで 計算する。
+   効く 欄＝ AMOUNT_FIELDS（MF の 番号は 除く）と、data-field の ない 金額の 欄（inputmode="numeric"・MF入金NO は 除く）。 */
+function _amtFormulaCalc(src) {
+  var s = String(src == null ? '' : src).trim();
+  if (!/^[=＝]/.test(s)) return null;
+  s = s.slice(1)
+    .replace(/[０-９．（）＋＊／]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+    .replace(/[－−ー‐―]/g, '-').replace(/[×ｘ]/g, '*').replace(/÷/g, '/')
+    .replace(/[,，、\s　¥￥円]/g, '');
+  if (!s) return { err: '式が 空です' };
+  var i = 0;
+  function num() {
+    var m = /^\d+(\.\d+)?|^\.\d+/.exec(s.slice(i));
+    if (!m) throw 0;
+    i += m[0].length;
+    return parseFloat(m[0]);
+  }
+  function factor() {
+    var c = s.charAt(i);
+    if (c === '+') { i++; return factor(); }
+    if (c === '-') { i++; return -factor(); }
+    if (c === '(') { i++; var v = expr(); if (s.charAt(i) !== ')') throw 0; i++; return v; }
+    return num();
+  }
+  function term() {
+    var v = factor();
+    for (;;) {
+      var c = s.charAt(i);
+      if (c === '*') { i++; v *= factor(); }
+      else if (c === '/') { i++; var d = factor(); if (d === 0) throw 1; v /= d; }
+      else return v;
+    }
+  }
+  function expr() {
+    var v = term();
+    for (;;) {
+      var c = s.charAt(i);
+      if (c === '+') { i++; v += term(); }
+      else if (c === '-') { i++; v -= term(); }
+      else return v;
+    }
+  }
+  try {
+    var v = expr();
+    if (i !== s.length || !isFinite(v)) return { err: '式が 読めません' };
+    return { val: Math.round(v) };
+  } catch (e) {
+    return { err: e === 1 ? '0 で 割って います' : '式が 読めません' };
+  }
+}
+// 式を 入れて よい 金額の 欄か
+function _amtFormulaTarget(el) {
+  if (!el || el.tagName !== 'INPUT' || (el.type && el.type !== 'text')) return false;
+  var f = el.getAttribute('data-field');
+  if (f) return AMOUNT_FIELDS.indexOf(f) >= 0 && !/^MF_cloud/.test(f);
+  if (el.getAttribute('inputmode') !== 'numeric') return false;
+  var p = el.parentNode;
+  return !(p && /MF/.test(p.textContent || ''));
+}
+// 欄の 下に 小さく 出す（計算の 見こみ・まちがい）
+function _amtFormulaMark(el, msg, isErr) {
+  var box = el._amtBox;
+  if (!msg) {
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+    el._amtBox = null;
+    el.style.borderColor = ''; el.style.background = '';
+    return;
+  }
+  if (!box || !box.parentNode) {
+    box = document.createElement('div');
+    box.className = 'amt-formula-msg';
+    box.style.cssText = 'font-size:11px;line-height:1.4;margin-top:2px;white-space:normal';
+    el.insertAdjacentElement('afterend', box);
+    el._amtBox = box;
+  }
+  box.style.color = isErr ? '#c0392b' : '#1a5a9a';
+  box.textContent = msg;
+  el.style.borderColor = isErr ? '#c0392b' : '';
+  el.style.background = isErr ? '#fff0ee' : '';
+}
+// 式を 数に 置き換える。読めなければ false（値は そのまま）
+function _amtFormulaApply(el) {
+  var r = _amtFormulaCalc(el.value);
+  if (!r) { if (el._amtBox) _amtFormulaMark(el, ''); return true; }
+  if (r.err) { _amtFormulaMark(el, '⚠ ' + r.err, true); return false; }
+  el.value = String(r.val);
+  _amtFormulaMark(el, '');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}
+// 保存の 前に、画面の 金額の 欄に 残った 式を ぜんぶ 計算する。読めない 式が あれば 知らせて false
+function _amtFormulaFlushAll() {
+  var bad = null;
+  var els = document.querySelectorAll('input[type="text"],input:not([type])');
+  for (var k = 0; k < els.length; k++) {
+    var el = els[k];
+    if (!_amtFormulaTarget(el) || !/^\s*[=＝]/.test(el.value || '')) continue;
+    if (!_amtFormulaApply(el) && !bad) bad = el;
+  }
+  if (!bad) return true;
+  alert('金額の 欄の 式「' + bad.value + '」が 読めません。\n\n例：=55000+19800　=12000*3　=(80000-5000)*1.1\n\n保存していません。直してから、もう一度 保存してください。');
+  try { bad.focus(); bad.select(); } catch (e) {}
+  return false;
+}
+(function () {
+  if (window._amtFormulaBound) return;
+  window._amtFormulaBound = true;
+  // 打って いる 間は 下に 答えを 見せる
+  document.addEventListener('input', function (e) {
+    var el = e.target;
+    if (!_amtFormulaTarget(el)) return;
+    var r = _amtFormulaCalc(el.value);
+    if (!r) { if (el._amtBox) _amtFormulaMark(el, ''); return; }
+    if (r.err) _amtFormulaMark(el, '式の とちゅう …', false);
+    else _amtFormulaMark(el, '= ' + r.val.toLocaleString('ja-JP'), false);
+  }, true);
+  // 欄を 出る とき（元の onblur より 先）。読めない 式は 元の 処理（0 に する 等）へ 渡さない
+  document.addEventListener('blur', function (e) {
+    var el = e.target;
+    if (!_amtFormulaTarget(el)) return;
+    if (!_amtFormulaApply(el)) e.stopPropagation();
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    var el = e.target;
+    if (_amtFormulaTarget(el)) _amtFormulaApply(el);
+  }, true);
+})();
+
 // 保存前にカンマを外す。利用者が「1,234」と入力しても数字として保存されるようにする。
 function _stripAmountCommas(edits) {
   if (!edits) return edits;
@@ -34886,6 +35020,7 @@ function cancelEdit(tabIdx) {
 }
 
 function toggleEditMode(d, tabIdx) {
+  if (editMode && !_amtFormulaFlushAll()) return;   // 金額の 欄の 式（v1.9.710）
   var isCusOverlay = !!window._koujiDetShowCus; // 顧客リスト表示中フラグ
   var wasEdit = editMode;
   editMode = !editMode;

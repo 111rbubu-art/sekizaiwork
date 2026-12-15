@@ -8290,7 +8290,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.714';
+var APP_VERSION = 'v1.9.715';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -17354,6 +17354,256 @@ function chkSijishoPdf(btn) {
   }).catch(function(e) { showSaveToast(false, '保存できませんでした：' + ((e && e.message) || e)); });
 }
 
+/* ===== 彫刻変更の 見積を 自動で＋単価・設定（v1.9.715） =====
+   本人「見積もりを自動化したい。フォーマットはあるので利用して。設定や単価をまとめて人で変更できるように」（2026-12-15）。
+   見積書は 今の mitsumori.html（Excel 見積請求の 写し）を 使い、明細だけ 彫刻変更の 部材加工から 作って 渡す。
+   本人の 決め：研磨（文字消し・文字残し 含む）は 磨きだけ・切削＋研磨は 切削と 磨き の 両方／単価は 原価（仕入れ値）× 係数／
+   取外再据付は「竿のみ」と「それ以外」。家名などの 値は あとで 本人が 入れる（初期値は 新規見積・Excel の 値）。
+   面積（尺平方）＝ mm × mm ÷ 303 ÷ 303、加工の 金額は 100 円 切り上げ（Excel の ROUNDUP(,-2)）。
+   単価・設定は SP /業務アプリ/chokoku_henkou_tanka.json（全員で 1 つ）。 */
+var CHM_SP_DIR = '/業務アプリ', CHM_SP_FILE = 'chokoku_henkou_tanka.json';
+var CHM_TOU = ['7寸 和型','8寸 和型','9寸 和型','尺 和型','7寸 パッカ','8寸 パッカ','9寸 パッカ','洋型'];
+var CHM_SIZE_P = ['竿石','上台','中台','芝台'];   // 石塔の 種類ごとに 大きさ（高さ・幅・奥行 mm）
+function _chmDefault() {
+  return {
+    v: 1,
+    kakou: { kiri:{ g:2000, k:4.5 }, miga:{ g:1500, k:3.8 } },          // 円／尺平方（原価 × 係数＝Excel の 9,000・5,700）
+    size: {
+      '8寸 和型': { '竿石':[630,240,240], '上台':[300,420,420], '中台':[300,600,600], '芝台':[0,0,0] },
+      '9寸 和型': { '竿石':[720,270,270], '上台':[310,450,450], '中台':[330,650,650], '芝台':[150,920,920] }
+    },
+    boshi: [950, 500, 0],                                                // 墓誌（高さ・幅・奥行）
+    ittei: { '花立':{ g:15000, k:1 }, '水鉢':{ g:15000, k:1 }, '切出水鉢':{ g:15000, k:1 }, '香炉':{ g:3000, k:1 } },   // 大きさの ない 部材の 磨き 1 面（仮）
+    chokoku: [   // [キー, 名前, 単位, 原価 白, 原価 黒, 係数]（初期値は 新規見積の 彫刻 単価・Excel の 値）
+      ['kaimyo',  '戒名',               '行', 12500, 12500, 2],
+      ['sesyu',   '施主名・建立日',     '面',  4200,  4200, 2],
+      ['shomen',  '正面文字',           '式', 29000, 56300, 2],
+      ['sarai',   '正面 サライ処理',    '式', 12500, 30500, 2],
+      ['kamei',   '家名（通常彫り）',   '個', 17800, 25500, 2],
+      ['kameiU',  '家名（浮彫）',       '個', 13600, 17500, 2],
+      ['kamon',   '家紋（上台）',       '個', 10500, 13500, 2],
+      ['kamonH',  '家紋（花立）',       '個', 13200, 19200, 2],
+      ['kamonM',  '家紋（水鉢・切出水鉢）', '個', 8000, 11500, 2],
+      ['kamonX',  '家紋（そのほかの 部材）', '個', 13500, 13500, 2]
+    ],
+    sagyo: { toriSao:{ g:20000, k:1 }, toriHoka:{ g:70000, k:1 }, unchin:{ g:30000, k:1 } }
+  };
+}
+var _chm = null, _chmAt = '', _chmState = '';
+function _chmNorm(m) {   // 足りない 所は 初期値で うめる
+  var d = _chmDefault(); if (!m || typeof m !== 'object') return d;
+  ['kakou','ittei','sagyo'].forEach(function(g){ Object.keys(d[g]).forEach(function(k){ if (m[g] && m[g][k]) d[g][k] = { g:+m[g][k].g || 0, k:(m[g][k].k === '' || m[g][k].k == null) ? 1 : +m[g][k].k }; }); });
+  if (m.size) Object.keys(m.size).forEach(function(t){ d.size[t] = d.size[t] || {}; CHM_SIZE_P.forEach(function(p){ if (m.size[t] && Array.isArray(m.size[t][p])) d.size[t][p] = m.size[t][p].map(function(x){ return +x || 0; }); }); });
+  if (Array.isArray(m.boshi)) d.boshi = m.boshi.map(function(x){ return +x || 0; });
+  if (Array.isArray(m.chokoku)) d.chokoku = d.chokoku.map(function(r){ var o = m.chokoku.filter(function(x){ return x && x[0] === r[0]; })[0]; return o ? [r[0], r[1], r[2], +o[3] || 0, +o[4] || 0, (o[5] === '' || o[5] == null) ? 1 : +o[5]] : r; });
+  return d;
+}
+function _chmSale(o) { return Math.round((+o.g || 0) * (+o.k || 0)); }
+function _chmCho(key, kuro) { var r = (_chm || _chmDefault()).chokoku.filter(function(x){ return x[0] === key; })[0]; return r ? Math.round((kuro ? r[4] : r[3]) * r[5]) : 0; }
+function _chmLoad() {
+  if (_chm) return Promise.resolve(_chm);
+  try { var loc = JSON.parse(localStorage.getItem('chokoku_henkou_tanka') || 'null'); if (loc) _chm = _chmNorm(loc); } catch (e) {}
+  return downloadJsonFromFolderPassFromTekkyo(CHM_SP_DIR, CHM_SP_FILE).then(function(t) {
+    var d = JSON.parse(t); _chm = _chmNorm(d && d.master); _chmAt = (d && d.savedAt) || '';
+    _chmState = '☁ SharePoint の 共有の 単価（' + _chmAt.substring(0, 16).replace('T', ' ') + ' 保存）';
+    try { localStorage.setItem('chokoku_henkou_tanka', JSON.stringify(_chm)); } catch (e) {}
+    return _chm;
+  }, function(e) {
+    if (!_chm) _chm = _chmDefault();
+    _chmState = /itemNotFound|not found|404/i.test(String((e && e.message) || e)) ? '⚠ 共有の 単価は まだ ありません（初期値）。［💾 SP に 保存］で 全員の 共有に なります' : '⚠ SharePoint から 読めません（この 端末の 単価）';
+    return _chm;
+  });
+}
+// ［⚙ 単価・設定］の 窓
+function chmOpen() {
+  _chmLoad().then(function(M) {
+    var old = document.getElementById('chm-modal'); if (old) old.remove();
+    var E = _hakaSpecEsc;
+    var inp = function(path, v, w) { return '<input data-chm="' + path + '" value="' + E(v) + '" inputmode="decimal" style="width:' + (w || 70) + 'px;padding:2px 3px;margin:0 1px;border:1px solid #bbb;border-radius:4px;text-align:right;font-family:inherit;font-size:12px">'; };
+    var th = 'style="background:#f1f3f5;text-align:left;font-size:11.5px;padding:3px 6px;border:1px solid #dde"', td = 'style="padding:3px 6px;border:1px solid #dde;font-size:12px"';
+    var sale = function(path) { return '<td ' + td + ' data-chs="' + path + '" align="right"></td>'; };
+    var h = '<div style="font-size:12px;color:#555;margin-bottom:8px" id="chm-st">' + E(_chmState) + '</div>';
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">';
+    // 左：加工・作業・彫刻
+    h += '<div><div class="chm-h">削り・磨き（円／尺平方・100 円 切り上げ）</div><table style="border-collapse:collapse;width:100%"><tr><th ' + th + '></th><th ' + th + '>原価</th><th ' + th + '>係数</th><th ' + th + '>売値</th></tr>' +
+      [['kiri','切削'],['miga','磨き']].map(function(r){ var p = 'kakou.' + r[0]; return '<tr><td ' + td + '>' + r[1] + '</td><td ' + td + '>' + inp(p + '.g', M.kakou[r[0]].g) + '</td><td ' + td + '>' + inp(p + '.k', M.kakou[r[0]].k, 46) + '</td>' + sale(p) + '</tr>'; }).join('') + '</table>';
+    h += '<div class="chm-h">作業（1 式）</div><table style="border-collapse:collapse;width:100%"><tr><th ' + th + '></th><th ' + th + '>原価</th><th ' + th + '>係数</th><th ' + th + '>売値</th></tr>' +
+      [['toriSao','取外再据付（竿のみ）'],['toriHoka','取外再据付（それ以外）'],['unchin','工場 輸送費']].map(function(r){ var p = 'sagyo.' + r[0]; return '<tr><td ' + td + '>' + r[1] + '</td><td ' + td + '>' + inp(p + '.g', M.sagyo[r[0]].g) + '</td><td ' + td + '>' + inp(p + '.k', M.sagyo[r[0]].k, 46) + '</td>' + sale(p) + '</tr>'; }).join('') + '</table>';
+    h += '<div class="chm-h">大きさの ない 部材の 磨き（1 面）</div><table style="border-collapse:collapse;width:100%"><tr><th ' + th + '></th><th ' + th + '>原価</th><th ' + th + '>係数</th><th ' + th + '>売値</th></tr>' +
+      Object.keys(M.ittei).map(function(n){ var p = 'ittei.' + n; return '<tr><td ' + td + '>' + n + '</td><td ' + td + '>' + inp(p + '.g', M.ittei[n].g) + '</td><td ' + td + '>' + inp(p + '.k', M.ittei[n].k, 46) + '</td>' + sale(p) + '</tr>'; }).join('') + '</table></div>';
+    h += '<div><div class="chm-h">彫刻（原価 白／黒）</div><table style="border-collapse:collapse;width:100%"><tr><th ' + th + '></th><th ' + th + '>白</th><th ' + th + '>黒</th><th ' + th + '>係数</th><th ' + th + '>売値 白／黒</th></tr>' +
+      M.chokoku.map(function(r, i){ var p = 'chokoku.' + i; return '<tr><td ' + td + '>' + E(r[1]) + '<span style="color:#888">／' + r[2] + '</span></td><td ' + td + '>' + inp(p + '.3', r[3], 64) + '</td><td ' + td + '>' + inp(p + '.4', r[4], 64) + '</td><td ' + td + '>' + inp(p + '.5', r[5], 40) + '</td>' + sale(p) + '</tr>'; }).join('') + '</table>';
+    h += '<div class="chm-h">部材の 大きさ（mm 高さ×幅×奥行・0＝未登録）</div><table style="border-collapse:collapse;width:100%"><tr><th ' + th + '>石塔の 種類</th>' + CHM_SIZE_P.map(function(p){ return '<th ' + th + '>' + p + '</th>'; }).join('') + '</tr>' +
+      CHM_TOU.map(function(t){ var s = M.size[t] || {}; return '<tr><td style="white-space:nowrap;padding:3px 6px;border:1px solid #dde;font-size:12px">' + t + '</td>' + CHM_SIZE_P.map(function(p){ var a = s[p] || [0,0,0]; return '<td style="white-space:nowrap;padding:2px 3px;border:1px solid #dde">' + [0,1,2].map(function(j){ return inp('size.' + t + '.' + p + '.' + j, a[j] || '', 34); }).join('') + '</td>'; }).join('') + '</tr>'; }).join('') +
+      '<tr><td ' + td + '>墓誌</td><td ' + td + ' colspan="4">' + [0,1,2].map(function(j){ return inp('boshi.' + j, M.boshi[j] || '', 46); }).join(' ') + '</td></tr></table></div>';
+    h += '</div><div style="font-size:11px;color:#777;margin-top:8px">売値＝原価×係数。見積書に 入れた あとは、ここを 変えても その 見積の 金額は 変わりません。</div>';
+    var m = document.createElement('div'); m.id = 'chm-modal';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(20,24,30,.55);z-index:10050;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px 0';
+    var bs = 'padding:6px 14px;border:none;border-radius:14px;cursor:pointer;font-size:12.5px;font-family:inherit;font-weight:600;color:#fff';
+    m.innerHTML = '<style>#chm-modal .chm-h{font-weight:700;color:#5a3a00;margin:10px 0 4px;font-size:12.5px}</style>' +
+      '<div style="background:#fff;border-radius:10px;padding:14px 16px;width:min(1100px,96vw);box-shadow:0 4px 18px rgba(0,0,0,.3)">' +
+      '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:15px">⚙ 彫刻変更の 単価・設定</b><span style="flex:1"></span>' +
+      '<button onclick="chmReset()" style="' + bs + ';background:#888">初期値に 戻す</button><button id="chm-save" onclick="chmSave()" style="' + bs + ';background:#1a5a9a">💾 SP に 保存（全員で 共有）</button>' +
+      '<button onclick="document.getElementById(\'chm-modal\').remove()" style="' + bs + ';background:#666">✕ 閉じる</button></div>' + h + '</div>';
+    document.body.appendChild(m);
+    m.addEventListener('input', function(e) {
+      var p = e.target.getAttribute('data-chm'); if (!p) return;
+      var ks = p.split('.'), o = _chm, last = ks.pop();
+      ks.forEach(function(k){ if (o[k] == null) o[k] = /^\d+$/.test(last) && ks.indexOf(k) === ks.length - 1 ? [0,0,0] : {}; o = o[k]; });
+      o[last] = e.target.value === '' ? 0 : +String(e.target.value).replace(/,/g, '') || 0;
+      _chmDirty = true; _chmRefreshSale();
+      var st = document.getElementById('chm-st'); if (st) st.textContent = '✏ 変えました（まだ 保存して いません）';
+    });
+    _chmRefreshSale();
+  });
+}
+var _chmDirty = false;
+function _chmRefreshSale() {
+  document.querySelectorAll('#chm-modal [data-chs]').forEach(function(el) {
+    var p = el.getAttribute('data-chs').split('.');
+    if (p[0] === 'chokoku') { var r = _chm.chokoku[+p[1]]; el.textContent = Math.round(r[3] * r[5]).toLocaleString() + '／' + Math.round(r[4] * r[5]).toLocaleString(); }
+    else el.textContent = _chmSale(_chm[p[0]][p[1]]).toLocaleString();
+  });
+}
+function chmSave() {
+  try { localStorage.setItem('chokoku_henkou_tanka', JSON.stringify(_chm)); } catch (e) {}
+  var btn = document.getElementById('chm-save'); if (btn) { btn.disabled = true; btn.textContent = '⏳ 保存中…'; }
+  var st = document.getElementById('chm-st');
+  downloadJsonFromFolderPassFromTekkyo(CHM_SP_DIR, CHM_SP_FILE).then(function(t){ try { return JSON.parse(t); } catch (e) { return null; } }, function(){ return null; }).then(function(cur) {
+    if (cur && (cur.savedAt || '') !== _chmAt && !confirm('この 窓を 開いた あとに ほかの 人が 単価を 保存しています（' + String(cur.savedAt || '').substring(0, 16).replace('T', ' ') + '）。この 窓の 単価で 上書きしますか？')) return 'skip';
+    var at = new Date().toISOString();
+    return uploadJsonToFolderPassFromTekkyo(JSON.stringify({ v:1, savedAt:at, master:_chm }, null, 1), CHM_SP_FILE, CHM_SP_DIR).then(function(){ _chmAt = at; _chmDirty = false; return 'ok'; });
+  }).then(function(r) {
+    if (r === 'ok') { _chmState = '☁ SharePoint の 共有の 単価（' + _chmAt.substring(0, 16).replace('T', ' ') + ' 保存）'; if (st) st.textContent = '✅ SharePoint に 保存しました。全員 この 単価に なります'; }
+    else if (st) st.textContent = '⚠ 保存を やめました';
+  }).catch(function(e) { if (st) st.textContent = '⚠ SharePoint に 保存できませんでした（' + ((e && e.message) || e) + '）。この 端末には 覚えました'; })
+    .then(function(){ var b = document.getElementById('chm-save'); if (b) { b.disabled = false; b.textContent = '💾 SP に 保存（全員で 共有）'; } });
+}
+function chmReset() {
+  if (!confirm('単価・設定を 初期値に 戻します（全員に 効かせるには このあと［💾 SP に 保存］）。よろしいですか？')) return;
+  _chm = _chmDefault(); _chmDirty = true;
+  document.getElementById('chm-modal').remove(); chmOpen();
+}
+// 面積（尺平方）
+function _chmShaku(a, b) { return (+a || 0) * (+b || 0) / 303 / 303; }
+function _chmUp100(x) { return Math.ceil(Math.round(x * 1000) / 1000 / 100) * 100; }
+// 部材の 大きさ [高さ, 幅, 奥行]（無ければ null）
+function _chmSize(tou, n) {
+  if (n === '墓誌') return (_chm.boshi && _chm.boshi[0] && _chm.boshi[1]) ? _chm.boshi : null;
+  var s = (_chm.size[tou] || {})[n];
+  return (s && s[0] && s[1]) ? s : null;
+}
+// 面の 面積（尺平方）。null＝出せない
+function _chmMenArea(sz, men) {
+  if (!sz) return null;
+  var H = +sz[0], W = +sz[1], D = +sz[2] || +sz[1];
+  if (men === '正面' || men === '裏面') return _chmShaku(H, W);
+  if (men === '右面' || men === '左面') return _chmShaku(H, D);
+  if (men === '天面') return _chmShaku(W, D);
+  if (men === '全面') return (H * W * 2 + H * D * 2 + W * D) / 303 / 303;   // Excel の 全面磨き（4 側面＋天）
+  return null;
+}
+// 彫刻変更の 部材加工 → 見積の 明細（{name, qty, unit, price}）
+function _chmItems(spec, kuro) {
+  var list = Array.isArray(spec['部材加工']) ? spec['部材加工'] : [];
+  var tou = spec['石塔の種類'] || '';
+  var kakouL = [], chokuL = [], used = {};
+  var mm = function(sz, men) { var H = sz[0], W = sz[1], D = sz[2] || sz[1]; return men === '右面' || men === '左面' ? H + '×' + D : men === '天面' ? W + '×' + D : H + '×' + W; };
+  CHOKOKU_HENKOU_BUZAI.forEach(function(b) {
+    var it = _chkFind(list, b.n); if (!it) return;
+    var nm = b.free ? (it.nm || 'その他') : b.n;
+    var men = it.men || {}, ire = it.ire || {}, oc = it.oc || {}, shin = it.shin || {};
+    b.men.forEach(function(m) {
+      var f = m[0], cur = men[f] || '', sh = !!shin[f] && f !== '天面';
+      if (cur && cur !== CHK_X) used[b.n] = true;
+      if (sh) used[b.n] = true;
+      // ── 加工
+      if (cur && cur !== CHK_X) {
+        var sz = _chmSize(tou, b.n), area = _chmMenArea(sz, f);
+        var kiri = cur === CHK_K, miga = cur !== 'その他';
+        if (cur === 'その他') kakouL.push({ name:'　' + nm + ' ' + f + ' ' + (oc[f] || 'その他の 加工'), qty:1, unit:'式', price:'' });
+        else if (area != null) {
+          if (kiri) kakouL.push({ name:'　' + nm + ' ' + f + ' 削り加工', qty:1, unit:'式', price:_chmUp100(area * _chmSale(_chm.kakou.kiri)), calc: mm(sz, f) + '＝' + area.toFixed(2) + '尺²' });
+          kakouL.push({ name:'　' + nm + ' ' + f + ' 磨き加工' + (/文字消し/.test(cur) && !kiri ? '（文字消し）' : /文字残し/.test(cur) ? '（文字残し）' : f === '全面' ? '（全面）' : ''), qty:1, unit:'式', price:_chmUp100(area * _chmSale(_chm.kakou.miga)) });
+        } else {
+          var fx = _chm.ittei[b.n === '切出水鉢' ? '切出水鉢' : b.n];
+          if (kiri) kakouL.push({ name:'　' + nm + ' ' + f + ' 削り加工', qty:1, unit:'式', price:'' });
+          kakouL.push({ name:'　' + nm + ' ' + f + ' 磨き加工' + (/文字消し/.test(cur) && !kiri ? '（文字消し）' : /文字残し/.test(cur) ? '（文字残し）' : ''), qty:1, unit:'式', price: fx ? _chmSale(fx) : '' });
+        }
+      }
+      // ── 彫刻（文字消し か 新彫刻 の 面）
+      if (_chkIsKeshi(cur) || sh) {
+        ((ire[f] || {}).rows || []).forEach(function(r) {
+          if (!r || !r.v) return;
+          var head = '　' + nm + ' ' + f + ' ';
+          var kz = Math.max(1, +r.kazu || 1);
+          if (r.v === '戒名') chokuL.push({ name:head + '戒名彫刻', qty:+r.kai || 1, unit:'行', price:_chmCho('kaimyo', kuro) });
+          else if (r.v === '施主名・建立日') chokuL.push({ name:head + '施主名・建立日', qty:1, unit:'面', price:_chmCho('sesyu', kuro) });
+          else if (r.v === '正面文字') {
+            chokuL.push({ name:head + '文字彫刻' + (r.c ? '「' + r.c + '」' : '') + (r.hori === 'スジ彫' ? '（スジ彫）' : ''), qty:1, unit:'式', price:_chmCho('shomen', kuro) });
+            if (r.hori === 'サライ') chokuL.push({ name:head + 'サライ処理', qty:1, unit:'式', price:_chmCho('sarai', kuro) });
+          }
+          else if (r.v === '家名') chokuL.push({ name:head + '家名' + (r.hori ? '（' + r.hori + '）' : ''), qty:kz, unit:'個', price:_chmCho(r.hori === '浮彫' ? 'kameiU' : 'kamei', kuro) });
+          else if (r.v === '家紋') chokuL.push({ name:head + '家紋', qty:kz, unit:'個', price:_chmCho(b.n === '上台' ? 'kamon' : b.n === '花立' ? 'kamonH' : (b.n === '水鉢' || b.n === '切出水鉢') ? 'kamonM' : 'kamonX', kuro) });
+          else chokuL.push({ name:head + (r.c || r.v), qty:1, unit:'式', price:'' });
+        });
+      }
+    });
+  });
+  var out = [], keys = Object.keys(used), n = 0;
+  var sec = function(t, arr) { if (!arr.length) return; out.push({ name:(++n) + '、' + t, qty:'', unit:'', price:'' }); arr.forEach(function(x){ out.push(x); }); };
+  if (keys.length) {
+    var saoOnly = keys.length === 1 && keys[0] === '竿石';
+    sec('石塔 取外再据付作業費', [{ name:'　' + (saoOnly ? '竿石のみ' : '取外・再据付'), qty:1, unit:'式', price:_chmSale(saoOnly ? _chm.sagyo.toriSao : _chm.sagyo.toriHoka) }]);
+    sec('工場 輸送費（往復）', [{ name:'　運搬', qty:1, unit:'式', price:_chmSale(_chm.sagyo.unchin) }]);
+  }
+  sec('石材加工費', kakouL);
+  sec('彫刻', chokuL);
+  return out.map(function(x){ return { name:x.name, qty:x.qty, unit:x.unit, price:x.price }; });
+}
+// ［💴 見積を 作る］：石の 色を 聞いて 明細を 作り 見積書（mitsumori）で 開く
+function chkMitsumoriOpen() {
+  var d = currentItem; if (!d) return;
+  var spec = (_hakaSpecData || {})['彫刻変更'] || {};
+  if (!Array.isArray(spec['部材加工']) || !spec['部材加工'].length) { showSaveToast(false, '先に 対象部材と 面ごとの 加工を 選んで ください'); return; }
+  _chmLoad().then(function() {
+    var old = document.getElementById('chm-ask'); if (old) old.remove();
+    var last = localStorage.getItem('chm_iro') || '白';
+    var m = document.createElement('div'); m.id = 'chm-ask';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(20,24,30,.45);z-index:10050;display:flex;align-items:center;justify-content:center';
+    var bs = 'padding:6px 16px;border:none;border-radius:14px;cursor:pointer;font-size:13px;font-family:inherit;font-weight:600;color:#fff';
+    m.innerHTML = '<div style="background:#fff;border-radius:10px;padding:16px 20px;min-width:320px;box-shadow:0 4px 18px rgba(0,0,0,.3)">' +
+      '<b style="font-size:15px">💴 見積を 作る</b>' +
+      '<div style="margin:12px 0 6px;font-size:13px">石の 色（彫刻の 単価）</div>' +
+      ['白','黒'].map(function(c){ return '<label style="margin-right:14px;font-size:14px;cursor:pointer"><input type="radio" name="chm-iro" value="' + c + '"' + (c === last ? ' checked' : '') + '> ' + c + '</label>'; }).join('') +
+      '<div style="font-size:11.5px;color:#777;margin-top:8px">石塔の 種類：' + _hakaSpecEsc(spec['石塔の種類'] || '（未選択＝大きさが 出ません）') + '<br>' + _hakaSpecEsc(_chmState) + '</div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button onclick="document.getElementById(\'chm-ask\').remove()" style="' + bs + ';background:#888">やめる</button>' +
+      '<button onclick="_chkMitsumoriGo()" style="' + bs + ';background:#5a3a00">見積書を 開く</button></div></div>';
+    document.body.appendChild(m);
+  });
+}
+function _chkMitsumoriGo() {
+  var r = document.querySelector('#chm-ask input[name=chm-iro]:checked'), iro = r ? r.value : '白';
+  try { localStorage.setItem('chm_iro', iro); } catch (e) {}
+  var ask = document.getElementById('chm-ask'); if (ask) ask.remove();
+  var d = currentItem, spec = (_hakaSpecData || {})['彫刻変更'] || {};
+  var items = _chmItems(spec, iro === '黒');
+  var ie = function (s) { s = String(s || '').trim(); return (!s || /家$/.test(s)) ? s : s + '家'; };
+  var data = { cust: d['Customers'] || '', place: [d['Temples'] || '', ie(d['HakaName'])].filter(Boolean).join('　'), hon:'様',
+    folderPass: _getItemFolderPath(d), items: items, gcat:'墓石修繕', subj:'墓石 彫刻変更' };
+  var name = 'mt_k_' + String(d['id'] || d['ID'] || 'x').replace(/[^A-Za-z0-9_-]/g, '');
+  var w0 = _mtWins[name];
+  if (w0 && !w0.closed) {
+    if (!confirm('この 案件の 見積書が もう 開いて います。閉じて、彫刻変更から 作り直した 明細で 開き直しますか？')) { try { w0.focus(); } catch (e) {} return; }
+    try { w0.close(); } catch (e) {}
+  }
+  try { sessionStorage.setItem('mitsumoriFrom', JSON.stringify(data)); } catch (e) {}
+  var w = window.open('mitsumori.html', name, 'width=1500,height=950,scrollbars=yes,resizable=yes');
+  if (!w) { showSaveToast(false, 'ポップアップがブロックされました。ブラウザの許可設定を確認してください'); return; }
+  _mtWins[name] = w;
+  try { w.focus(); } catch (e) {}
+}
+
 // ----- ファイル単位ステータス（写真・図面タブ） -----
 function _hakaSpecGetFileStatus(cat, fileName) {
   if (!_hakaSpecData || !_hakaSpecData.fileStatus) return 'undecided';
@@ -17669,7 +17919,9 @@ function renderHakaSpecCategoryBlock(cat, catData, isPrimary) {
     : '<button onclick="removeHakaSpecCategory(\'' + catJs + '\')" style="margin-left:auto;background:rgba(255,255,255,0.25);color:#fff;border:1px solid rgba(255,255,255,0.5);border-radius:12px;padding:2px 10px;cursor:pointer;font-size:11px;font-family:inherit">× 削除</button>';
 
   var tekkyoBtn = '';   // 撤去の 見積請求書作成は 資料作成タブの 帳票類 へ移した（v1.9.478）
-  if (cat === '彫刻変更') tekkyoBtn = '<button onclick="chkSijishoOpen()" style="padding:3px 12px;background:rgba(255,255,255,0.25);color:#fff;border:1px solid rgba(255,255,255,0.5);border-radius:12px;cursor:pointer;font-size:11px;font-family:inherit;font-weight:600">📄 彫刻業者への 指示書</button>';   // v1.9.714
+  if (cat === '彫刻変更') tekkyoBtn = '<button onclick="chkSijishoOpen()" style="padding:3px 12px;background:rgba(255,255,255,0.25);color:#fff;border:1px solid rgba(255,255,255,0.5);border-radius:12px;cursor:pointer;font-size:11px;font-family:inherit;font-weight:600">📄 彫刻業者への 指示書</button>' +
+    '<button onclick="chkMitsumoriOpen()" style="padding:3px 12px;background:rgba(255,255,255,0.25);color:#fff;border:1px solid rgba(255,255,255,0.5);border-radius:12px;cursor:pointer;font-size:11px;font-family:inherit;font-weight:600">💴 見積を 作る</button>' +
+    '<button onclick="chmOpen()" title="彫刻変更の 単価・設定（全員で 共有）" style="padding:3px 10px;background:rgba(255,255,255,0.12);color:#fff;border:1px solid rgba(255,255,255,0.4);border-radius:12px;cursor:pointer;font-size:11px;font-family:inherit">⚙ 単価・設定</button>';   // v1.9.714・v1.9.715
 
   var gcalBtnKj = (cat === '納骨（お骨出し）')
     ? '<button onclick="kjNokGcalRegister()" style="margin-left:auto;padding:3px 12px;background:rgba(255,255,255,0.25);color:#fff;border:1px solid rgba(255,255,255,0.5);border-radius:12px;cursor:pointer;font-size:11px;font-family:inherit;font-weight:600">📅 カレンダー登録／更新</button>' +

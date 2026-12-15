@@ -641,6 +641,30 @@ function kmScaleViews(es, b, k){ if (!(BM && BM.active && BM.km) || !KMED) retur
   kmRegen(pg); D = pg.doc; kmSaveEd(); ST.sel.clear(); ST.dsel.clear(); ST.selDim = null;
   var ks = {}; vs.forEach(function(v){ ks[Math.round(pg.vw[v].k * 10) / 10] = 1; });
   return '図を ' + (Math.round(k * 10000) / 10000) + ' 倍に しました（寸法は 実寸の まま・縮尺 1/' + Object.keys(ks).join('・1/') + '）'; }
+// 左の［尺度］を 押すと 縮尺の 一覧（v0.9.223・本人「尺度を クリックすると ダウンリストで 選んだ 方が いい。配置で あれば すべて 同じ 尺度」）：
+//   選ぶと この ページの 図（斜めの 絵 以外。斜めの 絵 だけの ページは その 絵）を ぜんぶ その 縮尺に。並びは 図の 左上を 基準に そのまま 広げる／縮める
+function kmScaleVids(pg){ var all = Object.keys(pg.vw || {}), non = all.filter(function(v){ return !/\/iso$/.test(v); }); return non.length ? non : all; }
+function kmScaleNow(pg){ var ks = {}; kmScaleVids(pg).forEach(function(v){ ks[Math.round(pg.vw[v].k * 10) / 10] = 1; }); var L = Object.keys(ks); return L.length === 1 ? +L[0] : null; }
+function kmScaleMenu(btn){ if (!(BM && BM.active && BM.km) || !KMED) return false; var pg = BM.pages[BM.cur]; if (!pg || !pg.vw || !kmScaleVids(pg).length) return false;
+  var old = document.getElementById('kmScMenu'); if (old) { old.remove(); return true; }
+  var r = btn.getBoundingClientRect(), cur = kmScaleNow(pg), m = document.createElement('div'); m.id = 'kmScMenu';
+  m.style.cssText = 'position:fixed;z-index:9999;left:' + (r.right + 4) + 'px;top:' + r.top + 'px;background:#fff;border:1px solid #889;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.25);padding:6px;font-size:13px;min-width:150px';
+  var h = document.createElement('div'); h.textContent = '縮尺（この ページの 図 ぜんぶ）'; h.style.cssText = 'font-weight:bold;padding:2px 4px 6px;color:#334'; m.appendChild(h);
+  var add = function(txt, on, fn, st){ var b = document.createElement('div'); b.textContent = txt; b.style.cssText = 'padding:5px 10px;cursor:pointer;border-radius:4px;' + (on ? 'background:#1f4e8c;color:#fff;font-weight:bold;' : '') + (st || '');
+    b.onmouseenter = function(){ if (!on) b.style.background = '#e8eef8'; }; b.onmouseleave = function(){ if (!on) b.style.background = ''; }; b.onclick = function(ev){ ev.stopPropagation(); m.remove(); fn(); }; m.appendChild(b); };
+  KM_SC.forEach(function(n){ add('1/' + n, cur === n, function(){ setMsg(kmSetScale(n)); }); });
+  add('選んだ ものを 倍率で（SC）', false, function(){ scStart(); }, 'border-top:1px solid #dde;margin-top:4px;color:#556;font-size:12px');
+  document.body.appendChild(m);
+  setTimeout(function(){ var off = function(ev){ if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('mousedown', off, true); } }; document.addEventListener('mousedown', off, true); }, 0);
+  return true; }
+function kmSetScale(n){ var pg = BM.pages[BM.cur], vids = kmScaleVids(pg); if (!vids.length || !(n > 0)) return '';
+  kmHarvest(pg); pushUndo(); KMED.vs = KMED.vs || {}; KMED.vm = KMED.vm || {};
+  var ax = Infinity, ay = -Infinity; vids.forEach(function(v){ var b = pg.vw[v].bb; ax = Math.min(ax, b.x0); ay = Math.max(ay, b.y1); });   // 図の 左上（ページ y 上）
+  vids.forEach(function(vid){ var V = pg.vw[vid], f0 = KMED.vs[vid] || 1, nGen = V.k * f0, f = nGen / n, q = f / f0, cc = V.f.C, om = KMED.vm[vid] || [0, 0], cg = [cc[0] - om[0], cc[1] - om[1]];
+    var cn = [ax + q * (cc[0] - ax), ay + q * (cc[1] - ay)], nv = [cn[0] - cg[0], cn[1] - cg[1]];
+    if (Math.abs(f - 1) < 1e-6) delete KMED.vs[vid]; else KMED.vs[vid] = f; if (Math.hypot(nv[0], nv[1]) < 1e-6) delete KMED.vm[vid]; else KMED.vm[vid] = nv; });
+  kmRegen(pg); D = pg.doc; kmSaveEd(); ST.sel.clear(); ST.dsel.clear(); ST.selDim = null; changed();
+  return '縮尺を 1/' + n + ' に しました（寸法は 実寸の まま）'; }
 // 元に 戻す（Ctrl+Z）で 図ごとの 倍率も 戻す：倍率が ちがえば その 時の 倍率で ページを 作り直す（v0.9.222）
 function kmKv(){ return JSON.stringify({ vs:KMED.vs || {}, vm:KMED.vm || {} }); }
 function kmKvRestore(kv){ if (!(BM && BM.active && BM.km) || !KMED || !kv) return false; var o = JSON.parse(kv), cur = JSON.parse(kmKv());

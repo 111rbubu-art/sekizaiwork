@@ -435,7 +435,7 @@ function kmSheetPut(o, pg, g, X, B){
     ken:info.name || pay.name || '', zu:'加工図面（' + B.title + '）', scale:'1/' + n, date:pay.date || '' };
   var dc = sheetDeco(S0.paper, inf);
   dc.lines.forEach(function(l){ kL(o, [X + l[0], l[1]], [X + l[2], l[3]], null, false, '枠'); });
-  dc.texts.forEach(function(t){ kT(o, X + t.x, t.y, t.s, t.h, { ha:t.ha || 0, layer:'枠' }); });
+  dc.texts.forEach(function(t){ kT(o, X + t.x, t.y, t.s, t.h, { ha:t.ha || 0, layer:'枠', aid:t.s === inf.scale ? vid + '/scale' : null }); });   // 縮尺の 字に 名前（［尺度］の 一覧で 書き換える・v0.9.224）
   if (S0.paper === 'A4h' && !X) kL(o, [148.5, 0], [148.5, 210], null, false, '枠');
   if (S0.diff.length) { var lockOnly = S0.diff.every(function(d){ return d.lock; });   // 大きさ違いを 赤で（印刷にも 出す。工場へ 黙って 出さない）
     var wt = (lockOnly ? '🔒 加工図面の 鍵の 大きさ：' : '⚠ 大きさ違い：この 図は ') + S0.wdh.map(kmR).join('×') + (lockOnly ? '' : ' で かいた 図') + '　' + kmDiffTxt(S0);
@@ -618,15 +618,20 @@ function kmScaleApply(pg, o){ var VS = KMED.vs || {}, any = false;
     var V = pg.vw[vid], c = V.f.C.slice(), S = function(q){ return P(c[0] + (q.x - c[0]) * f, c[1] + (q.y - c[1]) * f); }, Sa = function(q){ return [c[0] + (q[0] - c[0]) * f, c[1] + (q[1] - c[1]) * f]; };
     // 図の 外の 文字（図の 名前 など）は 図の 縁から の 離れを そのまま（図と いっしょに 大きく 離れて 紙から 出ない ように）
     var b0 = V.bb, nb0 = Sa([b0.x0, b0.y0]), nb1 = Sa([b0.x1, b0.y1]), T = function(q){ var r = S(q), x = q.x < b0.x0 ? nb0[0] - (b0.x0 - q.x) : q.x > b0.x1 ? nb1[0] + (q.x - b0.x1) : r.x, y = q.y < b0.y0 ? nb0[1] - (b0.y0 - q.y) : q.y > b0.y1 ? nb1[1] + (q.y - b0.y1) : r.y; return P(x, y); };
-    o.ents.forEach(function(e){ if (e.vid !== vid) return; if (e.t === 'text') { e.p = T(e.p); return; } ['a', 'b', 'c', 'p'].forEach(function(k){ if (e[k]) e[k] = S(e[k]); }); if (e.v) e.v = e.v.map(function(q){ var r = S(q); return { x:r.x, y:r.y, b:q.b || 0 }; }); if (e.r != null && e.t !== 'text') e.r *= f; });
+    o.ents.forEach(function(e){ if (e.vid !== vid || e.kiso) return; if (e.t === 'text') { e.p = T(e.p); return; } ['a', 'b', 'c', 'p'].forEach(function(k){ if (e[k]) e[k] = S(e[k]); }); if (e.v) e.v = e.v.map(function(q){ var r = S(q); return { x:r.x, y:r.y, b:q.b || 0 }; }); if (e.r != null && e.t !== 'text') e.r *= f; });
     // 寸法：測る 点は 図と いっしょに、寸法線の 離れ（紙の mm）は そのまま
-    o.dims.forEach(function(d){ if (d.vid !== vid) return; var m0 = P((d.a.x + d.b.x) / 2, (d.a.y + d.b.y) / 2), rel = [d.off.x - m0.x, d.off.y - m0.y]; d.a = S(d.a); d.b = S(d.b);
+    o.dims.forEach(function(d){ if (d.vid !== vid || d.kiso) return; var m0 = P((d.a.x + d.b.x) / 2, (d.a.y + d.b.y) / 2), rel = [d.off.x - m0.x, d.off.y - m0.y]; d.a = S(d.a); d.b = S(d.b);
       var m1 = P((d.a.x + d.b.x) / 2, (d.a.y + d.b.y) / 2); d.off = P(m1.x + rel[0], m1.y + rel[1]); d.k = (d.k || 1) / f; if (d.hw) { d.hw *= f; d.hh *= f; } });
     V.bb = (function(b){ var p0 = Sa([b.x0, b.y0]), p1 = Sa([b.x1, b.y1]); return { x0:p0[0], y0:p0[1], x1:p1[0], y1:p1[1] }; })(V.bb);
     Object.keys(V.f).forEach(function(nm){ V.f[nm] = Sa(V.f[nm]); }); V.k = V.k / f;
     pg.regions.forEach(function(r){ if (r.vid !== vid) return; var m = 12, p0 = Sa([r.x0 + m, r.y0 + m]), p1 = Sa([r.x1 - m, r.y1 - m]); r.x0 = p0[0] - m; r.y0 = p0[1] - m; r.x1 = p1[0] + m; r.y1 = p1[1] + m; r.k = r.k / f; }); });
+  if (!any) return;
+  // 部材の 図の 縮尺の 字（部品詳細図：…/ortho/scale・斜めの 絵 …/iso/scale・図枠 …/sk/scale）（v0.9.224）
+  var fk0 = function(k){ return String(Math.round(k * 10) / 10); };
+  Object.keys(pg.vw).forEach(function(vid){ if (!(VS[vid] > 0)) return; var T0 = vid.slice(0, vid.lastIndexOf('/'));
+    o.ents.forEach(function(e){ if (e.t !== 'text' || !(e.aid === vid + '/scale' || e.aid === T0 + '/ortho/scale')) return; e.s = String(e.s).replace(/1\/[0-9.]+/, '1/' + fk0(pg.vw[vid].k)); }); });
   // 縮尺の 字も 書き換える（図ごとに ちがえば 図の 名前つき）
-  var sl = any && o.ents.filter(function(e){ return e.aid === pg.key + '/scale'; })[0]; if (!sl) return;
+  var sl = o.ents.filter(function(e){ return e.aid === pg.key + '/scale'; })[0]; if (!sl) return;
   var NM = { 'site/plan':'平面', 'site/front':'正面', 'site/right':'右側面', 'site/iso':'斜め' }, fk = function(k){ return String(Math.round(k * 10) / 10); };
   var L = pg.regions.filter(function(r){ return r.vid && r.k > 0; }), ks = {}; L.forEach(function(r){ ks[fk(r.k)] = 1; });
   sl.s = Object.keys(ks).length === 1 ? '縮尺 1/' + Object.keys(ks)[0] : '縮尺 ' + L.map(function(r){ return (NM[r.vid] || r.vid) + ' 1/' + fk(r.k); }).join('・'); }
@@ -644,20 +649,24 @@ function kmScaleViews(es, b, k){ if (!(BM && BM.active && BM.km) || !KMED) retur
 // 左の［尺度］を 押すと 縮尺の 一覧（v0.9.223・本人「尺度を クリックすると ダウンリストで 選んだ 方が いい。配置で あれば すべて 同じ 尺度」）：
 //   選ぶと この ページの 図（斜めの 絵 以外。斜めの 絵 だけの ページは その 絵）を ぜんぶ その 縮尺に。並びは 図の 左上を 基準に そのまま 広げる／縮める
 function kmScaleVids(pg){ var all = Object.keys(pg.vw || {}), non = all.filter(function(v){ return !/\/iso$/.test(v); }); return non.length ? non : all; }
-function kmScaleNow(pg){ var ks = {}; kmScaleVids(pg).forEach(function(v){ ks[Math.round(pg.vw[v].k * 10) / 10] = 1; }); var L = Object.keys(ks); return L.length === 1 ? +L[0] : null; }
-function kmScaleMenu(btn){ if (!(BM && BM.active && BM.km) || !KMED) return false; var pg = BM.pages[BM.cur]; if (!pg || !pg.vw || !kmScaleVids(pg).length) return false;
+// 縮尺の まとまり：配置図・加工指示図は ページ 1 つ、部品詳細図は 部材ごと（斜めの 絵 …/iso は 別）
+function kmScaleGroups(pg){ var vids = kmScaleVids(pg); if (!vids.length) return [];
+  if (pg.gen !== 'detail' || !pg.groups) return [{ name:'', vids:vids }];
+  return pg.groups.map(function(g){ return { name:g.no + '. ' + g.name, vids:vids.filter(function(v){ return v.indexOf(g.type + '/') === 0; }) }; }).filter(function(G){ return G.vids.length; }); }
+function kmScaleNow(pg, vids){ var ks = {}; vids.forEach(function(v){ ks[Math.round(pg.vw[v].k * 10) / 10] = 1; }); var L = Object.keys(ks); return L.length === 1 ? +L[0] : null; }
+function kmScaleMenu(btn){ if (!(BM && BM.active && BM.km) || !KMED) return false; var pg = BM.pages[BM.cur]; if (!pg || !pg.vw) return false; var GS = kmScaleGroups(pg); if (!GS.length) return false;
   var old = document.getElementById('kmScMenu'); if (old) { old.remove(); return true; }
-  var r = btn.getBoundingClientRect(), cur = kmScaleNow(pg), m = document.createElement('div'); m.id = 'kmScMenu';
-  m.style.cssText = 'position:fixed;z-index:9999;left:' + (r.right + 4) + 'px;top:' + r.top + 'px;background:#fff;border:1px solid #889;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.25);padding:6px;font-size:13px;min-width:150px';
-  var h = document.createElement('div'); h.textContent = '縮尺（この ページの 図 ぜんぶ）'; h.style.cssText = 'font-weight:bold;padding:2px 4px 6px;color:#334'; m.appendChild(h);
+  var r = btn.getBoundingClientRect(), m = document.createElement('div'); m.id = 'kmScMenu';
+  m.style.cssText = 'position:fixed;z-index:9999;left:' + (r.right + 4) + 'px;top:' + Math.max(4, Math.min(r.top, innerHeight - 40 - GS.length * 330)) + 'px;background:#fff;border:1px solid #889;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.25);padding:6px;font-size:13px;min-width:150px;max-height:' + (innerHeight - 8) + 'px;overflow:auto';
   var add = function(txt, on, fn, st){ var b = document.createElement('div'); b.textContent = txt; b.style.cssText = 'padding:5px 10px;cursor:pointer;border-radius:4px;' + (on ? 'background:#1f4e8c;color:#fff;font-weight:bold;' : '') + (st || '');
     b.onmouseenter = function(){ if (!on) b.style.background = '#e8eef8'; }; b.onmouseleave = function(){ if (!on) b.style.background = ''; }; b.onclick = function(ev){ ev.stopPropagation(); m.remove(); fn(); }; m.appendChild(b); };
-  KM_SC.forEach(function(n){ add('1/' + n, cur === n, function(){ setMsg(kmSetScale(n)); }); });
+  GS.forEach(function(G, gi){ var h = document.createElement('div'); h.textContent = GS.length > 1 ? '縮尺：' + G.name : '縮尺（この ページの 図 ぜんぶ）'; h.style.cssText = 'font-weight:bold;padding:' + (gi ? '8px' : '2px') + ' 4px 6px;color:#334' + (gi ? ';border-top:1px solid #dde' : ''); m.appendChild(h);
+    var cur = kmScaleNow(pg, G.vids), L = KM_SC.slice(); if (cur && L.indexOf(cur) < 0) { L.push(cur); L.sort(function(a, b){ return a - b; }); }   /* 今の 縮尺（マスターの 1/6 など）も 一覧に */ L.forEach(function(n){ add('1/' + n, cur === n, function(){ setMsg(kmSetScale(n, G.vids)); }); }); });
   add('選んだ ものを 倍率で（SC）', false, function(){ scStart(); }, 'border-top:1px solid #dde;margin-top:4px;color:#556;font-size:12px');
   document.body.appendChild(m);
   setTimeout(function(){ var off = function(ev){ if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('mousedown', off, true); } }; document.addEventListener('mousedown', off, true); }, 0);
   return true; }
-function kmSetScale(n){ var pg = BM.pages[BM.cur], vids = kmScaleVids(pg); if (!vids.length || !(n > 0)) return '';
+function kmSetScale(n, vids){ var pg = BM.pages[BM.cur]; vids = vids || kmScaleVids(pg); if (!vids.length || !(n > 0)) return '';
   kmHarvest(pg); pushUndo(); KMED.vs = KMED.vs || {}; KMED.vm = KMED.vm || {};
   var ax = Infinity, ay = -Infinity; vids.forEach(function(v){ var b = pg.vw[v].bb; ax = Math.min(ax, b.x0); ay = Math.max(ay, b.y1); });   // 図の 左上（ページ y 上）
   vids.forEach(function(vid){ var V = pg.vw[vid], f0 = KMED.vs[vid] || 1, nGen = V.k * f0, f = nGen / n, q = f / f0, cc = V.f.C, om = KMED.vm[vid] || [0, 0], cg = [cc[0] - om[0], cc[1] - om[1]];

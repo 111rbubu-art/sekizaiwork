@@ -342,11 +342,24 @@ var KM = (function(){
   function areaOfK(st, f){ return areaOf({ area:st && st[f] }); }
   function areaSub(st, p, boxes, gaps, ng, data){
     var mv = function(ks, dx, dz){ ks.forEach(function(k){ var b = boxes[k]; boxes[k] = { x0:r1(b.x0 + dx), y0:b.y0, z0:r1(b.z0 + dz), x1:r1(b.x1 + dx), y1:b.y1, z1:r1(b.z1 + dz) }; }); };
-    var T = areaOfK(st, 'areaT'), tk = T ? Object.keys(boxes).filter(function(k){ return p[k].visible !== false && tobaQ(p[k]); }) : [];
+    var T = areaOfK(st, 'areaT'), tv = data && (data.partsData.TOBA_VARIANTS || {})[st.sel && st.sel.toba];
+    // 塔婆建の セット（v0.8.299 本人「塔婆エリアへ 自動で 設置」）：手の 塔婆エリアが 無くても 外柵の 塔婆設置位置（自動の 塔婆エリア）へ
+    if (!T && tv && tv.set) { var wz = wakuOf(data, st, p, boxes), tz0 = wz && wz.tz; if (tz0 && tz0.D > 10) T = { x0:tz0.x0, x1:tz0.x1, z0:tz0.z0, z1:tz0.z1, D:tz0.D }; }
+    var tk = T ? Object.keys(boxes).filter(function(k){ return p[k].visible !== false && tobaQ(p[k]); }) : [];
+    // 塔婆建の セットの 塔婆柱は エリアの 奥行に 合わせて 120 まで 縮める（v0.8.299 本人「奥行 150 → 120 程度まで 自動変更」）。前後の 真ん中は そのまま（金具が 真ん中に 残る）
+    if (tk.length && tv && tv.set) { var tz0b = Infinity, tz1b = -Infinity; tk.forEach(function(k){ tz0b = Math.min(tz0b, boxes[k].z0); tz1b = Math.max(tz1b, boxes[k].z1); });
+      var over = r1(tz1b - tz0b - T.D);
+      if (over > 0.5) tk.forEach(function(k){ var q = p[k]; if (q.kind !== 'toba' || kanaQ(q)) return; var s = Math.min(over, Math.max(0, q.d - TOBA_DMIN)); if (!(s > 0.05)) return;
+        var b = boxes[k]; boxes[k] = { x0:b.x0, y0:b.y0, z0:r1(b.z0 + s / 2), x1:b.x1, y1:b.y1, z1:r1(b.z1 - s / 2) }; p[k] = Object.assign({}, q, { d:r1(q.d - s), offZ:r1((q.offZ || 0) + s / 2), tobaFit:r1(-s) }); }); }
     if (tk.length) { var x0 = Infinity, x1 = -Infinity, z0 = Infinity; tk.forEach(function(k){ var b = boxes[k]; x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); });
       // エリアの 後ろが 外柵の 石の 前の 面（例 腰石後）に そろう ときは 目地を あける（v0.8.270：自動の 塔婆エリア＝外柵の 塔婆設置位置を 直しても 塔婆柱が 6 mm 下がらない）
       var jb = Object.keys(boxes).some(function(k){ var c = boxes[k]; return p[k].visible !== false && p[k].grp === 'fence' && !tobaQ(p[k]) && !kanaQ(p[k]) && Math.abs(c.z1 - T.z0) < 1 && c.x1 > T.x0 && c.x0 < T.x1; }) ? jointOf(st).h : 0;
-      mv(tk, (T.x0 + T.x1) / 2 - (x0 + x1) / 2, T.z0 + jb - z0); }
+      mv(tk, (T.x0 + T.x1) / 2 - (x0 + x1) / 2, T.z0 + jb - z0);
+      // 塔婆建の セット：エリアの 下に 外柵の 石（腰石後 など）が あれば その 天端に のせる（無ければ セットの 高さの まま）
+      if (tv && tv.set) { var yb = null, y0 = Infinity; tk.forEach(function(k){ y0 = Math.min(y0, boxes[k].y0); });
+        Object.keys(boxes).forEach(function(k){ var c = boxes[k], q = p[k]; if (q.visible === false || q.grp !== 'fence' || tobaQ(q) || kanaQ(q)) return;
+          if (c.x1 > T.x0 + 1 && c.x0 < T.x1 - 1 && c.z1 > T.z0 + 1 && c.z0 < T.z1 - 1) yb = Math.max(yb == null ? -Infinity : yb, c.y1); });
+        if (yb != null && Math.abs(yb - y0) > 0.05) { var dy = r1(yb - y0); tk.forEach(function(k){ var c = boxes[k]; boxes[k] = Object.assign({}, c, { y0:r1(c.y0 + dy), y1:r1(c.y1 + dy) }); }); } } }
     var H = areaOfK(st, 'areaH'), hk = H ? (gaps || []).map(function(g){ return g.hk; }).concat(Object.keys(boxes).filter(function(k){ return p[k].role === '拝石' || /拝石(?!台)/.test(p[k].name || ''); })).filter(function(k){ return k && boxes[k] && p[k].visible !== false; })[0] : null;   // 中仕切の 無い お墓も 名前・役目で
     if (hk) {   // v0.8.251 本人「拝石エリアに 入れただけで 自動設置」：大きさも エリアの 間口・奥行に（高さは そのまま）
       var b = boxes[hk], sid = p[hk].setId || '';
@@ -636,6 +649,7 @@ var KM = (function(){
     B[k] = { x0:q.offX || 0, x1:(q.offX || 0) + q.w, y0:q.offY || 0, y1:(q.offY || 0) + q.h, z0:q.offZ || 0, z1:(q.offZ || 0) + q.d }; }); return B; }
   // 塔婆柱・塔婆立は 下の 面の 接着で 固定。横（左右・前後）の 目地は 見ない（v0.8.46 本人「下面は 有効、それ以外の 側面の 目地 6 mm は 対象外」）
   function kiseiQ(q){ var s = q && q.shape; return !!q && (BL_KISEI(q) || q.role === '香炉皿' || !!(s && s.kisei)); }   // 既製品（花立・香炉皿）
+  var TOBA_DMIN = 120;   // 塔婆建の 塔婆柱を 縮める 下限（v0.8.299）
   function tobaQ(q){ return !!q && /塔婆/.test(q.name || ''); }
   // 金具（L 金具など）は 目地の 対象外（石に じかに 付ける）。セットに 入れた 金具も（v0.8.94 本人「金具には 目地は 関係ありません」）
   function kanaQ(q){ var BL = typeof window !== 'undefined' && window.BL; if (BL && BL.isKana) return BL.isKana(q); var s = q && q.shape; return !!q && (!!q.kana || q.role === '金具' || !!(s && ((s.bolts && s.bolts.length) || s.role === '金具' || s.category === '金具')) || /金具/.test(q.name || '') || /金具/.test(s && s.name || '')); }   // 判定は buzai-lib.js の BL.isKana に 1 つ（v0.8.101）

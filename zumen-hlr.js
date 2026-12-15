@@ -79,7 +79,8 @@ function kmHlr(items, view, s, res){
       if (A < -1e-4 || B < -1e-4 || C < -1e-4) continue; var dd = A * d[0] + B * d[1] + C * d[2], ii = py * W + px; if (dd < Z[ii]) Z[ii] = dd; } });
   // 深さの ゆとり：1 画素（実寸で 1/(s・RES) mm）の 中でも 横向きに 近い 面は 深さが 大きく 変わる ので、画素の 大きさに 合わせて 広げる
   var tol = 1.5 + (d1 - d0) * 0.004 + 2 / (s * RES), vis = [], hid = [];
-  ed.forEach(function(e){ var L = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]); if (L < 0.08) return;
+  // 短い 辺も 捨てない（v0.9.221）：曲面の 輪郭は 細かい 辺の 続き。縮尺が 小さい（1/40）と 1 本が 紙で 0.08 mm 未満に なり、花立の 首などの 線が 消えて いた
+  ed.forEach(function(e){ var L = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]); if (L < 0.002) return;
     var n = Math.max(2, Math.ceil(L * RES / 1.5)), cur = null, cv = null, Q = [], VV = [];
     for (var i = 0; i <= n; i++) { var t = i / n, q = [e.a[0] + (e.b[0] - e.a[0]) * t, e.a[1] + (e.b[1] - e.a[1]) * t], d = e.a[2] + (e.b[2] - e.a[2]) * t;
       // まわり 3×3 の 深さで いちばん 奥の 次（2 番目）を 見る：三角の すき間の 1 画素（奥が 見える）で 隠れ線が 切れ切れに 見えない ように
@@ -94,7 +95,7 @@ function kmHlr(items, view, s, res){
     for (i = 0; i <= n; i++) { if (cur && VV[i] === cv) cur.b = Q[i]; else { if (cur) { (cv ? vis : hid).push(cur); runs++; } cur = { a:Q[i], b:Q[i] }; cv = VV[i]; } }
     if (cur) { if (!runs) cur.whole = 1; (cv ? vis : hid).push(cur); } });
   // 短い 切れ端は 捨てる（辺 まるごと 見える／隠れる 短い 辺は のこす）
-  var ok = function(g){ var l = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]); return l > 0.15 || (g.whole && l > 0.02); }, okV = function(g){ var l = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]); return l > 0.04; };
+  var ok = function(g){ var l = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]); return l > 0.15 || (g.whole && l > 0.02); }, okV = function(g){ var l = Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]); return l > 0.04 || (g.whole && l > 0.002); };
   return { vis:vis.filter(okV), hid:hid.filter(ok), u0:u0, u1:u1, v0:v0, v1:v1, Z:Z, X:X, Y:Y, W:W, H:H, P:Pf, s:s };
 }
 function kmSeen(r, p3){ var q = r.P(p3), u = q[0] * r.s, v = q[1] * r.s, px = Math.round(r.X([u, v])), py = Math.round(r.Y([u, v]));

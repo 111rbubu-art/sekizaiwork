@@ -90,7 +90,7 @@ var KM = (function(){
     { k:'tower', vt:'TOWER_VARIANTS', label:'石塔', grp:'tower' },
     { k:'fence', vt:'FENCE_VARIANTS', label:'外柵', grp:'fence' },
     { k:'boshi', vt:'BOSHI_VARIANTS', label:'墓誌', grp:'other' },
-    { k:'toba',  vt:'TOBA_VARIANTS',  label:'塔婆立', grp:'other' },
+    { k:'toba',  vt:'TOBA_VARIANTS',  label:'塔婆建', grp:'other' },   // 塔婆建の セット（塔婆柱＋塔婆金具）も ここ（v0.8.298）
     { k:'crypt', vt:'CRYPT_VARIANTS', label:'納骨室', grp:'crypt' }
   ];
   function variants(data, kind){ var K = KINDS.filter(function(x){ return x.k === kind; })[0]; return (data.partsData[K.vt] || {}); }
@@ -539,7 +539,7 @@ var KM = (function(){
         role:q.role || '', partId:q.partId || (q.part && q.part.id) || '', mirror:!!q.mirror, stone:q.stone || '', kakou:q.kakou || '', added:!!q.added, kumi:q.kumi || '', kname:q.kumi && S.kname ? S.kname[q.kumi] || '' : '', oya:q.oya || '', nochk:q.nochk != null ? q.nochk : '', jmode:q.jmode || '' };
       if (q.rot || q.tilt || q.roll) Object.assign(parts[q.key], { rot:+q.rot || 0, tilt:+q.tilt || 0, roll:+q.roll || 0, ow:q.ow, od:q.od });   // 回した・倒した 金具（v0.8.100）
     });
-    return { label:S.name, colorGroup:S.kind === 'fence' ? 'fence' : 'tower', parts:parts, set:{ id:S.id, stretch:S.stretch || null, version:S.version || 0, size:S.size, place:S.place || null, waku:S.waku || null, range:S.range || null, cons:S.cons || null, fit:S.kind === 'fence' ? normFit(S) : null } };
+    return { label:S.name, colorGroup:S.kind === 'fence' || S.kind === 'toba' ? 'fence' : 'tower', parts:parts, set:{ id:S.id, stretch:S.stretch || null, version:S.version || 0, size:S.size, place:S.place || null, waku:S.waku || null, range:S.range || null, cons:S.cons || null, fit:S.kind === 'fence' ? normFit(S) : null } };
   }
   // data に セットを 足した もの（元の data は 変えない）。位置の ルールは 基に した 種類（既定 和型 8 寸）の ものを 写す
   function addSets(data, sets){

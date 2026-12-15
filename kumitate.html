@@ -381,7 +381,7 @@ input.kmn{width:110px;text-align:left}
 <script src="buzai-lib.js?v=0.3.78"></script>
 <script src="zumen-hlr.js?v=0.9.221"></script>
 <script>
-var APP_VER = 'v0.8.298';
+var APP_VER = 'v0.8.299';
 // 部材の データ：見本（kumitate-data.js）か、読んだ 旧シミュレーターの 保存ファイル
 function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 // いっぱいの ときは 古い 案件の 下書きを 片づけて もう 1 回（v0.8.129）。それでも だめなら 1 回だけ 帯で 知らせる（前は 黙って 失敗）
@@ -4745,6 +4745,18 @@ function zmBuild(){
 // ST.zmKeep[k]＝［このまま］を 押した ときの 今の 中身の 印（同じ 変更なら もう 知らせない。また 変われば 知らせる）
 var ZM_PIN = !!(SKP && SKP.zumenize) && !SETEDIT, ZM_PEND = [];
 function zmEntSig(e){ return strSig(JSON.stringify(e)); }
+// 比べる ための 中身（v0.8.299）：2026-12-15 本人「加工図面タブを 開く たびに 11 件『モデルが 変わりました（形）』。変えて いないし 保存も して いる」
+//   ＝形の 写しに 読み込みの 状態（目次の 軽い 写し＝加工図面なし・__slim・__sk、SP から 読み直した 後＝加工図面あり・__sp）が 入り、開く たびに 印が ちがった。
+//   → 読み込みの 印（__ で 始まる。反転 __mirror・アンカー __anc は 形なので 残す）を 外し、どちらかに 加工図面（sketch）が 無ければ 加工図面は 比べない（版で 見る）。上の 段の 並びも そろえる
+function zmCmpE(e, noSk){ var c = {}; Object.keys(e).sort().forEach(function(f){ c[f] = e[f]; }); var sh = e.shape;
+  if (sh && typeof sh === 'object') { var o = {}; Object.keys(sh).sort().forEach(function(f){ if (f.indexOf('__') === 0 && f !== '__mirror' && f !== '__anc') return; if (noSk && f === 'sketch') return; o[f] = sh[f]; }); c.shape = o; }
+  return c; }
+function zmHasSk(e){ var sk = e && e.shape && e.shape.sketch; return !!(sk && sk.ents && sk.ents.length); }
+// 今の 写しが 加工図面を 外した 物（目次の 軽い 写し）で、覚えた 中身が 同じ 部材・同じ 版の 加工図面を 持つ ときは、その 加工図面を 使う（読み直す 前でも 図が 自動の 図に ならない）
+function zmSkFill(o, n){ if (zmHasSk(n) || !zmHasSk(o) || !n.shape || o.partId !== n.partId || +((o.shape || {}).version || 0) !== +(n.shape.version || 0)) return n;
+  var c = Object.assign({}, n); c.shape = Object.assign({}, n.shape, { sketch:o.shape.sketch }); return c; }
+function zmNoSk(o, n){ return !zmHasSk(o) || !zmHasSk(n); }
+function zmCSig(e, noSk){ return zmEntSig(zmCmpE(e, noSk)); }
 function zmNoBox(e){ var c = Object.assign({}, e); delete c.box; return c; }
 // 前の 中身（形・大きさ）を 今の 置き場所へ：左右・前後は まん中、高さは 下の 面を 今に そろえる（v0.8.161）
 function zmAtNow(o, n){ var a = o.box, b = n.box; if (!a || !b) return o; var c = Object.assign({}, o), dx = (b.x0 + b.x1 - a.x0 - a.x1) / 2, dz = (b.z0 + b.z1 - a.z0 - a.z1) / 2, dy = b.y0 - a.y0;
@@ -4762,27 +4774,29 @@ function zmWhy(o, n){ var ov = o.shape && o.shape.version, nv = n.shape && n.sha
   else if (JSON.stringify(o.box) !== JSON.stringify(n.box)) out.push('位置');
   if (o.stone !== n.stone || o.skey !== n.skey) out.push('石種');
   if (o.fin !== n.fin || o.kakou !== n.kakou) out.push('仕上げ・書き込み');
-  if (!ms && !out.length && JSON.stringify(o.shape) !== JSON.stringify(n.shape)) out.push('形');
+  if (!ms && !out.length && zmCSig({ shape:o.shape }, zmNoSk(o, n)) !== zmCSig({ shape:n.shape }, zmNoSk(o, n))) out.push('形');
   if (!ms && !out.length) out.push('そのほか');
   return { kind:ms ? 'master' : 'model', s:(ms ? 'マスターの 加工図面 版 ' + ov + ' → ' + nv : '') + (ms && out.length ? '・' : '') + out.join('・') }; }
 function zmPin(cur){ var first = !ST.zmUsed, chg = false, use = {}, list = []; if (first) { ST.zmUsed = {}; chg = true; } ST.zmKeep = ST.zmKeep || {};
   Object.keys(cur).forEach(function(k){ var n = cur[k], o = first ? null : zmUsedGet(k);
     if (!o || n.kana) { if (!o || zmEntSig(o) !== zmEntSig(n)) { zmUsedSet(k, n); chg = true; } return; }   // 初めての 部材・金具（図に 出ない）は そのまま 使う
-    var ns = zmEntSig(n); if (zmEntSig(o) === ns) { if (ST.zmKeep[k]) { delete ST.zmKeep[k]; chg = true; } return; }
+    var nf = zmSkFill(o, n); if (nf !== n) { n = nf; use[k] = n; }
+    var nk = zmNoSk(o, n), ns = zmCSig(n, nk); if (zmCSig(o, nk) === ns) { if (ST.zmKeep[k]) { delete ST.zmKeep[k]; chg = true; }
+      if (zmHasSk(n) && !zmHasSk(o)) { zmUsedSet(k, n); chg = true; } return; }   // 同じ 中身：覚えた 方に 加工図面が 無く 今は ある ときだけ 覚え直す（v0.8.299）
     // 石種・グループの 色 だけの ちがいは 図の 形に 関係 ない → 聞かずに 今の 中身（見出し・部品寸法表の 石種の 文字だけ 変わる）（v0.8.121
     //   2026-11-26 本人「石材を 変えて 更新したら 直した 寸法線が 全部 元に。1 つの 修正で すべて やり直しは やめたい」）
-    if (zmEntSig(zmNoStone(o)) === zmEntSig(zmNoStone(n))) { zmUsedSet(k, n); delete ST.zmKeep[k]; chg = true; return; }
+    if (zmCSig(zmNoStone(o), nk) === zmCSig(zmNoStone(n), nk)) { zmUsedSet(k, n); delete ST.zmKeep[k]; chg = true; return; }
     // 位置 だけの ちがいは 部材の 加工図面に 関係 ない → 聞かずに 今の 位置（配置図・加工指示図の 置き場所 だけ 変わる）（v0.8.161
     //   2026-12-05 本人「モデリングで 水鉢の 位置を 変更したが 加工図面の 全体に 反映されない」＝位置も［更新する］待ちで 前の 位置の まま だった）
-    if (zmEntSig(zmNoBox(zmNoStone(o))) === zmEntSig(zmNoBox(zmNoStone(n)))) { zmUsedSet(k, n); delete ST.zmKeep[k]; chg = true; return; }
-    use[k] = zmAtNow(o, n); if (ST.zmKeep[k] === ns) return;   // ［このまま］を 選んだ 変更（形・大きさは 前の まま、置き場所は 今の 位置）
+    if (zmCSig(zmNoBox(zmNoStone(o)), nk) === zmCSig(zmNoBox(zmNoStone(n)), nk)) { zmUsedSet(k, n); delete ST.zmKeep[k]; chg = true; return; }
+    use[k] = zmAtNow(o, n); ns = zmCSig(n, true); if (ST.zmKeep[k] === ns) return;   // ［このまま］を 選んだ 変更（形・大きさは 前の まま、置き場所は 今の 位置）
     var w = zmWhy(o, n); list.push({ k:k, name:n.name, no:n.no, kind:w.kind, s:w.s }); });
   Object.keys(ST.zmUsed).forEach(function(k){ if (!cur[k]) { delete ST.zmUsed[k]; delete ST.zmKeep[k]; chg = true; } });
   if (chg) { zmPrune(); lsSet(STK, ST); }
   return { use:use, list:list }; }
 // 枠から：［更新する］＝今の 中身を 使う／［このまま］＝前の 中身の まま（keys＝部材の 鍵。空なら 知らせて いる 全部）
 window.zmAccept = function(keys, keep){ if (!ZM_PIN || !ST.zmUsed) return false; if (kkLocked() && !keep) { busy('🔒 確定中 です。モデリングの 上の 帯で［確定を 解除］して から', 'ng', 5000); return false; } RES = calc(); var L = keys && keys.length ? keys : ZM_PEND.map(function(x){ return x.k; });
-  L.forEach(function(k){ var n = RES.boxes[k] && zmPart(k); if (!n) return; if (keep) ST.zmKeep[k] = zmEntSig(n); else { zmUsedSet(k, n); delete ST.zmKeep[k]; } });
+  L.forEach(function(k){ var n = RES.boxes[k] && zmPart(k); if (!n) return; if (keep) ST.zmKeep[k] = zmCSig(n, true); else { zmUsedSet(k, n); delete ST.zmKeep[k]; } });
   zmPrune(); lsSet(STK, ST); return true; };
 window.zmPendN = function(){ try { zmBuild(); } catch (e) {} return ZM_PEND.length; };
 // 図面に 渡す 中身の 印（t・日付を 除く）。モデルが 変わったかを 見る（v0.8.109 ポカヨケ）

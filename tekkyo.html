@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>撤去工事見積</title>
+<script src="mitsumori-kyoutsu.js?v=1"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -301,6 +302,10 @@ table.est-items tfoot tr.gtot td{background:#fff4b8;font-size:12pt}
   @page{size:A4;margin:0}
 }
 
+/* 業務アプリの［⚙ 見積の 単価・設定］の 撤去 タブの 中（?master=1・v4.6）：単価マスタだけ */
+body.mk-embed .topbar,body.mk-embed .tabs{display:none!important}
+table.master td input[readonly]{background:#f2f7ff;color:#345;border:1px dashed #6a9bd8}
+.mk-kyo{font-size:12px;padding:7px 12px;border-radius:5px;margin-bottom:12px;background:#eef6ff;color:#1a4a8a;border:1px solid #b7d0f0}
 @media (max-width:900px){
   .head2{grid-template-columns:1fr}
   .grid.c2,.grid.c3{grid-template-columns:90px 1fr}
@@ -312,7 +317,7 @@ table.est-items tfoot tr.gtot td{background:#fff4b8;font-size:12pt}
 
 <div class="topbar">
   <h1>撤去工事 見積システム</h1>
-  <span class="ver">v4.5</span>
+  <span class="ver">v4.6</span>
   <div class="topbar-btns">
     <div class="row">
       <button class="btn btn-mode" onclick="loadDraft()" title="案件の フォルダーに 保存した 見積を 一覧から 選んで 開く">📂 読込</button>
@@ -500,6 +505,7 @@ table.est-items tfoot tr.gtot td{background:#fff4b8;font-size:12pt}
 
   <!-- 単価マスタは SharePoint で 全員・全パソコン共有（v3.7）。いま どれを使っているかを ここに出す -->
   <div class="master-status" id="master_status"></div>
+  <div class="mk-kyo" id="mk_kyo"></div>
 
   <div class="master-3col">
     <div class="panel">
@@ -671,7 +677,7 @@ const DEFAULT_MASTER = {
     '現地工事 人件費（円/人・日）'        : 25000,
     '軽油単価（円/ℓ）'                    : 158,
     'トラック燃費（km/ℓ）'                : 5,
-    '3tダンプ 積載容量（m3）'             : 1.2,
+    '3tダンプ 積載容量（m3）'             : 1.7,   // v4.6 本当の 容量。積める 量は 共通の 積み込み係数で 割る
     'カニクレーン（円/日）'               : 5000,
     '燃料代（発電機・円/日）'             : 3000,
     'コンクリート厚（mm）'                : 200,
@@ -909,8 +915,16 @@ function renderMasterUI(){
   // basic
   let html = '';
   for(const k in MASTER.basic){
-    html += `<tr><td class="lbl">${k}</td><td><input type="number" step="any" data-key="basic.${k}" value="${MASTER.basic[k]}" oninput="updateMasterField(this)"></td></tr>`;
+    const ro = MK_TEKKYO[k] ? ' readonly title="共通の 値（業務アプリの［⚙ 見積の 単価・設定］› 共通 で 変えます）"' : '';
+    html += `<tr><td class="lbl">${k}</td><td><input type="number" step="any" data-key="basic.${k}" value="${MASTER.basic[k]}"${ro} oninput="updateMasterField(this)"></td></tr>`;
+    if(k === '3tダンプ 積載容量（m3）'){
+      const c = MK.get();
+      html += `<tr><td class="lbl">　積み込み係数 残土（÷）</td><td><input value="${c.kZando}" readonly title="共通の 値"></td></tr>` +
+              `<tr><td class="lbl">　積み込み係数 石・コンクリ（÷）</td><td><input value="${c.kIshi}" readonly title="共通の 値"></td></tr>`;
+    }
   }
+  const kb = $('mk_kyo'); if(kb) kb.innerHTML = '🔗 青い 点線の 欄（軽油・燃費・ダンプ容量・積み込み係数）は 墓新規・彫刻変更と 共通です。業務アプリの［⚙ 見積の 単価・設定］› 共通 で 変えます。' +
+    '1 台に 積める 量＝容量 ÷ 係数（残土 ' + dumpCap('zando').toFixed(2) + ' m3・石 ' + dumpCap('').toFixed(2) + ' m3）<br><span style="color:#667">' + MK.state() + '</span>';
   $('basic_tbl').querySelector('tbody').innerHTML = html;
 
   // sekitou（石塔＋外柵）・sekitou_only（石塔のみ）
@@ -1167,17 +1181,21 @@ const MASTER_SP_DIR  = '/業務アプリ';
 const MASTER_SP_FILE = 'tekkyo_master.json';
 let MASTER_SP_AT = '';       // 使っている 共有の版の 保存日時（無ければ ''）
 let MASTER_DIRTY = false;    // 単価マスタを 変えて まだ保存していない
-function masterSpOk(){
-  try {
-    const w = window.opener;
-    return !!(w && !w.closed && w.uploadJsonToFolderPassFromTekkyo && w.downloadJsonFromFolderPassFromTekkyo);
-  } catch(e){ return false; }
+/* SP の 関数を 持つ 窓（別窓＝opener・見積の 単価・設定の 中＝parent。v4.6） */
+function spHost(){ return MK.host(); }
+function masterSpOk(){ return !!spHost(); }
+/* 共通の 値（軽油・燃費・ダンプ容量）を 単価マスタに 入れる（v4.6。業務アプリの［⚙ 見積の 単価・設定 › 共通］で 変える） */
+const MK_TEKKYO = { '軽油単価（円/ℓ）':'keiyu', 'トラック燃費（km/ℓ）':'nenpi', '3tダンプ 積載容量（m3）':'dump' };
+function applyCommon(){
+  const c = MK.get();
+  if(!MASTER.basic) MASTER.basic = {};
+  Object.keys(MK_TEKKYO).forEach(k => { MASTER.basic[k] = c[MK_TEKKYO[k]]; });
 }
 function masterErrText(e){ return String((e && e.message) || e || '').slice(0, 120); }
 /* 共有を読む。まだ無ければ null。ほかの失敗は 投げる */
 async function masterSpRead(){
   let t;
-  try { t = await window.opener.downloadJsonFromFolderPassFromTekkyo(MASTER_SP_DIR, MASTER_SP_FILE); }
+  try { t = await spHost().downloadJsonFromFolderPassFromTekkyo(MASTER_SP_DIR, MASTER_SP_FILE); }
   catch(e){
     if(/itemNotFound|could not be found|not found|404/i.test(masterErrText(e))) return null;
     throw e;
@@ -1208,6 +1226,8 @@ function masterTouched(){
 }
 /* 開いたとき：共有を読んで 使う */
 async function masterSyncFromSP(){
+  await MK.load();   // 共通の 値（v4.6）
+  if(!MASTER_DIRTY){ applyCommon(); renderMasterUI(); recalc(); }
   if(!masterSpOk()){ masterStatusLocal(); return; }
   masterStatus('☁ SharePoint の 共有の単価マスタを 読み込んでいます…', 'busy');
   let d;
@@ -1226,6 +1246,7 @@ async function masterSyncFromSP(){
     return;
   }
   MASTER = normalizeMaster(d.master);
+  applyCommon();
   MASTER_SP_AT = d.savedAt || '';
   try { localStorage.setItem('tekkyo_master', JSON.stringify(MASTER)); } catch(e){}
   renderMasterUI();
@@ -1274,7 +1295,7 @@ async function saveMaster(){
       }
     }
     const at = new Date().toISOString();
-    await window.opener.uploadJsonToFolderPassFromTekkyo(
+    await spHost().uploadJsonToFolderPassFromTekkyo(
       JSON.stringify({ v:1, savedAt:at, master:MASTER }, null, 1), MASTER_SP_FILE, MASTER_SP_DIR);
     MASTER_SP_AT = at;
     MASTER_DIRTY = false;
@@ -1293,6 +1314,7 @@ function resetMaster(){
   if(!confirm('単価マスタを 初期値に戻します。よろしいですか？\n（' +
     (masterSpOk() ? '全員の共有も 初期値にするには、このあと［💾 単価マスタをSP保存］を押してください' : 'このパソコンの単価マスタが 初期値になります') + '）')) return;
   MASTER = JSON.parse(JSON.stringify(DEFAULT_MASTER));
+  applyCommon();
   localStorage.removeItem('tekkyo_master');
   renderMasterUI();
   recalc();
@@ -1301,7 +1323,9 @@ function resetMaster(){
 
 /* ============ 単価ヘルパ ============ */
 // ダンプ容量
-function dumpCap(){return MASTER.basic['3tダンプ 積載容量（m3）']||1.2;}
+/* 1 台に 実際に 積める 量（v4.6 本人「本当は 1.7、すき間なしで 積めないので 1.2」）＝容量 1.7 ÷ 積み込み係数（残土 1.5・石とコンクリ 1.4）。
+   kind＝'zando'（残土）／それ以外 */
+function dumpCap(kind){ return MK.dumpCap(kind); }
 // 現地工事 人件費（円/人・日）
 function laborDay(){return MASTER.basic['現地工事 人件費（円/人・日）']||25000;}
 // 利益乗数
@@ -1310,7 +1334,7 @@ function profitMul(){return MASTER.basic['処分費 利益乗数（外柵、土�
 function gaitDumpUnit(stone){
   const r = MASTER.gaitetsu[stone];
   if(!r) return 0;
-  return r.shobun / dumpCap();
+  return r.shobun / dumpCap(stone === '残土' ? 'zando' : '');
 }
 // カロート ダンプ単価 (円/m3)
 function caroDumpUnit(cat){
@@ -1536,7 +1560,7 @@ function recalc(){
   // 黒土 概算費用（残土処分 or 黒土購入）— 整地行の処分費と同式
   let kbnCost;
   if(volM < 0){
-    kbnCost = Math.abs(volM) * ((MASTER.gaitetsu['残土']||{shobun:13600}).shobun) / dumpCap() * profitMul();
+    kbnCost = Math.abs(volM) * ((MASTER.gaitetsu['残土']||{shobun:13600}).shobun) / dumpCap('zando') * profitMul();
   } else {
     kbnCost = volM * (MASTER.basic['黒土購入単価（円/m3）']||13000) * (MASTER.basic['黒土 膨らみ率']||1.2);
   }
@@ -1649,7 +1673,7 @@ function recalc(){
         K = laborDay() * (it.nin||0);
         if(volM < 0){
           // 残土処分: |M| × 残土処分費(円/台) ÷ ダンプ容量 × 利益乗数
-          L = Math.abs(volM) * ((MASTER.gaitetsu['残土']||{shobun:13600}).shobun) / dumpCap() * profitMul();
+          L = Math.abs(volM) * ((MASTER.gaitetsu['残土']||{shobun:13600}).shobun) / dumpCap('zando') * profitMul();
         } else {
           // 黒土購入: M × 黒土単価 × 膨らみ率
           L = volM * (MASTER.basic['黒土購入単価（円/m3）']||13000) * (MASTER.basic['黒土 膨らみ率']||1.2);
@@ -2110,7 +2134,7 @@ function buildEstRows(D, C){
     const vol = Math.abs(C.volM);
     let rate;
     if(C.volM < 0){
-      rate = Math.round(((MASTER.gaitetsu['残土']||{shobun:13600}).shobun) / dumpCap() * profitMul());
+      rate = Math.round(((MASTER.gaitetsu['残土']||{shobun:13600}).shobun) / dumpCap('zando') * profitMul());
     } else {
       rate = Math.round((MASTER.basic['黒土購入単価（円/m3）']||13000) * (MASTER.basic['黒土 膨らみ率']||1.2));
     }
@@ -2587,6 +2611,9 @@ window.addEventListener('DOMContentLoaded', ()=>{
   if(saved){
     try { MASTER = normalizeMaster(JSON.parse(saved)); } catch(e){}
   }
+  applyCommon();
+  /* 業務アプリの［⚙ 見積の 単価・設定］の 撤去 タブの 中（?master=1）では 単価マスタだけ（v4.6） */
+  if(/[?&]master=1/.test(location.search)){ document.body.classList.add('mk-embed'); }
 
   $('b_estdate').value = todayISO();
   syncNos();
@@ -2611,6 +2638,7 @@ window.addEventListener('DOMContentLoaded', ()=>{
   initSaveMode();
   // 単価マスタは SharePoint の共有を使う（v3.7。読み込めたら 差し替えて 計算し直す）
   masterSyncFromSP();
+  if(document.body.classList.contains('mk-embed')) switchTab('master');
   // 未保存トラッキング開始
   setupDirtyTracking();
 });

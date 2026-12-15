@@ -2,6 +2,7 @@
 // ・SKP＝枠の 窓口（SK）。単独で 開いた ときは null で、今までと 同じ 動き
 // v0.3.1：sk= に 数字も（図面2＝sk=zumen2）
 // v0.3.4：処理の 時間（skNetMark）も 記録に
+// v0.3.5：1 秒 以上 画面が 止まった 所も 記録に（long-animation-frame）
 // v0.3.3：SP の 通信を 測って 枠の［📶 通信］に（SPLINK.host() の 包み）・部材の 中身を 端末（IndexedDB）に 覚える（SKFC）
 // ・SK_TAB＝この 画面の タブ（'kumi' 'zumen' 'kakou' 'buzai'）
 // ・SharePoint：業務アプリの *FromTekkyo は 枠の opener に ある ので、この 画面の opener を それに する
@@ -154,7 +155,7 @@ var SPLINK = (function(){   // v0.3.0：業務アプリの タブが 止まっ�
     return wrapped; }
   // ── 通信の 記録（v0.3.3・2026-12-14 本人「SP との 通信が 遅い」→ 案 F：どの 通信に 何秒・何 KB）──
   //   *FromTekkyo と 石材価格表の 呼び出しを 1 回ずつ 測り、枠（SK.netlog）に ためる。枠の［📶 通信］で 見る
-  function netLog(){ try { if (SKP) return SKP.netlog || (SKP.netlog = []); } catch (e) {} return window.__netlog || (window.__netlog = []); }
+  function netLog(){ try { if (SKP) return SKP.netlog || (SKP.netlog = []); if (window.SK && typeof window.SK === 'object') return window.SK.netlog || (window.SK.netlog = []); } catch (e) {} return window.__netlog || (window.__netlog = []); }
   var PAGE = (String(location.pathname).split('/').pop() || '').replace(/\.html$/, '');
   function nbytes(v){ if (v == null) return 0; if (typeof v === 'string') return v.length; if (v.byteLength != null) return v.byteLength; if (v.size != null) return v.size; if (Array.isArray(v)) return JSON.stringify(v).length; if (typeof v === 'object' && v.value) return JSON.stringify(v.value).length; return 0; }
   // ── 部材の 中身を 端末に 覚える（v0.3.3・案 A）──
@@ -172,6 +173,11 @@ var SPLINK = (function(){   // v0.3.0：業務アプリの タブが 止まっ�
     else if (n === 'uploadJsonToFolderPassFromTekkyo') fcPut(fcKey(a[2], a[1]), a[0]); } catch (e) {} }
   // 通信で ない 処理（読んだ あとの 組み立て 等）も 同じ 記録に（v0.3.4・2026-12-14 本人の 記録で 読み終わりから 22 秒 空いた）
   window.skNetMark = function(fn, path, ms, kb){ try { var L = netLog(); L.push({ at:Date.now(), page:PAGE, how:'処理', fn:fn, path:path || '', kb:kb || 0, ms:Math.round(ms || 0), ok:true, up:false, local:true }); if (L.length > 800) L.splice(0, L.length - 800); } catch (e) {} };
+  // 画面が 止まった 記録（v0.3.5・2026-12-15 本人「保存すると ページが 応答しません」）：1 秒 以上 止まった 所を 同じ 記録に（どの 画面の どの 処理か）
+  try { new PerformanceObserver(function(l){ l.getEntries().forEach(function(e){ if (e.duration < 1000) return;
+      var s = (e.scripts || []).slice().sort(function(x, y){ return y.duration - x.duration; })[0];
+      window.skNetMark('⚠ 画面が 止まった', s ? ((s.sourceFunctionName || '(無名)') + ' ・ ' + String(s.sourceURL || '').split('/').pop() + ' ・ ' + (s.invoker || '')) : '', e.duration, 0); }); })
+    .observe({ type:'long-animation-frame' }); } catch (e) {}
   var LOGN = /FromTekkyo$|^_fetchStonePriceListItems$/, logged = null, logBase = null;
   function logWrap(base){ if (!base || typeof Proxy !== 'function') return base; if (logged && logBase === base) return logged; logBase = base;
     logged = new Proxy({}, {

@@ -97,21 +97,38 @@ export function create(box){
   var mat = new THREE.MeshStandardMaterial({ color:0xb8bec6, roughness:0.3, metalness:0.05, flatShading:true, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide });
   var lineMat = new THREE.LineBasicMaterial({ color:0x1a1a1a });
   var matS = mat.clone(); matS.flatShading = false;   // CAD の しくみの 面は 法線つき（曲面を なめらかに）
-  var group = null, fitted = false, alive = true, timer = 0, last = null;
+  var group = null, fitted = false, alive = true, timer = 0, last = null, pend = null, bkey = '', lw = -1, lh = -1;
+  // 見えて いない（加工図面では この 3D は display:none）ときは 作らず、見えた ときに 1 回。同じ 形は 作り直さない（v0.9.225）
+  //   2026-12-15 本人「加工図面などを 保存すると よく ページが 応答しません」：保存の あと、見えない この 3D を
+  //   粗い・細かい・枠に 合わせる で 3 回 作り直して いた（水鉢で 1 回 4〜5 秒・合わせて 13 秒 ほど 止まる）
+  function shown(){ return box.clientWidth > 0 && box.clientHeight > 0; }
+  function keyOf(m, fine){ try { var br = (m.comps || []).some(function(c){ return c && c.type === 'barrel'; });   // 粗い／細かいで 変わるのは 樽型 だけ
+      return JSON.stringify([m.comps, m.W, m.D, m.H, br && fine ? 1 : 0, OCC_ON, typeof OCC.rrDeg === 'function' ? OCC.rrDeg() : 0]); } catch (e) { return ''; } }
+  function fitCam(m){   // 見る 中心も 初めと［全体］の ときだけ（形を 直すたびに 戻すと 視点が ずれる・v0.9.140 本人「面取りを 消した 後に 毎回 視点が ずれる」） // 外接球が 画面に 収まる 距離（縦長の 枠でも はみ出さない）
+    controls.target.set(0, m.H / 2, 0);
+    var rs = 0.5 * Math.sqrt(m.W * m.W + m.H * m.H + m.D * m.D), fv = cam.fov * Math.PI / 180, fh = 2 * Math.atan(Math.tan(fv / 2) * cam.aspect);
+    var dist = rs / Math.sin(Math.min(fv, fh) / 2) * 1.05, dir = new THREE.Vector3(0.95, 0.75, 1.55).normalize();
+    cam.position.set(dir.x * dist, m.H / 2 + dir.y * dist, dir.z * dist); fitted = true; }
 
   function build(m, fine){
     last = m;
-    if (group) { group.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); scene.remove(group); }
-    group = partGroup(m, fine, mat, lineMat, OCC_ON ? matS : null); scene.add(group);
-    if (!fitted) { controls.target.set(0, m.H / 2, 0);   // 見る 中心も 初めと［全体］の ときだけ（形を 直すたびに 戻すと 視点が ずれる・v0.9.140 本人「面取りを 消した 後に 毎回 視点が ずれる」） // 外接球が 画面に 収まる 距離（縦長の 枠でも はみ出さない）
-      var rs = 0.5 * Math.sqrt(m.W * m.W + m.H * m.H + m.D * m.D), fv = cam.fov * Math.PI / 180, fh = 2 * Math.atan(Math.tan(fv / 2) * cam.aspect);
-      var dist = rs / Math.sin(Math.min(fv, fh) / 2) * 1.05, dir = new THREE.Vector3(0.95, 0.75, 1.55).normalize();
-      cam.position.set(dir.x * dist, m.H / 2 + dir.y * dist, dir.z * dist); fitted = true; }
+    if (!shown()) { pend = { fine:!!(fine || (pend && pend.fine)) }; return; }
+    pend = null;
+    var k = keyOf(m, fine);
+    if (!(k && k === bkey && group)) {
+      bkey = k;
+      if (group) { group.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); scene.remove(group); }
+      group = partGroup(m, fine, mat, lineMat, OCC_ON ? matS : null); scene.add(group);
+    }
+    if (!fitted) { if (lw !== box.clientWidth || lh !== box.clientHeight) resize(); fitCam(m); }
   }
   // 操作中は 粗く、0.3 秒 止まったら 細かく 作り直す（スマホでも 軽く）
   function update(m){ build(m, false); clearTimeout(timer); timer = setTimeout(function(){ if (alive) build(m, true); }, 300); }
-  function resize(){ var w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
-  function loop(){ if (!alive) return; requestAnimationFrame(loop); controls.update(); renderer.render(scene, cam); }
+  function resize(){ var w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; lw = w; lh = h; renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+  function loop(){ if (!alive) return; requestAnimationFrame(loop); if (!shown()) return;
+    if (lw !== box.clientWidth || lh !== box.clientHeight) resize();
+    if (pend && last) { var f = pend.fine; pend = null; build(last, f); }
+    controls.update(); renderer.render(scene, cam); }
   function refit(){ fitted = false; if (last) build(last, true); }
   function dispose(){ alive = false; clearTimeout(timer); if (group) group.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); renderer.dispose(); if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement); }
   window.addEventListener('resize', resize);

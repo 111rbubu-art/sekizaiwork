@@ -169,7 +169,7 @@ var BZ = (function(){
     var KP = v.keep || {}, X = edgeMap(-b.W / 2, b.W / 2, -W / 2, W / 2, KP.X), Y = edgeMap(0, b.H, 0, H, KP.Y), Z = edgeMap(0, b.D, 0, Dd, KP.Z);
     var AX = [-b.W / 2, b.W / 2, -W / 2, W / 2], AY = [0, b.H, 0, H], AZ = [0, b.D, 0, Dd];
     var o = { front:{ out:mp(v.front.out, X, Y), holes:(v.front.holes || []).map(function(h){
-      if (h.ogami) { var r = { pts:m(h.pts, kx, ky), depth:h.depth * kd, from:h.from, ogami:1, d0:(h.d0 || 0) * kd }; return r; }
+      if (h.ogami) { var r = { pts:m(h.pts, kx, ky), depth:h.depth * kd, from:h.from, ogami:1, d0:(h.d0 || 0) * kd }; if (h.nige) { r.nige = 1; r.run = m(h.run || [], kx, ky); } return r; }   // 下の 拝みは 逃げの 印も 残す（無いと 正面図に 底の 2mm 下まで 描く・2026-12-14 水鉢）
       if (h.nige) { var r2 = { pts:mp(h.pts, X, Y), depth:depthMap(h.depth, b.D, Dd), from:h.from, nige:1, run:mp(h.run || [], X, Y) }; return r2; }
       return hole(h, AX, AY, b.D, Dd); }) } };
     if (v.side && v.side.out) o.side = { out:mp(v.side.out, Z, Y),
@@ -203,7 +203,7 @@ var BZ = (function(){
     if (o.k === 'line') { o.a = f(q.a); o.b = f(q.b); } else if (o.k === 'pl') o.v = q.v.map(f); else { o.c = f(q.c); if (o.k === 'arc') { o.a0 = -q.a1; o.a1 = -q.a0; } } return o; }
   function view6(m, v){
     if (v === 'front' || v === 'side') return view(m, v);
-    if (v === 'back') return view(m, 'front').map(function(q){ var o = mirX(q); if (q.hole) o.hid = true; return o; });
+    if (v === 'back') return view(m, 'front').map(function(q){ var o = mirX(q); if (q.hole) o.hid = !q.bk; return o; });   // 後ろからの 穴は 背面図で 実線
     if (v === 'left') return view(m, 'side').map(mirX);
     var t = topView(m);
     if (v === 'top') return t;
@@ -269,7 +269,7 @@ var BZ = (function(){
       if (c.type === 'views') { // 図から 作った 部材：描いた 外形を そのまま
         var vv = c.views, pl = function(pts){ out.push({ k:'pl', v:pts.map(function(q){ return [q[0], q[1] + y0]; }), closed:true }); };
         if (v === 'front') { var fo = vv.front.out; (vv.front.holes || []).forEach(function(h){ if (h.nige && h.from !== 'back' && h.run && h.run.length > 1) fo = spliceRun(fo, h.run); }); // 前から の 逃げは 正面では 外形の 切り欠きに 見える
-          pl(fo); (vv.front.holes || []).forEach(function(h){ if (h.nige && h.from !== 'back') return; pl(h.nige && h.run ? h.run.concat([h.run[0]]) : h.pts); out[out.length - 1].hole = true; }); }
+          pl(fo); (vv.front.holes || []).forEach(function(h){ if (h.nige && h.from !== 'back') return; pl(h.nige && h.run ? h.run.concat([h.run[0]]) : h.pts); out[out.length - 1].hole = true; if (h.from === 'back') { out[out.length - 1].hid = true; out[out.length - 1].bk = true; } }); }   // 後ろからの 穴は 正面から 見えない＝点線（v0.9.213）
         else if (vv.side && vv.side.out) pl(vv.side.out); else rect(0, y0, m.D, y0 + m.H);
         return;
       }

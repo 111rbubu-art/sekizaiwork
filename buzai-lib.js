@@ -220,7 +220,24 @@
   //   前は その 部材の id の ファイル だけ 読んで いた。［複製して 直す］で 作った 部材は 元の 写しの __slim を 引き継ぐ のに、
   //   SP には まだ 無い（版 0）ので 読めず、保存が 止まって いた。→ 自分の ファイル → 複製元（sources の copy・その 版の 履歴 → 今の ファイル）の 順に 読む。
   //   1 回 通信に 失敗したら もう 1 回。返す：{ d:読んだ 中身, from:読んだ 部材の id } ／{ err:理由, none:どこにも ファイルが 無い }
+  // v0.3.76 案 A：端末（sekkei-in.js の SKFC・IndexedDB）に 同じ 版・同じ 保存日時の 写しが あれば SP から 読まない
   function spPartFull(w, dir, p){
+    var fc = typeof window !== 'undefined' && window.SKFC;
+    if (!fc || !p || !p.version || /\/履歴$/.test(dir)) return spPartFull0(w, dir, p);
+    return fc.get(p.id + '.json').then(function(t){ var d = null; try { d = t ? JSON.parse(t) : null; } catch (e) {}
+      // v0.3.78：PC の 写しの 方が 新しい（この PC で 保存した あと 目次・写しが 古い まま）なら PC の 写しを 使う（2026-12-14 本人の 記録：水鉢 PC v10 ／ 目次 v5 で 毎回 SP から）
+      var newer = d && d.schema === 'buzai/1' && d.id === p.id && (d.version || 0) > (p.version || 0) && (d.savedAt || '') > (p.savedAt || '');
+      if (newer) { FC_HIT++; if (window.skNetMark) window.skNetMark('PC の 写し（目次より 新しい）', p.id + '（PC 版 ' + d.version + ' ／ 目次 版 ' + p.version + '）', 0, t.length / 1024); return { d:d, from:p.id, cache:true }; }
+      if (d && d.schema === 'buzai/1' && d.id === p.id && (d.version || 0) === (p.version || 0) && (d.savedAt || '') === (p.savedAt || '')) { FC_HIT++; if (window.skNetMark) window.skNetMark('PC の 写し', p.id + '（版 ' + d.version + '）', 0, t.length / 1024); return { d:d, from:p.id, cache:true }; }
+      if (window.skNetMark) window.skNetMark('写しが 合わない', p.id + '：PC ' + (d ? 'v' + d.version + ' ' + (d.savedAt || '') : 'なし') + ' ／ 目次 v' + p.version + ' ' + (p.savedAt || ''), 0, 0);
+      return spPartFull0(w, dir, p); }, function(){ return spPartFull0(w, dir, p); }); }
+  var FC_HIT = 0;
+  // 保存：本体と 履歴を 同時に 送る（v0.3.76 案 C。前は 本体の あとに 履歴で 2 倍 待った）
+  function spPut2(w, txt, id, ver, dir){ return Promise.all([w.uploadJsonToFolderPassFromTekkyo(txt, id + '.json', dir), w.uploadJsonToFolderPassFromTekkyo(txt, id + '_v' + ver + '.json', dir + '/履歴')]); }
+  // n 本 並べて 回す（v0.3.76 案 D）。1 つ 失敗しても 止めない ときは fn の 中で catch する
+  function pool(items, n, fn){ var i = 0, ws = [], next = function(){ if (i >= items.length) return Promise.resolve(); var x = items[i++]; return Promise.resolve().then(function(){ return fn(x); }).then(next); };
+    for (var k = 0; k < Math.min(n, items.length); k++) ws.push(next()); return Promise.all(ws); }
+  function spPartFull0(w, dir, p){
     var tries = [{ id:p.id, dir:dir, name:p.id + '.json' }];
     (p.sources || []).slice().reverse().forEach(function(s){ if (!s || !s.copy || s.copy === p.id) return;
       if (s.version) tries.push({ id:s.copy, dir:dir + '/履歴', name:s.copy + '_v' + s.version + '.json' });
@@ -278,6 +295,6 @@
     var W = S.waku; if (W) { if (W.front) W.front = R(W.front); var fx = function(e){ if (!e) return; ['a', 'b'].forEach(function(x){ if (e[x] && e[x].k) e[x].k = R(e[x].k); }); };
       if (W.e) Object.keys(W.e).forEach(function(k){ fx(W.e[k]); }); (W.c || []).forEach(fx); if (W.toba) ['F', 'B'].forEach(function(x){ if (W.toba[x] && W.toba[x].k) W.toba[x].k = R(W.toba[x].k); }); }
     return true; }
-  root.BL = { addPre:addPre, migKeys:migKeys, lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, spPartFull:spPartFull, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, notStone:notStone, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow, mhKey:mhKey, idxLite:idxLite, idxPart:idxPart, idxRead:idxRead, idxWrite:idxWrite, idxPlan:idxPlan };
+  root.BL = { addPre:addPre, migKeys:migKeys, lsUsed:lsUsed, lsTidy:lsTidy, lsUsage:lsUsage, lsTry:lsTry, lsFullMsg:lsFullMsg, libSlim:libSlim, libWrite:libWrite, libTake:libTake, libSpSaved:libSpSaved, spPartFull:spPartFull, KPAL:KPAL, KBASE:KBASE, setSig:setSig, setSpMark:setSpMark, setUnsent:setUnsent, BUNRUI:BUNRUI, roleOf:roleOf, groupOf:groupOf, isKisei:isKisei, isKana:isKana, notStone:notStone, baseName:baseName, mirror:mirror, sameShape:sameShape, shapeGap:shapeGap, tagsOf:tagsOf, isNew:isNew, split:split, resolve:resolve, mhPut:mhPut, mhGet:mhGet, mhIn:mhIn, mhOut:mhOut, mhNow:mhNow, mhKey:mhKey, idxLite:idxLite, idxPart:idxPart, idxRead:idxRead, idxWrite:idxWrite, idxPlan:idxPlan, spPut2:spPut2, pool:pool, fcHits:function(){ return FC_HIT; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.BL;
 })(typeof window !== 'undefined' ? window : this);

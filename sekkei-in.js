@@ -1,6 +1,8 @@
 // sekkei.html（墓石設計の タブの 枠）の 中で 開いた ときの つなぎ（2026-11-10 本人「組み立てと 図面と 加工図面を タブで」）
 // ・SKP＝枠の 窓口（SK）。単独で 開いた ときは null で、今までと 同じ 動き
 // v0.3.1：sk= に 数字も（図面2＝sk=zumen2）
+// v0.3.4：処理の 時間（skNetMark）も 記録に
+// v0.3.3：SP の 通信を 測って 枠の［📶 通信］に（SPLINK.host() の 包み）・部材の 中身を 端末（IndexedDB）に 覚える（SKFC）
 // ・SK_TAB＝この 画面の タブ（'kumi' 'zumen' 'kakou' 'buzai'）
 // ・SharePoint：業務アプリの *FromTekkyo は 枠の opener に ある ので、この 画面の opener を それに する
 var SKP = (function(){ try { return window.parent !== window && window.parent.SK ? window.parent.SK : null; } catch (e) { return null; } })();
@@ -17,6 +19,16 @@ function skGo(tab, hash){ if (!SKP) return false; try { SKP.go(tab, hash || '');
 //   前に 保存した ときの 印（__back）つきの 古い zumen.part が 残って いて 図面が 何も 開かなかった。枠の 中は 保存に 頼らず 渡す
 function skPartPut(d){ if (!SKP) return false; try { SKP.zpart = JSON.stringify(d); return true; } catch (e) { return false; } }
 function skPartTake(){ if (!SKP) return null; try { var s = SKP.zpart; SKP.zpart = null; return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+// 見えて いない タブの 重い 作り直し（3D・サムネ）は 見えた ときに 1 回（v0.3.2・2026-12-14 本人「マスター部材に 保存を 押すと ページが 応答しません」）
+//   枠の タブは 同じ 1 本の 流れで 動く。加工図面で 保存すると、後ろの モデリングが 3D を 何回も 作り直し、部材マスターが サムネを 作って いた
+//   skHidden()＝この 画面が 今 見えて いない（枠の 中で 選ばれて いない タブ／ブラウザの タブが 後ろ）
+//   skWhenShown(鍵, fn)＝見えて いれば すぐ、見えて いなければ 見えた ときに 1 回（同じ 鍵は 後の fn 1 つ）
+function skHidden(){ try { if (document.hidden) return true; var fe = window.frameElement; return !!(SKP && fe && fe.classList && !fe.classList.contains('on')); } catch (e) { return false; } }
+var SK_SHOWQ = {};
+function skWhenShown(key, fn){ if (!skHidden()) { delete SK_SHOWQ[key]; fn(); return true; } SK_SHOWQ[key] = fn; return false; }
+function skShownNow(){ if (skHidden()) return; var q = SK_SHOWQ; SK_SHOWQ = {}; Object.keys(q).forEach(function(k){ try { q[k](); } catch (e) { console.error(e); } }); }
+window.addEventListener('focus', function(){ setTimeout(skShownNow, 0); });
+document.addEventListener('visibilitychange', function(){ setTimeout(skShownNow, 0); });
 // SharePoint の つなぎ（v0.2.0・2026-12-04 本人「SPとつながっていませんとメッセージがありますが、右のメッセージではつながっていると出ています」）
 //   前：画面ごとに 判定が 別（枠は opener を 1 段・部材マスターは 開いた ときに 1 回だけ）。業務アプリの 窓を 閉じる・
 //       読み直す・ログインし直す と opener の つながりが 切れ、枠は「未接続」、部材マスターの 右上は「つながって います」の まま だった
@@ -140,8 +152,44 @@ var SPLINK = (function(){   // v0.3.0：業務アプリの タブが 止まっ�
       has: function(t, n){ try { return n in base; } catch (e) { return false; } }
     });
     return wrapped; }
+  // ── 通信の 記録（v0.3.3・2026-12-14 本人「SP との 通信が 遅い」→ 案 F：どの 通信に 何秒・何 KB）──
+  //   *FromTekkyo と 石材価格表の 呼び出しを 1 回ずつ 測り、枠（SK.netlog）に ためる。枠の［📶 通信］で 見る
+  function netLog(){ try { if (SKP) return SKP.netlog || (SKP.netlog = []); } catch (e) {} return window.__netlog || (window.__netlog = []); }
+  var PAGE = (String(location.pathname).split('/').pop() || '').replace(/\.html$/, '');
+  function nbytes(v){ if (v == null) return 0; if (typeof v === 'string') return v.length; if (v.byteLength != null) return v.byteLength; if (v.size != null) return v.size; if (Array.isArray(v)) return JSON.stringify(v).length; if (typeof v === 'object' && v.value) return JSON.stringify(v.value).length; return 0; }
+  // ── 部材の 中身を 端末に 覚える（v0.3.3・案 A）──
+  //   部材ライブラリ/部材/〇〇.json を 読んだ・書いた ときに IndexedDB（sekkei-spcache）へ 文字の まま 写す。
+  //   使う 側（buzai-lib の spPartFull）は 版と 保存日時が 目次と 同じ ときだけ この 写しを 使う（違えば SP から 読む）
+  var FC_DIR = /\/業務アプリ\/部材ライブラリ\/部材$/, fcDb = null;
+  function fcOpen(){ return fcDb || (fcDb = new Promise(function(ok, ng){ try { var r = indexedDB.open('sekkei-spcache', 1); r.onupgradeneeded = function(){ r.result.createObjectStore('f'); }; r.onsuccess = function(){ ok(r.result); }; r.onerror = function(){ ng(r.error); }; } catch (e) { ng(e); } })); }
+  function fcKey(fp, fn){ return FC_DIR.test(String(fp || '')) && /\.json$/i.test(fn || '') ? String(fn) : ''; }
+  function fcPut(k, txt){ if (!k || typeof txt !== 'string') return; fcOpen().then(function(db){ try { db.transaction('f', 'readwrite').objectStore('f').put({ t:txt, at:Date.now() }, k); } catch (e) {} }, function(){}); }
+  function fcGet(k){ return fcOpen().then(function(db){ return new Promise(function(ok){ try { var r = db.transaction('f').objectStore('f').get(k); r.onsuccess = function(){ ok(r.result && r.result.t || null); }; r.onerror = function(){ ok(null); }; } catch (e) { ok(null); } }); }, function(){ return null; }); }
+  window.SKFC = { get:function(fn){ return fcGet(String(fn)); }, put:function(fn, txt){ fcPut(String(fn), txt); },
+    clear:function(){ return fcOpen().then(function(db){ db.transaction('f', 'readwrite').objectStore('f').clear(); }); } };
+  function fcHook(n, a, x){ try {
+    if (n === 'downloadJsonFromFolderPassFromTekkyo') fcPut(fcKey(a[0], a[1]), x);
+    else if (n === 'uploadJsonToFolderPassFromTekkyo') fcPut(fcKey(a[2], a[1]), a[0]); } catch (e) {} }
+  // 通信で ない 処理（読んだ あとの 組み立て 等）も 同じ 記録に（v0.3.4・2026-12-14 本人の 記録で 読み終わりから 22 秒 空いた）
+  window.skNetMark = function(fn, path, ms, kb){ try { var L = netLog(); L.push({ at:Date.now(), page:PAGE, how:'処理', fn:fn, path:path || '', kb:kb || 0, ms:Math.round(ms || 0), ok:true, up:false, local:true }); if (L.length > 800) L.splice(0, L.length - 800); } catch (e) {} };
+  var LOGN = /FromTekkyo$|^_fetchStonePriceListItems$/, logged = null, logBase = null;
+  function logWrap(base){ if (!base || typeof Proxy !== 'function') return base; if (logged && logBase === base) return logged; logBase = base;
+    logged = new Proxy({}, {
+      get: function(t, n){ var v; try { v = base[n]; } catch (e) { return undefined; }
+        if (typeof v !== 'function') return v;
+        if (typeof n !== 'string' || !LOGN.test(n)) return function(){ return v.apply(base, arguments); };
+        return function(){ var a = arguments, t0 = performance.now(), up = /^upload|^rename/.test(n), fp = '', fn = '', sz = 0;
+          if (/^upload/.test(n)) { sz = nbytes(a[0]); fn = a[1]; fp = a[2]; } else if (/^rename/.test(n)) { fp = a[0]; fn = a[1]; } else { fp = a[0] || ''; fn = a[1] || ''; }
+          var L = netLog(), r = { at:Date.now(), page:PAGE, how:direct() ? 'opener' : 'bc', fn:n.replace(/InFolderPassFromTekkyo$|FromFolderPassFromTekkyo$|ToFolderPassFromTekkyo$|FromTekkyo$/, '').replace(/^_fetch/, ''), path:String(fp || '').replace(/^\/業務アプリ\//, '') + (fn ? '/' + fn : ''), kb:0, ms:0, ok:null, up:up };
+          L.push(r); if (L.length > 800) L.splice(0, L.length - 800);
+          var p; try { p = v.apply(base, a); } catch (e) { r.ms = Math.round(performance.now() - t0); r.ok = false; r.err = String(e && e.message || e).slice(0, 80); throw e; }
+          return Promise.resolve(p).then(function(x){ r.ms = Math.round(performance.now() - t0); r.ok = true; fcHook(n, a, x); r.kb = Math.round((up ? sz : nbytes(x)) / 102.4) / 10; return x; },
+            function(e){ r.ms = Math.round(performance.now() - t0); r.ok = false; r.err = String(e && e.message || e).slice(0, 80); throw e; }); }; },
+      has: function(t, n){ try { return n in base; } catch (e) { return false; } }
+    });
+    return logged; }
   return {
-    host: function(){ return wrap(direct() || viaBc()); },
+    host: function(){ return logWrap(wrap(direct() || viaBc())); },
     on: function(){ return !!(direct() || viaBc()); },
     how: function(){ return direct() ? 'opener' : viaBc() ? 'bc' : ''; },
     // つながり が 変わったら 呼ぶ（画面の 表示を 合わせる）

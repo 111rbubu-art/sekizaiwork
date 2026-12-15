@@ -182,7 +182,7 @@ function kmPgSite3(o, pg){
   kD(o, pS(Z1, Y0), pS(Z0, Y0), [0, 1], 6, n, 'site/right/D', 'site/right');
   var fr = fen.filter(function(p){ return Math.abs(p.box.z1 - Z1) < 1 && p.box.x0 < 0 && p.box.x1 > 0; })[0];
   if (fr) kD(o, pS(Z1, fr.box.y0), pS(Z1, fr.box.y1), [-1, 0], 5, n, 'site/right/stepH', 'site/right', { h:2 });
-  kT(o, 12, 21, '平面図', 3, { aid:'site/plan/name' }); kT(o, 12, Yf - Y1 * s - 5, '正面図', 3, { aid:'site/front/name' }); kT(o, Xs - (Z1 - Z0) * s / 2, Yf - Y1 * s - 5, '右側面図', 3, { aid:'site/right/name' });
+  kT(o, 12, 21, '平面図', 3, { aid:'site/plan/name', vid:'site/plan' }); kT(o, 12, Yf - Y1 * s - 5, '正面図', 3, { aid:'site/front/name', vid:'site/front' }); kT(o, Xs - (Z1 - Z0) * s / 2, Yf - Y1 * s - 5, '右側面図', 3, { aid:'site/right/name', vid:'site/right' });   // 名前も 図と いっしょに 動く（v0.9.222）
   // 注記
   var pay = KM2.pay, nx = Math.max(Xs + (Z1 - Z0) * s / 2 + 12, 175), ny = 24, J = pay.joint || {}, gl = pay.gl || {}, notes = [];
   if (J.h != null) notes.push('目地　横・奥行 ' + J.h + '／高さ ' + J.v);
@@ -612,6 +612,41 @@ function kmDetail(o, pg, g, X, B){
   kT(o, X + 136, 186, '1/' + m, 2.2, { ha:2, aid:T + '/ortho/scale' });
 }
 
+// ── 図ごとの 大きさ（v0.9.222）──
+function kmScaleApply(pg, o){ var VS = KMED.vs || {}, any = false;
+  Object.keys(pg.vw).forEach(function(vid){ var f = VS[vid]; if (!(f > 0) || Math.abs(f - 1) < 1e-9) return; any = true;
+    var V = pg.vw[vid], c = V.f.C.slice(), S = function(q){ return P(c[0] + (q.x - c[0]) * f, c[1] + (q.y - c[1]) * f); }, Sa = function(q){ return [c[0] + (q[0] - c[0]) * f, c[1] + (q[1] - c[1]) * f]; };
+    // 図の 外の 文字（図の 名前 など）は 図の 縁から の 離れを そのまま（図と いっしょに 大きく 離れて 紙から 出ない ように）
+    var b0 = V.bb, nb0 = Sa([b0.x0, b0.y0]), nb1 = Sa([b0.x1, b0.y1]), T = function(q){ var r = S(q), x = q.x < b0.x0 ? nb0[0] - (b0.x0 - q.x) : q.x > b0.x1 ? nb1[0] + (q.x - b0.x1) : r.x, y = q.y < b0.y0 ? nb0[1] - (b0.y0 - q.y) : q.y > b0.y1 ? nb1[1] + (q.y - b0.y1) : r.y; return P(x, y); };
+    o.ents.forEach(function(e){ if (e.vid !== vid) return; if (e.t === 'text') { e.p = T(e.p); return; } ['a', 'b', 'c', 'p'].forEach(function(k){ if (e[k]) e[k] = S(e[k]); }); if (e.v) e.v = e.v.map(function(q){ var r = S(q); return { x:r.x, y:r.y, b:q.b || 0 }; }); if (e.r != null && e.t !== 'text') e.r *= f; });
+    // 寸法：測る 点は 図と いっしょに、寸法線の 離れ（紙の mm）は そのまま
+    o.dims.forEach(function(d){ if (d.vid !== vid) return; var m0 = P((d.a.x + d.b.x) / 2, (d.a.y + d.b.y) / 2), rel = [d.off.x - m0.x, d.off.y - m0.y]; d.a = S(d.a); d.b = S(d.b);
+      var m1 = P((d.a.x + d.b.x) / 2, (d.a.y + d.b.y) / 2); d.off = P(m1.x + rel[0], m1.y + rel[1]); d.k = (d.k || 1) / f; if (d.hw) { d.hw *= f; d.hh *= f; } });
+    V.bb = (function(b){ var p0 = Sa([b.x0, b.y0]), p1 = Sa([b.x1, b.y1]); return { x0:p0[0], y0:p0[1], x1:p1[0], y1:p1[1] }; })(V.bb);
+    Object.keys(V.f).forEach(function(nm){ V.f[nm] = Sa(V.f[nm]); }); V.k = V.k / f;
+    pg.regions.forEach(function(r){ if (r.vid !== vid) return; var m = 12, p0 = Sa([r.x0 + m, r.y0 + m]), p1 = Sa([r.x1 - m, r.y1 - m]); r.x0 = p0[0] - m; r.y0 = p0[1] - m; r.x1 = p1[0] + m; r.y1 = p1[1] + m; r.k = r.k / f; }); });
+  // 縮尺の 字も 書き換える（図ごとに ちがえば 図の 名前つき）
+  var sl = any && o.ents.filter(function(e){ return e.aid === pg.key + '/scale'; })[0]; if (!sl) return;
+  var NM = { 'site/plan':'平面', 'site/front':'正面', 'site/right':'右側面', 'site/iso':'斜め' }, fk = function(k){ return String(Math.round(k * 10) / 10); };
+  var L = pg.regions.filter(function(r){ return r.vid && r.k > 0; }), ks = {}; L.forEach(function(r){ ks[fk(r.k)] = 1; });
+  sl.s = Object.keys(ks).length === 1 ? '縮尺 1/' + Object.keys(ks)[0] : '縮尺 ' + L.map(function(r){ return (NM[r.vid] || r.vid) + ' 1/' + fk(r.k); }).join('・'); }
+// 左の［尺度］（SC）で 図を まるごと（図の 線の 半分 以上を 選んだ とき）：線を じかに 変えず 図ごとの 倍率に 入れて ページを 作り直す。答え＝知らせの 文、図で ない ときは null
+function kmScaleViews(es, b, k){ if (!(BM && BM.active && BM.km) || !KMED) return null; var pg = BM.pages[BM.cur]; if (!pg || !pg.vw) return null;
+  var tot = {}, sel = {}; D.ents.forEach(function(e){ if (e.auto && e.vid && e.t === 'line') tot[e.vid] = (tot[e.vid] || 0) + 1; }); es.forEach(function(e){ if (e.auto && e.vid && e.t === 'line') sel[e.vid] = (sel[e.vid] || 0) + 1; });
+  var vs = Object.keys(sel).filter(function(v){ return pg.vw[v] && sel[v] >= tot[v] * 0.5; }); if (!vs.length) return null;
+  kmHarvest(pg); pushUndo(); KMED.vs = KMED.vs || {}; KMED.vm = KMED.vm || {};
+  vs.forEach(function(vid){ var V = pg.vw[vid], cc = V.f.C, om = KMED.vm[vid] || [0, 0], cg = [cc[0] - om[0], cc[1] - om[1]];
+    KMED.vs[vid] = (KMED.vs[vid] || 1) * k; if (Math.abs(KMED.vs[vid] - 1) < 1e-6) delete KMED.vs[vid];
+    var nv = [b.x + k * (cc[0] - b.x) - cg[0], b.y + k * (cc[1] - b.y) - cg[1]]; if (Math.hypot(nv[0], nv[1]) < 1e-6) delete KMED.vm[vid]; else KMED.vm[vid] = nv; });
+  kmRegen(pg); D = pg.doc; kmSaveEd(); ST.sel.clear(); ST.dsel.clear(); ST.selDim = null;
+  var ks = {}; vs.forEach(function(v){ ks[Math.round(pg.vw[v].k * 10) / 10] = 1; });
+  return '図を ' + (Math.round(k * 10000) / 10000) + ' 倍に しました（寸法は 実寸の まま・縮尺 1/' + Object.keys(ks).join('・1/') + '）'; }
+// 元に 戻す（Ctrl+Z）で 図ごとの 倍率も 戻す：倍率が ちがえば その 時の 倍率で ページを 作り直す（v0.9.222）
+function kmKv(){ return JSON.stringify({ vs:KMED.vs || {}, vm:KMED.vm || {} }); }
+function kmKvRestore(kv){ if (!(BM && BM.active && BM.km) || !KMED || !kv) return false; var o = JSON.parse(kv), cur = JSON.parse(kmKv());
+  if (JSON.stringify(o.vs) === JSON.stringify(cur.vs)) return false;
+  KMED.vs = o.vs; KMED.vm = o.vm; var pg = BM.pages[BM.cur]; kmRegen(pg); D = pg.doc; kmSaveEd(); return true; }
+
 // ── 直しを 当てる ──
 function kmShiftItem(it, dx, dy){ ['a', 'b', 'c', 'p', 'off'].forEach(function(f){ if (it[f]) it[f] = P(it[f].x + dx, it[f].y + dy); }); if (it.v) it.v = it.v.map(function(q){ return { x:q.x + dx, y:q.y + dy, b:q.b }; }); }
 var KM_DF = ['text', 'th', 'al', 'at', 'fmt', 'dec', 'tx'];
@@ -619,6 +654,9 @@ function kmApply(pg, o){
   var tpl = kmTpl(), lost = [];
   function ovOf(aid){ if (KMED.ov[aid]) return KMED.ov[aid]; var T = aid && Object.keys(tpl).filter(function(t){ return aid.indexOf(t + '/') === 0; })[0]; return T && tpl[T].ov && tpl[T].ov[aid] || null; }
   function vmOf(vid){ if (KMED.vm[vid]) return KMED.vm[vid]; var T = Object.keys(tpl).filter(function(t){ return vid.indexOf(t + '/') === 0; })[0]; return T && tpl[T].vm && tpl[T].vm[vid] || null; }
+  // 図ごとの 大きさ（v0.9.222・本人「左の メニューで そのまま 直せる ように。人に ルールを 覚えさせない」）：
+  //   左の［尺度］（SC）で 図を まるごと 大きく／小さく した 分（KMED.vs[vid]＝倍率）。図の 中心で 大きさを 変え、寸法の 数字は 実寸の まま（d.k を 倍率で 割る）・文字と 矢印の 大きさは 紙の まま
+  kmScaleApply(pg, o);
   // 図の 置き場
   Object.keys(pg.vw).forEach(function(vid){ var mv = vmOf(vid); if (!mv) return; var V = pg.vw[vid];
     o.ents.concat(o.dims).forEach(function(it){ if (it.vid === vid) kmShiftItem(it, mv[0], mv[1]); });

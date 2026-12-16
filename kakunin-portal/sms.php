@@ -15,6 +15,7 @@
  *   send   to text [token kind] → CPaaS NOW へ 送る。{ok, id, acceptedAt}
  *          to＝携帯番号（ハイフン 可）。token＝確認ページの 番号（user_reference に 入れ、data/<token>/sms.json に 記録）
  *          同じ 番号へは 3 分 あける（キャリアが 続けての 受信を 止める ため）
+ *   log    tokens（カンマ区切り）→ 確認ページごとの 送った 記録 {ok, items:{token:[…]}}
  *   result ids（カンマ区切り）   → 送った 結果 {ok, items:[{id, status, to, carrier, deliveredAt, usage, optedOut, clicks, error}]}
  *
  * 電話番号は さくらに 残さない（sms.json は 下 4 桁、3 分 あける 判定は ハッシュ）。
@@ -161,7 +162,7 @@ function sms_record_update($items){
     $ch = false;
     foreach ($list as &$r) if (isset($r['id']) && isset($by[$r['id']])) {
       $b = $by[$r['id']]; $r['status'] = $b['status']; $r['deliveredAt'] = $b['deliveredAt'];
-      if ($b['error']) $r['error'] = $b['error']['code']; $ch = true;
+      $r['clicks'] = $b['clicks']; if ($b['error']) $r['error'] = $b['error']['code']; $ch = true;
     }
     unset($r);
     if ($ch) kk_write($path, $list);
@@ -233,6 +234,18 @@ if ($action === 'result') {
   }
   sms_record_update($items);
   kk_out(array('ok' => true, 'items' => $items));
+}
+
+// 確認ページごとの 送った 記録（data/<token>/sms.json）。アプリの 記録が 無い ときの 予備（v1.9.730）
+if ($action === 'log') {
+  $out = array();
+  foreach (array_slice(explode(',', isset($_POST['tokens']) ? $_POST['tokens'] : ''), 0, 50) as $t) {
+    $t = trim($t);
+    if (!kk_valid_token($t)) continue;
+    $l = kk_read(kk_dir($t) . '/sms.json', array());
+    if ($l) $out[$t] = $l;
+  }
+  kk_out(array('ok' => true, 'items' => $out));
 }
 
 kk_fail('unknown action');

@@ -99,14 +99,51 @@ function kmSide(g, p){ if (/_R$/.test(p.key || '')) return '右'; if (/_L$/.test
   var o = g.ks.filter(function(k){ return k !== p.k; }).map(kmPart)[0]; return o && o.box && p.box && (p.box.x0 + p.box.x1) > (o.box.x0 + o.box.x1) ? '右' : '左'; }
 function kmBase(n){ return String(n || '').replace(/（[左右]）/, ''); }
 function kmPart(k){ return KM2.pay.parts.filter(function(p){ return p.k === k; })[0]; }
+// ── 隠れ線の 答えの 覚え（v0.9.230）：2026-12-17 本人「出来た 図面は 保存すれば 良いのでは」──
+//   加工図面・展開図の 遅さ＝図ごとに 3D の 三角を 紙に 写して 隠れ線を 計算（kmHlr）。答え（線）を PC（IndexedDB zumen-hlr）に 覚え、
+//   形（kmPrepare の 形の 鍵）・置く 所・向き・縮尺・作る しくみの 版が 同じ なら 計算しない。線は 数で 覚えるので あとで 直せる（絵には しない）
+//   覚えは お墓（件名）と 使う 所（km＝加工図面／tk＝展開図）ごとに 1 件。最後に 使った 答えだけ 残す（古い 形の 答えは 消える）
+var HC = { tag:'km', used:{ km:{}, tk:{} }, ver:'', hit:0, miss:0, ms:0 };
+function hcVer(){ if (!HC.ver) try { HC.ver = 'h1.' + (typeof APP_VER !== 'undefined' ? APP_VER : '') + '.' + kgH(String(kmHlr) + (typeof occRM === 'function' ? String(occRM) : '') + String(kmHlr1_) + String(kmHlrN_) + String(kmTan)); } catch (e) { HC.ver = 'h1'; } return HC.ver; }
+function hcMem(){ var w = window; try { if (window.top && window.top !== window && window.top.location.origin === location.origin) w = window.top; } catch (e) {} return w.__kmHlrMem || (w.__kmHlrMem = {}); }
+function hcKey(items, view, s, res){ if (!KM2 || !KM2.geo) return null; var occ = KM_MOD && KM_MOD.occOn && KM_MOD.occOn() ? 'o' : 'n', r4 = function(x){ return Math.round((+x || 0) * 1e4) / 1e4; }, L = [];
+  for (var i = 0; i < items.length; i++) { var it = items[i], g = it && KM2.geo[it.k]; if (!g || !g.gid || (it.tris && g.tris !== it.tris && !(g.rw && g.rw.tris === it.tris))) return null;
+    var o = it.off || [0, 0, 0]; L.push(g.gid + (it.rw ? g.rwk : '') + '@' + r4(o[0]) + ',' + r4(o[1]) + ',' + r4(o[2])); }
+  return hcVer() + '|' + occ + '|' + view + '|' + r4(s) + '|' + (res == null ? '' : res) + '|' + L.join(';'); }
+function hcPack(L){ var a = new Float64Array(L.length * 5); L.forEach(function(g, i){ a[i * 5] = g.a[0]; a[i * 5 + 1] = g.a[1]; a[i * 5 + 2] = g.b[0]; a[i * 5 + 3] = g.b[1]; a[i * 5 + 4] = (g.whole ? 1 : 0) | (g.o ? 2 : 0); }); return a; }
+function hcUnpack(a){ var L = []; for (var i = 0; i + 4 < a.length; i += 5) { var g = { a:[a[i], a[i + 1]], b:[a[i + 2], a[i + 3]] }, f = a[i + 4]; if (f & 1) g.whole = 1; if (f & 2) g.o = 1; L.push(g); } return L; }
+function hcOut(r){ return { v:hcPack(r.vis || []), h:hcPack(r.hid || []), b:[r.u0, r.u1, r.v0, r.v1], o:r.occ ? 1 : 0 }; }
+function hcIn(c, ck){ var r = { vis:hcUnpack(c.v), hid:hcUnpack(c.h), u0:c.b[0], u1:c.b[1], v0:c.b[2], v1:c.b[3], __ck:ck }; if (c.o) r.occ = 1; return r; }
+function hcRun(items, view, s, res, f){ var ck = null; try { ck = hcKey(items, view, s, res); } catch (e) { ck = null; } if (!ck) return f();
+  var M = hcMem(), c = M[ck], U = HC.used[HC.tag] || (HC.used[HC.tag] = {}); if (c && c.v) { U[ck] = c; HC.hit++; return hcIn(c, ck); }
+  var t0 = performance.now(), r = f(); HC.ms += performance.now() - t0; HC.miss++; if (r && r.vis) { r.__ck = ck; M[ck] = U[ck] = hcOut(r); HC.dirty = 1; } return r; }
+// 加工指示図の 番号の 丸を 置く 所（見えるか）も 覚える。覚えが 無い ときだけ 深さの 絵を 作る
+function hcSeen(r, p3, rzf){ var ck = r && r.__ck; if (!ck) return kmSeen(rzf(), p3); var k = ck + '|seen|' + p3.map(function(x){ return Math.round(x * 100) / 100; }).join(','), M = hcMem(), U = HC.used[HC.tag] || (HC.used[HC.tag] = {});
+  if (M[k] && M[k].q !== undefined) { U[k] = M[k]; return M[k].q; } var q = kmSeen(rzf(), p3); M[k] = U[k] = { q:q ? [q[0], q[1]] : null }; HC.dirty = 1; return q; }
+var HC_DB = null;
+function hcDb(){ if (HC_DB) return HC_DB; HC_DB = new Promise(function(ok, ng){ if (!window.indexedDB) { ng(new Error('no idb')); return; } var r = indexedDB.open('zumen-hlr', 1);
+  r.onupgradeneeded = function(){ r.result.createObjectStore('c'); }; r.onsuccess = function(){ ok(r.result); }; r.onerror = function(){ ng(r.error); }; }); HC_DB.catch(function(){}); return HC_DB; }
+function hcName(tag, pay){ return ((pay && pay.name) || '_') + '|' + tag; }
+// 読む（kmPrepare の あと・図を 作る 前）：お墓の 覚えを 中の 覚え（hcMem）へ
+function hcLoad(pay){ var nm = ['km', 'tk'].map(function(t){ return hcName(t, pay); });
+  return hcDb().then(function(db){ return Promise.all(nm.map(function(id){ return new Promise(function(ok){ try { var q = db.transaction('c', 'readonly').objectStore('c').get(id); q.onsuccess = function(){ ok(q.result || null); }; q.onerror = function(){ ok(null); }; } catch (e) { ok(null); } }); })); }, function(){ return []; })
+    .then(function(L){ var M = hcMem(), n = 0; (L || []).forEach(function(rec){ if (rec && rec.ver === hcVer() && rec.e) Object.keys(rec.e).forEach(function(k){ if (!M[k]) { M[k] = rec.e[k]; n++; } }); }); return n; }, function(){ return 0; }); }
+// 書く（図を 作り 終わったら）：その 時に 使った 答えだけ
+function hcBegin(tag){ HC.tag = tag; HC.used[tag] = {}; HC.hit = HC.miss = 0; HC.ms = 0; HC.dirty = 0; }
+function hcSave(tag, pay){ var U = HC.used[tag] || {}, keys = Object.keys(U); if (!keys.length) return; var id = hcName(tag, pay), rec = { ver:hcVer(), at:Date.now(), e:U };
+  if (window.skNetMark) window.skNetMark('隠れ線 ' + (tag === 'tk' ? '展開図' : '加工図面'), '覚え ' + HC.hit + '・計算 ' + HC.miss, HC.ms, 0);
+  hcDb().then(function(db){ try { var tx = db.transaction('c', 'readwrite'), st = tx.objectStore('c'); st.put(rec, id);
+    var ks = st.getAllKeys(); ks.onsuccess = function(){ if (ks.result.length <= 40) return; var all = st.getAll(); all.onsuccess = function(){ ks.result.map(function(k, i){ return [k, (all.result[i] || {}).at || 0]; }).sort(function(a, b){ return a[1] - b[1]; }).slice(0, ks.result.length - 30).forEach(function(x){ st.delete(x[0]); }); }; }; } catch (e) {} }, function(){}); }
 // 部材 1 つの 図（部品詳細図）：ためしの とき CAD の 立体から（kmHlr と 同じ 形で 返す）。作れない ときは 前の kmHlr
 var KM_MOD = null;
-function kmHlr1(it, view, s, res){ var g = it.length === 1 && KM2 && KM2.geo[it[0].k], o = it.length === 1 && it[0].off;
+function kmHlr1(it, view, s, res){ return hcRun(it, view, s, res, function(){ return kmHlr1_(it, view, s, res); }); }
+function kmHlr1_(it, view, s, res){ var g = it.length === 1 && KM2 && KM2.geo[it[0].k], o = it.length === 1 && it[0].off;
   if (g && g.m && o && !o[0] && !o[1] && !o[2] && typeof occRM === 'function') { var r = occRM(KM_MOD, g.m, view, s); if (r && r.u1 > r.u0) return r; }
   else if (g && g.m && o && typeof occRM === 'function' && KM_MOD && KM_MOD.occOn && KM_MOD.occOn()) { var r2 = occRM(KM_MOD, null, view, s, [{ m:g.m, off:o }]); if (r2 && r2.u1 > r2.u0) return r2; }   // 3D の 外形へ ずらした 部材（g.sh・v0.9.173）
   return kmHlr(it, view, s, res); }
 // 部材が 何個も ある 図（配置図・組の 斜め・展開図）：ためしの とき 全部の 部材を CAD の 立体で 並べて 隠れ線（1 つでも 作れなければ 前の kmHlr・v0.9.120）
-function kmHlrN(items, view, s, res){
+function kmHlrN(items, view, s, res){ return hcRun(items, view, s, res, function(){ return kmHlrN_(items, view, s, res); }); }
+function kmHlrN_(items, view, s, res){
   if (KM_MOD && KM_MOD.occOn && KM_MOD.occOn() && typeof occRM === 'function') {
     var L = [], ok = items.every(function(it){ var g = KM2 && KM2.geo[it.k]; if (!g || it.rw) return false; /* 向きを 変えた 部材は CAD の 立体に 向きを 渡せない ので 前の しくみで（v0.9.211） */ if (g.m) L.push({ m:g.m, off:it.off || [0, 0, 0] }); else if (g.bx) L.push({ box:g.bx, off:it.off || [0, 0, 0] }); else return false; return true; });
     if (ok) { var r = occRM(KM_MOD, null, view, s, L); if (r && r.u1 > r.u0) return r; } }
@@ -218,10 +255,10 @@ function kmPgIndex(o, pg){
   var r0 = kmHlrN(items, 'iso', 1 / 20, 3), n = kmPick((r0.u1 - r0.u0) * 20, (r0.v1 - r0.v0) * 20, 240, 150);
   var r = kmHlrN(items, 'iso', 1 / n, 10), M = kPlace(r, 148.5, 102), vid = B.id + '/index'; kDrawR(o, r, M, vid);
   kView(o, vid, n, [M([r.u0, r.v0]), M([r.u1, r.v1])]); pg.regions.push(kmRegion(o, vid));
-  var rz = r.Z ? r : kmHlr(items, 'iso', 1 / n, 10);   // 番号の 丸を 置く 所（見えるか）は 深さの 絵で 見る（CAD の 線には 無い ので 前の しくみで・v0.9.120）
+  var rzv = null, rzf = function(){ return rzv || (rzv = r.Z ? r : kmHlr(items, 'iso', 1 / n, 10)); };   // 番号の 丸を 置く 所（見えるか）は 深さの 絵で 見る（CAD の 線には 無い ので 前の しくみで・v0.9.120）。覚えが あれば 作らない（v0.9.230）
   B.groups.forEach(function(g){ g.ks.forEach(function(k){ var b = kmPart(k).box, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, cz = (b.z0 + b.z1) / 2;
     var cand = [[cx, b.y1, cz], [cx, cy, b.z1], [b.x0, cy, cz], [cx, b.y1, b.z1 - (b.z1 - b.z0) * 0.25], [cx - (b.x1 - b.x0) * 0.3, b.y1, cz]];
-    for (var i = 0; i < cand.length; i++) { var q = kmSeen(rz, cand[i]); if (q) { var p = M(q); kC(o, p[0], p[1], 2.6, vid, { layer:'文字' }); kT(o, p[0], p[1], String(g.no), 2.8, { ha:1, va:2, vid:vid, aid:vid + '/no/' + k }); break; } } }); });
+    for (var i = 0; i < cand.length; i++) { var q = hcSeen(r, cand[i], rzf); if (q) { var p = M(q); kC(o, p[0], p[1], 2.6, vid, { layer:'文字' }); kT(o, p[0], p[1], String(g.no), 2.8, { ha:1, va:2, vid:vid, aid:vid + '/no/' + k }); break; } } }); });
   kmFrame(o, pg, '加工指示図　【' + B.title + '】', '加工指示図'); kT(o, 12, 186, '縮尺 1/' + n, 2.6, { aid:pg.key + '/scale' });
 }
 function kmPgDetail(o, pg){
@@ -955,9 +992,10 @@ function kmPrepare(pay){
       if (m && p.shape && BZ.grow && BZ.grow(p.shape) && g.tris.length) { var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
         for (var i = 0; i < g.tris.length; i += 3) for (var a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], g.tris[i + a]); hi[a] = Math.max(hi[a], g.tris[i + a]); }
         g.sh = [-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2]; }
+      g.gid = g.bx ? 'box:' + g.bx.join(',') : ids[pi] || ''; g.rwk = '|r' + (+p.rot || 0) + ',' + (+p.tilt & 3) + ',' + (+p.roll & 3);   // 隠れ線の 覚えの 鍵（v0.9.230）
       g.tan = kmTan(g.tris); g.m = m; if (+p.rot || (+p.tilt & 3) || (+p.roll & 3)) g.rw = kmOriGeo(g, p); geo[p.k] = g; });
     if (window.skNetMark) window.skNetMark('図の 形 ぜんぶ', (SK_TAB || '') + ' ' + pay.parts.length + ' 個', performance.now() - T0, 0);
-    return geo; }); });
+    return hcLoad(pay).then(function(){ return geo; }); }); });   // 隠れ線の 覚えを 読む（v0.9.230）
   });
 }
 // ── 図の 形の 覚え（v0.9.217）：鍵＝形の 中身＋CAD の しくみの 有無＋作る しくみの 版（関数の 中身の 印）──
@@ -1038,7 +1076,7 @@ function kmEnter(again){
     if (!(BM && BM.active)) { BM = { main:D, layers:null, pages:null, cur:0, active:true, km:true }; }
     BM.km = true; bmSetupLayers(); kmLayers();
     if (!BM.main.info) BM.main.info = {}; if (!BM.main.info.name && pay.name) BM.main.info.name = pay.name;
-    var tb = performance.now(); kmBuildAll(); if (window.skNetMark) window.skNetMark('加工図面の ページを 作る', BM.pages.length + ' ページ', performance.now() - tb, 0); kmSaveEd(); window.KM_READY_T = pay.t;   // 確定の PDF（枠の SK.kkPdf）が 待つ 印
+    var tb = performance.now(); hcBegin('km'); kmBuildAll(); hcSave('km', pay); if (window.skNetMark) window.skNetMark('加工図面の ページを 作る', BM.pages.length + ' ページ', performance.now() - tb, 0); kmSaveEd(); window.KM_READY_T = pay.t;   // 確定の PDF（枠の SK.kkPdf）が 待つ 印
     document.body.classList.add('bmode'); document.body.classList.add('kmmode');
     bmShow(Math.min(keep, BM.pages.length - 1), true);
     toastMsg(again ? 'モデリングの 今の 形で 作り直しました（手の 直しは 当て直し）' + '' : '図面を 作りました（' + BM.pages.length + ' ページ）', 6000);

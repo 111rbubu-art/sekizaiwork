@@ -318,10 +318,27 @@ export function partGroup(m, fine, mat, lineMat, occMat){
     var tOut = v.top && v.top.out; if (BW && BW.plan && tOut) tOut = tOut.map(function(q){ var a = W / 2, rs = BW.rise, r = (a * a + rs * rs) / (2 * rs), xx = Math.max(-a, Math.min(a, q[0])), sg = r - Math.sqrt(r * r - xx * xx), bk = Math.min(BW.back || 0, Dd - 1);
       var g = function(d){ return d + sg * Math.max(0, Math.min(1, (Dd - d) / (Dd - bk))); }, lo = 0, hi = Dd; if (q[1] <= g(0)) return [q[0], Math.min(q[1], 0)]; if (q[1] >= Dd) return q;
       for (var k = 0; k < 40; k++) { var md = (lo + hi) / 2; if (g(md) < q[1]) lo = md; else hi = md; } return [q[0], Math.abs(lo) < 0.05 ? 0 : lo]; });
+    var fbb = bbOf(fOut);
+    function bbOf(o){ var b = [Infinity, Infinity, -Infinity, -Infinity]; (o || []).forEach(function(q){ b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); }); return b; }
+    function fullRect(o, x0, y0, x1, y1){ if (!o || o.length !== 4) return false; var b = bbOf(o), e = 1e-6;
+      if (!(b[0] <= x0 + e && b[1] <= y0 + e && b[2] >= x1 - e && b[3] >= y1 - e)) return false;
+      return o.every(function(q){ return (Math.abs(q[0] - b[0]) < e || Math.abs(q[0] - b[2]) < e) && (Math.abs(q[1] - b[1]) < e || Math.abs(q[1] - b[3]) < e); }); }
+    var fIn = fbb[0] >= -W / 2 - 1e-6 && fbb[2] <= W / 2 + 1e-6 && fbb[1] >= -1e-6 && fbb[3] <= H + 1e-6;   // 正面の 外形が 部材の 箱の 中
+    var res = csg3(true), fast0 = res.__fast;
+    function csg3(fast){
+    // v0.9.226 本人「起動が 遅い」（花立 1 個 10 秒）：天面・側面の 外形が 部材の 外の 四角 そのもの なら 重ねても 形は 変わらない。
+    //   その 四角と 重ねる CSG は 面が ぴったり 重なり とても 重い（花立 3.5 秒・形は 同じ）ので 飛ばす
+    var sideNop = fast && fIn && v.side && fullRect(v.side.out, 0, fbb[1], Dd, fbb[3]);
+    var topNop = fast && fIn && v.top && !(BW && v.side && v.side.out) && fullRect(tOut, -W / 2, 0, W / 2, Dd);
+    // 側面の 外形が 奥行の 中に 収まる ときは、正面の 押し出しを 前後に mg ずつ 長く（側面で 切れる ので 形は 同じ）。
+    //   前後の 面が 側面の 面と ぴったり 重なると CSG が とても 重い（水鉢 1.6 秒）
     var gF = ext(fOut, null, Dd).translate(0, 0, zf - Dd);
-    var res = brush(gF);
-    if (v.side && v.side.out) { var gS = ext(v.side.out, null, W + 2 * mg); gS.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, -W / 2 - mg, 0, 1, 0, 0, -1, 0, 0, zf, 0, 0, 0, 1)); res = ev.evaluate(res, brush(gS), INTERSECTION); }
-    if (v.top && v.top.out) { var gT = BW && v.side && v.side.out ? leanTop() : ext(tOut, null, H + 2 * mg); if (!gT.userData.lean) gT.applyMatrix4(new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, -mg, 0, -1, 0, zf, 0, 0, 0, 1)); res = ev.evaluate(res, brush(gT), INTERSECTION); }
+    var sbb = v.side && v.side.out ? bbOf(v.side.out) : null;
+    if (fast && sbb && !sideNop && !BW && sbb[0] >= -1e-6 && sbb[2] <= Dd + 1e-6) { gF = ext(fOut, null, Dd + 2 * mg).translate(0, 0, zf - Dd - mg); gF.__long = 1; }
+    var res = brush(gF), isFast = !!(fast && (sideNop || topNop || gF.__long));
+    if (v.side && v.side.out && !sideNop) { var gS = ext(v.side.out, null, W + 2 * mg); gS.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, -W / 2 - mg, 0, 1, 0, 0, -1, 0, 0, zf, 0, 0, 0, 1)); res = ev.evaluate(res, brush(gS), INTERSECTION); }
+    if (v.top && v.top.out && !topNop) { var gT = BW && v.side && v.side.out ? leanTop() : ext(tOut, null, H + 2 * mg); if (!gT.userData.lean) gT.applyMatrix4(new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, -mg, 0, -1, 0, zf, 0, 0, 0, 1)); res = ev.evaluate(res, brush(gT), INTERSECTION); }
+    res.__fast = isFast; return res; }
     // bow の とき 天面の 形（縦の 角の R）を 側面の 前の 線に 沿って 倒す（斜めの 所の 縦の 角も R に。前ほど 大きく、後ろは そのまま）
     function leanTop(){
       var so = v.side.out, n = so.length;
@@ -344,6 +361,11 @@ export function partGroup(m, fine, mat, lineMat, occMat){
       var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); g.userData.lean = 1; return g; }
     // 天端の 四方と 縦の 四辺が 同じ R の 角（花立など）：3 つの 面の 形を 重ねる だけ だと 角が 尖って 斜めの 筋に なる → 角を 球（R）で 丸める（v0.9.113）
     //   2026-11-28 本人「参考の 図面と 作った 図面で 角の 部分の 形状が 異なる」（花立：天端 四方・縦 四辺 R9。参考図は 角が 球の ように 丸い）
+    res = after(res); res.__fast = fast0;
+    //   速い 作り方で 外の 箱から はみ出す 点（CSG の くず）が 出た ときは 前の 作り方で 作り直す（形を 変えない ため）
+    if (res.__fast) { res.geometry.computeBoundingBox(); var B3 = res.geometry.boundingBox, tl = 0.05;
+      if (B3.min.x < fbb[0] - tl || B3.max.x > fbb[2] + tl || B3.min.y < fbb[1] - tl || B3.max.y > fbb[3] + tl || B3.min.z < zf - Dd - tl || B3.max.z > zf + tl) res = after(csg3(false)); }
+    function after(res){
     if (!BW) res = ballCorners(res);
     function ballCorners(res){
       var tO = v.top && v.top.out, fO = v.front.out, sO = v.side && v.side.out; if (!tO || !sO) return res;
@@ -399,6 +421,7 @@ export function partGroup(m, fine, mat, lineMat, occMat){
     }
     // 天面から 見た 形で 高さ y0〜y1 を 削る（top.cuts：[x,d]。角の 欠きなど）
     (v.top && v.top.cuts || []).forEach(function(h){ var g = ext(h.pts, null, h.y1 - h.y0); g.applyMatrix4(new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, h.y0, 0, -1, 0, zf, 0, 0, 0, 1)); res = ev.evaluate(res, brush(g), SUBTRACTION); });
+    return res; }
     var geo = res.geometry; geo.translate(0, c.at.y, 0);
     if (BW) { var eg = bowLines(featureEdges(geo, 30)); geo = creased(bowWarp(geo), 20); group.add(new THREE.Mesh(geo, mat)); group.add(new THREE.LineSegments(eg, lineMat)); return; }
     // 香箱（kobako・v0.9.145）：重ねた 形を 細かく 区切って、高さ y0 より 上の 点を 四隅ほど 内へ 寄せる（CAD の しくみ zumen-occ の kobako と 同じ 形）

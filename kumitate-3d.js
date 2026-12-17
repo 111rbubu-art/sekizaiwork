@@ -1,7 +1,7 @@
 // 組み立て（kumitate.html）の 3D 表示（Three.js r160・同梱）。位置と 大きさは kumitate-engine.js の 答え（boxes）を 使う
 import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
-import { partGroup, featureEdges, fusionMouse, useOcc, occOn } from './zumen-3d.js?v=0.9.204';
+import { partGroup, featureEdges, fusionMouse, useOcc, occOn } from './zumen-3d.js?v=0.9.226';
 
 export function create(box, onPick, onDbl, onCtx, onBox){
   var renderer = new THREE.WebGLRenderer({ antialias:true, preserveDrawingBuffer:true });
@@ -105,7 +105,11 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   // 形の ある 部材の 立体（CSG・面の ならし・かどの 線）は 重いので、形が 同じ 間は 作り直さない。
   // 選ぶ・敷地を 打つ などで update が 来ても、形の 中身（JSON）が 同じなら 前に 作った 形を 写して 色と 線だけ 付け直す
   var cache = new Map(), CACHE_MAX = 80, phMat = new THREE.MeshBasicMaterial(), phLine = new THREE.LineBasicMaterial();
-  function shapeKey(shp){ try { return JSON.stringify(shp, function(k, v){ return k === 'thumb' ? undefined : v; }); } catch (e) { return null; } }
+  // 形の 鍵＝形を 決める 中身（寸法 params・dims と 形 components）だけ（v0.8.303 本人「起動が 遅い」）。
+  //   前は 部材の 写し 全部（加工図面 sketch・絵 kzu・見本 mihon・版・保存日 など 1 部材 500 KB）を 鍵に して いて、
+  //   SP から 読み直して 加工図面が 付いた だけで 鍵が 変わり、同じ 形を もう 1 回 作って いた（花立 10 秒 × 2）
+  function shapeKey(shp){ try { if (shp && shp.components) return JSON.stringify({ p:shp.params || null, d:shp.dims || null, c:shp.components });
+      return JSON.stringify(shp, function(k, v){ return k === 'thumb' ? undefined : v; }); } catch (e) { return null; } }
   function shapeProto(shp){
     var key = shapeKey(shp), hit = key && cache.get(key);
     if (hit) { cache.delete(key); cache.set(key, hit); return hit; }   // 使った 順に 並べ直す（古い ものから 捨てる）

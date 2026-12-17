@@ -87,6 +87,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:#f6f7f9;font-family:"H
   #tabs{margin-left:0} #tabs button,#mtabs button{padding:6px 10px 7px;font-size:13px} #mtabs{margin-left:18px} #mtabs .mchip{font-size:11px}
   #sp{margin-left:auto} #sp .mid,#sp .long{display:none} #sp.off{font-size:12px;padding:3px 8px} #vbtn{display:inline-block}
 }
+/* 処理中の 幕（v0.4.27 本人「起動中で ある ことが 分からず タブを 移動させ フリーズ。読込中・作成中なら 表示、フリーズするなら 操作 できない ように」）
+   全体を おおい 押せない。くるくるは 画面が 止まって いても 回る（transform の アニメ） */
+#wait{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(246,247,249,.55);cursor:progress}
+#wait.on{display:flex} #wait.nocard{background:transparent} #wait.nocard>div{display:none}
+#wait>div{min-width:min(360px,86vw);max-width:90vw;background:#fff;border:1px solid #d3d9e1;border-radius:10px;padding:16px 20px;font-size:15px;color:#334;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+#wait .wsp{display:inline-block;width:22px;height:22px;border:3px solid #cfe0f7;border-top-color:#2f7de1;border-radius:50%;vertical-align:-5px;margin-right:8px;animation:wspin .8s linear infinite;will-change:transform}
+@keyframes wspin{to{transform:rotate(360deg)}}
+#wait b{color:#1e3a5f} #wait ul{margin:8px 0 4px;padding-left:20px;font-size:14px} #wait small{font-size:12px;color:#667}
+#wait button{margin-top:10px;font-size:13px;padding:5px 12px;border:1px solid #c5cdd8;border-radius:6px;background:#f4f6f9;cursor:pointer;display:none}
 </style>
 </head><body>
 <div id="bar">
@@ -108,6 +117,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#f6f7f9;font-family:"H
   <button id="nbtn" title="SharePoint との 通信の 記録（どの ファイルに 何秒・何 KB）">📶 通信</button>
   <button id="vbtn" title="版を 見る">ⓘ 版</button>
 </div>
+<div id="wait"><div><span class="wsp"></span><b>処理中です</b>（終わるまで 操作 できません）<ul id="waitL"></ul><small>画面が 止まって 見える ことが あります。</small><br><button id="waitX">待たずに 閉じる</button></div></div>
 <div id="vpop"></div>
 <div id="npop"></div>
 <div id="main">
@@ -119,7 +129,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#f6f7f9;font-family:"H
 </div>
 <script src="sekkei-in.js?v=0.3.5"></script>
 <script>
-var SHELL_VER = 'v0.4.26';
+var SHELL_VER = 'v0.4.27';
 // 各 タブの 画面（はじめて 開く ときに 読む）。図面と 加工図面は zumen.html を 2 つ（自動保存の 鍵を 分けて ある）
 var PAGES = { kumi:'kumitate.html?sk=kumi', zumen:'zumen.html?sk=zumen', kakou:'zumen.html?sk=kakou', mkakou:'zumen.html?sk=mkakou', zumen2:'zumen.html?sk=zumen2', buzai:'buzai.html?sk=buzai' };
 var NAMES = { kumi:'モデリング', zumen:'図面', kakou:'加工図面', mkakou:'マスターの 加工図面', zumen2:'図面2（参考）', buzai:'部材マスター' };
@@ -157,10 +167,11 @@ var SK = {
     if (t === 'kakou' && /^#(pd|km)/.test(hash || '')) KAKOU_ON = true;
     if (t === 'mkakou') mkTab();
     if (t === 'zumen2') rfTab();
-    if (!hash && (t === 'zumen' || t === 'kakou')) zmFreshTab(t);
+    var defer = !hash && (t === 'zumen' || t === 'kakou');
+    if (defer) { SK.wait('go', NAMES[t] + 'を 準備中…'); afterPaint(function(){ var ok = false; try { ok = zmFreshTab(t); } catch (e) {} if (!FR[t]) frame(t); show(); if (!ok) SK.waitEnd('go'); else setTimeout(function(){ if (WT.go && !WTO.some(function(k){ return /^zm_/.test(k); })) SK.waitEnd('go'); }, 20000); }); }   // 作り始めたら 図面の 画面が 終わりに 消す（v0.4.27）
     setTimeout(zmBadge, 50);   // ポカヨケ（v0.4.2）：モデルが 変わって いたら 開く ときに 作り直す
     var f = FR[t];
-    if (!f) frame(t, hash);
+    if (!f) { if (!defer) frame(t, hash); }   // 図面・加工図面は 幕を 出して から 作る（上の afterPaint で 枠も 作る）
     else if (hash) { try { f.contentWindow.location.hash = hash; } catch (e) { f.src = PAGES[t] + hash; } }
     CUR = t; show();
   },
@@ -194,6 +205,23 @@ var SK = {
     if (ZM_FILE) { show(); return; }   // 業務アプリから 開いた DXF・DWG を 見て いる 図面タブは モデリングの 読み込みで 上書きしない（v0.4.17）
     var z = FR.zumen; if (!z) frame('zumen', '#tk' + t); else { try { z.contentWindow.location.hash = '#tk' + t; } catch (e) { z.src = PAGES.zumen + '#tk' + t; } } show(); }
 };
+// ── 処理中の 幕（v0.4.27）：SK.wait(鍵, 文)・SK.waitEnd(鍵)。中の 画面（モデリング・図面）から 読込中・作成中を 知らせる ──
+//   止まって いる 間に 押された 操作は 止まり終わって から 届く ので、幕は 終わって 少し（0.5 秒）残して から 消す
+var WT = {}, WTO = [], WT_HIDE = 0, WT_T = 0;
+function waitDraw(){ var el = $('wait'); clearTimeout(WT_HIDE);
+  if (!WTO.length) { WT_HIDE = setTimeout(function(){ if (!WTO.length) { el.classList.remove('on'); clearInterval(WT_T); WT_T = 0; } }, 500); return; }
+  var now = Date.now(), old = 0, LL = WTO.length > 1 ? WTO.filter(function(k){ return k !== 'go' && k !== 'boot'; }) : WTO; $('waitL').innerHTML = (LL.length ? LL : WTO).map(function(k){ var o = WT[k], sec = Math.floor((now - o.t0) / 1000); old = Math.max(old, sec); return '<li>' + String(o.msg).replace(/[&<>]/g, '') + (sec >= 2 ? '　' + sec + ' 秒' : '') + '</li>'; }).join('');
+  $('waitX').style.display = old >= 30 ? 'inline-block' : 'none';   // 長く 終わらない ときの 逃げ道
+  el.classList.toggle('nocard', WTO.every(function(k){ return k === 'boot'; }));   // 立ち上げの 間は 下の 進み具合（#boot）を 見せ、幕は 押せない だけ
+  el.classList.add('on'); if (!WT_T) WT_T = setInterval(waitDraw, 1000);
+  if (old >= 180) WTO.slice().forEach(function(k){ SK.waitEnd(k); }); }
+SK.wait = function(key, msg){ if (!WT[key]) { WT[key] = { t0:Date.now() }; WTO.push(key); } WT[key].msg = msg || '処理中…'; waitDraw(); };
+SK.waitEnd = function(key){ (key === '*' ? WTO.slice() : [].concat(key)).forEach(function(k){ if (!WT[k]) return; delete WT[k]; WTO = WTO.filter(function(x){ return x !== k; }); }); waitDraw(); };
+$('waitX').onclick = function(){ SK.waitEnd('*'); };
+['click', 'mousedown', 'keydown', 'wheel', 'contextmenu'].forEach(function(ev){ $('wait').addEventListener(ev, function(e){ e.stopPropagation(); e.preventDefault(); }, { passive:false }); });
+document.addEventListener('keydown', function(e){ if (WTO.length) { e.stopPropagation(); e.preventDefault(); } }, true);
+// 幕を 出して 絵に なって から 重い 仕事（タブの 図面化）を する
+function afterPaint(fn){ requestAnimationFrame(function(){ setTimeout(fn, 30); }); }
 // ポカヨケ（v0.4.2 本人「モデルは 変えて 図面も 変更したと 勘違いする 可能性が ある」→ 案1＋案3）
 //   ZSIG＝その タブの 図を 作った ときの モデルの 印。タブを 開く とき・PDF／印刷／DXF の 前に 今の モデルと くらべる
 //   作り直すのは その タブが モデルから 作った 図を 見せて いる とき だけ（加工図面＝束 #km・PD なし／図面＝展開図 #tk）。部材の 加工図面（#pd）や 開いた DXF は さわらない
@@ -297,14 +325,14 @@ function verFetch(){ VN.forEach(function(a){ if (a[0] === 'gyomu' && gyomuVer())
 // 立ち上げの 進み具合（v0.4.14 本人「読み込みも どの 程度 経過して いるか 表示して」）
 //   モデリングの 画面が 読む ファイルの うち 済んだ 数（performance の 記録）で %、経った 秒も。読み終われば 消える
 var BOOT = ['kumitate.html', 'sekkei-in.js', 'buzai-engine.js', 'kumitate-data.js', 'kumitate-engine.js', 'buzai-lib.js', 'zumen-hlr.js', 'kumitate-3d.js', 'three.module.min.js', 'OrbitControls.js', 'TessellateModifier.js', 'zumen-3d.js', 'zumen-occ.js', 'three-bvh-csg', 'three-mesh-bvh'];
-function bootWatch(){ var t0 = Date.now(), el = $('boot'), f = FR.kumi, loaded = false, endAt = 0;
+function bootWatch(){ var t0 = Date.now(), el = $('boot'), f = FR.kumi, loaded = false, endAt = 0; SK.wait('boot', '画面を 読み込み中…');
   if (f) f.addEventListener('load', function(){ loaded = true; endAt = Date.now() + 6000; });
   var tick = setInterval(function(){ var n = 0, kb = 0, last = '';
     try { var es = f.contentWindow.performance.getEntriesByType('resource'); var nav = f.contentWindow.performance.getEntriesByType('navigation')[0];
       var all = (nav && /kumitate\.html/.test(nav.name) ? [nav] : []).concat(es);
       BOOT.forEach(function(b){ var e = all.filter(function(x){ return x.name.indexOf(b) >= 0 && x.responseEnd > 0; })[0]; if (e) { n++; kb += (e.transferSize || e.encodedBodySize || 0) / 1024; } else if (!last) last = b; }); } catch (e) {}
     var pc = Math.min(99, Math.round(n / BOOT.length * 100)), sec = Math.floor((Date.now() - t0) / 1000);
-    if ((loaded && n >= BOOT.length) || (endAt && Date.now() > endAt)) { clearInterval(tick); el.classList.remove('on'); return; }
+    if ((loaded && n >= BOOT.length) || (endAt && Date.now() > endAt)) { clearInterval(tick); el.classList.remove('on'); SK.waitEnd('boot'); return; }
     el.classList.add('on'); $('bootPc').textContent = pc + '%'; $('bootBar').style.width = pc + '%';
     $('bootTx').textContent = (n < BOOT.length ? '読み込み中（' + n + ' / ' + BOOT.length + '）' : '画面を 準備中…') + '・' + sec + ' 秒' + (kb > 1 ? '・' + (kb / 1024).toFixed(1) + ' MB' : '');
   }, 200); }

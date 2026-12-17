@@ -1017,10 +1017,13 @@ function kmBoxGeo(w, h, d){ var x = w / 2, z = d / 2, V = [[-x, 0, -z], [x, 0, -
   F.forEach(function(f){ [[f[0], f[1], f[2]], [f[0], f[2], f[3]]].forEach(function(t){ t.forEach(function(i){ tris.push(V[i][0], V[i][1], V[i][2]); }); }); });
   [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]].forEach(function(e){ edges.push([V[e[0]], V[e[1]]]); });
   return { tris:tris, edges:edges }; }
+// 枠の 処理中の 幕（枠 v0.4.27）：作る 間は 出して 操作 できない ように。終われば 消す
+function skWait(k, msg){ try { if (SKP && SKP.wait) SKP.wait(k, msg); } catch (e) {} }
+function skWaitEnd(k){ try { if (SKP && SKP.waitEnd) SKP.waitEnd([k, 'go']); } catch (e) {} }
 function kmEnter(again){
   var pay = kmLoadPay();
-  if (!pay) { alert(SKP ? 'モデリングに 部材が ありません（部材を 置いて から この タブを 押して ください）' : 'モデリングの 画面で［📐 図面に する］を 押して ください'); return; }
-  toastMsg('モデリングの 形から 図面を 作って います…', 8000);
+  if (!pay) { skWaitEnd('zm_km'); alert(SKP ? 'モデリングに 部材が ありません（部材を 置いて から この タブを 押して ください）' : 'モデリングの 画面で［📐 図面に する］を 押して ください'); return; }
+  toastMsg('モデリングの 形から 図面を 作って います…', 8000); skWait('zm_km', '加工図面を 作成中…');
   kmPrepare(pay).then(function(geo){
     var keep = KM2 && BM && BM.active && BM.km ? BM.cur : 0;
     if (KM2 && BM && BM.active && BM.km && !KM_NOHV) BM.pages.forEach(kmHarvest); KM_NOHV = 0;   // 元に 戻す（v0.9.106）は 今の 図を 拾わない
@@ -1039,7 +1042,8 @@ function kmEnter(again){
     document.body.classList.add('bmode'); document.body.classList.add('kmmode');
     bmShow(Math.min(keep, BM.pages.length - 1), true);
     toastMsg(again ? 'モデリングの 今の 形で 作り直しました（手の 直しは 当て直し）' + '' : '図面を 作りました（' + BM.pages.length + ' ページ）', 6000);
-  }).catch(function(e){ alert('図面を 作れませんでした：' + (e && e.message || e)); });
+    skWaitEnd('zm_km');
+  }).catch(function(e){ skWaitEnd('zm_km'); alert('図面を 作れませんでした：' + (e && e.message || e)); });
 }
 function kmLayers(){ var L = BM.layers; if (!L['隠れ線']) L['隠れ線'] = { name:'隠れ線', aci:8, css:'#666', on:true, gap:false, dash:true }; if (!L['中心線']) L['中心線'] = { name:'中心線', aci:1, css:'#c0392b', on:true, gap:false, dash:'dd' }; }
 // 右の 欄（組み立てから 作った ページ）

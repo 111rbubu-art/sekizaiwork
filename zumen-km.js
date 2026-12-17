@@ -419,8 +419,8 @@ function kmSheetPut(o, pg, g, X, B){
   var M = function(q){ return P(X + (q.x - fx0) * s, kY((fy1 - q.y) * s)); };
   var inF = function(q){ return q.x >= fx0 - 1e-6 && q.x <= fx1 + 1e-6 && q.y >= fy0 - 1e-6 && q.y <= fy1 + 1e-6; };
   var lay = sk.layers || {}, hidL = function(nm){ var L = lay[nm]; return L && L.on === false; };
-  var labNo = kmLabOff(p), hidNo = kmNoHid(p);
-  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e) || hidNo(e)) return;
+  var labNo = kmLabOff(p), hidNo = kmNoHid(p), secNo = secMarkSkip(sk, inF);   // 断面が 図枠の 外なら A–A の 印を 写さない（v0.9.226）
+  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e) || hidNo(e) || secNo(e)) return;
     var pts = e.t === 'line' ? [e.a, e.b] : e.t === 'pl' ? e.v : e.t === 'text' ? [e.p] : e.c ? [e.c] : []; if (!pts.length || !pts.every(inF)) return;
     var n2 = JSON.parse(JSON.stringify(e)); n2.id = SEQ++; n2.auto = true; n2.vid = vid; n2.aid = kmEntAid(vid, e, i); if (e.lt) n2.fol = { aid:vid + '/t' + e.lt, f:'b' }; delete n2.ak; delete n2.lt; delete n2.pv; if (e.iso || e.mg) n2.kiso = e.mg ? 2 : 1; delete n2.iso; delete n2.frame; if (e.pv) n2.kpv = vid + ':' + e.pv;   // 面の 印（図ごと）＝別の 面の 穴へ 補助線を 伸ばさない（v0.9.188）
     if (e.t === 'line') { n2.a = M(e.a); n2.b = M(e.b); } else if (e.t === 'pl') n2.v = e.v.map(function(q){ var m = M(q); return { x:m.x, y:m.y, b:q.b || 0 }; });
@@ -459,8 +459,8 @@ function kmSketch(o, pg, p, X, T, g){
   var M = function(q){ return P(ox + (q.x - fx0) * s, kY(oy + (fy1 - q.y) * s)); }, vid = T + '/sk';
   var inF = function(q){ return q.x >= fx0 - 1e-6 && q.x <= fx1 + 1e-6 && q.y >= fy0 - 1e-6 && q.y <= fy1 + 1e-6; };
   var lay = sk.layers || {}, hidL = function(n){ var L = lay[n]; return L && L.on === false; };
-  var labNo = kmLabOff(p), hidNo = kmNoHid(p);
-  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e) || hidNo(e)) return;
+  var labNo = kmLabOff(p), hidNo = kmNoHid(p), secNo = secMarkSkip(sk, inF);   // 断面が 図枠の 外なら A–A の 印を 写さない（v0.9.226）
+  sk.ents.forEach(function(e, i){ if (e.frame || hidL(e.layer) || labNo(e) || hidNo(e) || secNo(e)) return;
     var pts = e.t === 'line' ? [e.a, e.b] : e.t === 'pl' ? e.v : e.t === 'text' ? [e.p] : e.c ? [e.c] : []; if (!pts.length || !pts.every(inF)) return;
     var n2 = JSON.parse(JSON.stringify(e)); n2.id = SEQ++; n2.auto = true; n2.vid = vid; n2.aid = kmEntAid(vid, e, i); if (e.lt) n2.fol = { aid:vid + '/t' + e.lt, f:'b' }; delete n2.ak; delete n2.lt; delete n2.pv; delete n2.iso; delete n2.frame; if (e.pv) n2.kpv = vid + ':' + e.pv;   // 面の 印（図ごと）＝別の 面の 穴へ 補助線を 伸ばさない（v0.9.188）
     if (e.t === 'line') { n2.a = M(e.a); n2.b = M(e.b); } else if (e.t === 'pl') n2.v = e.v.map(function(q){ var m = M(q); return { x:m.x, y:m.y, b:q.b || 0 }; });

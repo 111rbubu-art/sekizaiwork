@@ -66,3 +66,23 @@
 ## v2.9（index.html だけ 差しかえ）
 - LINE などで URL を 送ると、リンクの 下見に「これは試作の画面です…」が 出ていた。試作の 帯は HTML では 隠しておき、見本（?t= なし）の ときだけ 出す
 - `meta description`・`og:title`・`og:description` を 足し、下見には「お墓に彫る文字と場所のご確認をお願いします。ご確認のうえ、承諾か訂正をお選びください。」と 出す
+
+## v3.0 SMS で 送る（sms.php・業務アプリ v1.9.729）
+お客様確認の URL・回答の 受取を CPaaS NOW の SMS で 送る 中継。業務アプリの［📱 SMS で 送る］→［送る］から 呼ぶ（押した ときだけ。自動では 送らない）。
+
+- `sms.php` … 店側の 受け口。合言葉は `upload.php` と 同じ `.htsecret`。URL は `upload.php` の 隣（アプリは 接続設定の URL から 自動で 決める）
+- `.htcpaas` … CPaaS NOW の 接続先と トークン（**リポジトリにも チャットにも 書かない**。`.gitignore` 済み）
+
+```
+url=（CPaaS NOW から 届いた エンドポイント。…/api/v1/short_messages まで 入って いても よい）
+token=（API トークン）
+click_tracking=1
+```
+- `click_tracking=1`（既定）は URL を 短縮して「開いた」が わかる。`0` で 短縮しない
+- 開発環境（url に sandbox）は 平日 9〜24 時 だけ。テスト番号：09001111101〜104・09007010001（届く）、09001111201〜204（圏外）、09002222001（受信不可）。本番では 使えない
+- 送り元（番号か 発信者名）は 契約で 決まって いて、API では 指定しない
+- 同じ 番号へは 3 分 あける（`data/_sms/last.json` に 番号の ハッシュだけ）。CPaaS NOW の 注意「同じ 番号へ 続けて 送ると 失敗する ことが ある」の ため
+- `send`：`user_reference` に 確認ページの token。`data/<token>/sms.json` に 配信オーダー ID・下 4 桁・状態
+- `result`：`GET /api/v1/short_messages?delivery_order_ids=` を 聞いて 届いた／届かない（理由）・URL を 開いた か を 返す。アプリは 一覧を 開いた とき と 送った 10 秒・60 秒 後に 聞き、SP の `FileJson.smsLog` に 入れる（CPaaS NOW の 履歴は 90 日で 消える）
+- IP 制限は 使って いない（さくら 以外から 送る ことも ある）。使う なら CPaaS NOW の 設定画面で さくらの IP を 登録
+- 確かめ方：ブラウザで `https://<ドメイン>/kakunin/sms.php` を 開いて `"configured":true` が 出れば OK（トークンは 出ない）

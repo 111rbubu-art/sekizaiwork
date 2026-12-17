@@ -2857,7 +2857,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v56.9";
+var APP_VER = "v57.0";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -19878,6 +19878,48 @@ function rubBuArea(side){
   return { x1: Math.max(c.x1, ar.x1 - px), x2: Math.min(c.x2, ar.x2 + px),
            y1: Math.max(c.y1, ar.y1 - py), y2: Math.min(c.y2, ar.y2 + py), all: ar.all, core: ar };
 }
+/* ───── **範囲（緑）の外の 墨は 消す**（v57.0。本人「範囲を指定したのですが、範囲外で塗られています」）─────
+   v50.6 から 墨は ふちの字を 欠けさせないよう 範囲を 横に 字 0.6 個ぶん 広げて AI に通している。
+   枠は「まん中が 範囲の中」の 字だけ 使うのに、青い 墨の絵は 広げた所まで そのまま 出していた。
+   拓本の 端（石の 影・紙の ふち）が 範囲の すぐ外に あると、そこが 青く 塗られて 見えていた。
+   字の 枠が 決まった あとで、範囲の外の 墨は 範囲の中の字の 枠（字の 0.15 倍 広げた）に かかる所だけ 残し、ほかは 消す。
+   範囲を 描いて いない（拓本ぜんたい）ときは しない。返り … 消した 画素の 数 */
+function rubInkCutOut(A, core, side){
+  if (!A || !A.map || !core || core.all || !(A.sc > 0)) return 0;
+  var mw = A.mw, mh = A.mh, sc = A.sc, oldUrl = A.url || "";
+  var keep = new Uint8Array(mw * mh);
+  function fill(x1, y1, x2, y2){
+    var a = Math.max(0, Math.floor(x1 * sc)), b = Math.min(mw, Math.ceil(x2 * sc));
+    var c = Math.max(0, Math.floor(y1 * sc)), d = Math.min(mh, Math.ceil(y2 * sc));
+    for (var y = c; y < d; y++){ var o = y * mw; for (var x = a; x < b; x++) keep[o + x] = 1; }
+  }
+  fill(core.x1, core.y1, core.x2, core.y2);
+  var pad = Math.max(2, Math.round((side || 0) * 0.15));
+  (S.rub.lines || []).forEach(function(L){
+    if (!L || !L.items || L.aiUrl !== oldUrl) return;
+    L.items.forEach(function(it){
+      var f = it && it.px; if (!f || !(f.w > 0 && f.h > 0)) return;
+      fill(f.x - pad, f.y - pad, f.x + f.w + pad, f.y + f.h + pad);
+    });
+  });
+  var n = 0, ink = 0, m = A.map;
+  for (var i = 0; i < m.length; i++){
+    if (m[i] && !keep[i]){ m[i] = 0; n++; }
+    if (m[i] > 127) ink++;
+  }
+  if (!n) return 0;
+  var cv = document.createElement("canvas"); cv.width = mw; cv.height = mh;
+  var g = cv.getContext("2d"), im = g.createImageData(mw, mh), o2 = im.data;
+  for (var k = 0, k4 = 0; k4 < m.length; k += 4, k4++){ o2[k] = 30; o2[k + 1] = 110; o2[k + 2] = 220; o2[k + 3] = m[k4]; }
+  g.putImageData(im, 0, 0);
+  A.url = cv.toDataURL("image/png");
+  A.ink = ink;
+  var mpp = mmPerPx(); if (mpp) A.inkMm2 = ink * (mpp / sc) * (mpp / sc);
+  (S.rub.lines || []).forEach(function(L){ if (L && L.aiUrl === oldUrl) L.aiUrl = A.url; });
+  if (Array.isArray(RUB.inks)) RUB.inks.forEach(function(k2){ if (k2 && k2.url === oldUrl) k2.url = A.url; });
+  if (RUB_INK_ALL && RUB_INK_ALL.url === oldUrl) RUB_INK_ALL.url = A.url;
+  return n;
+}
 async function rubAnalyzeBU(){
   if (AIBAND_BUSY) return;
   if (!RUB.data){ msg("先に拓本を読み込んでください。", true); return; }
@@ -20137,6 +20179,11 @@ async function rubAnalyzeBU(){
     RUB.colDbg = { geo: gk, at: Date.now(), boxes: plan.dbg, par: plan.dbg.map(function(){ return -1; }),
                    note: "", cuts: [], bu: plan.dbgCols };
     var ap = await rubBuApply(plan, ik.A, bm9, arP, { inkBox: optE9 });
+    /* 範囲（緑）の外の 墨を 消す（v57.0）。広げた ふちの 墨は 範囲の中の字の 枠に かかる所だけ 残す */
+    try {
+      var cut9 = rubInkCutOut(ik.A, core, side);
+      if (cut9 > 0) step.push("範囲の外の 墨を 消しました（範囲の中の字の 枠に かかる所は 残す）");
+    } catch(eC9){}
     /* ───── **AI の枠と 整えた枠の くらべ**（v52.6。本人「枠AIで、文字の墨の中に枠を入れてしまう原因は何だと思いますか」）─────
        仕上がりの枠 1 つずつに、いちばん重なる AI の枠（整える前）を 当て、高さ・幅の比と まん中の ずれ（字の高さに対して）の 中央値を 出す。
        AI の枠が 字より 小さい・上に ずれる くせが あるかを、本人の拓本で 見る */

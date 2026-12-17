@@ -384,11 +384,14 @@ input.kmn{width:110px;text-align:left}
 <script src="buzai-lib.js?v=0.3.78"></script>
 <script src="zumen-hlr.js?v=0.9.221"></script>
 <script>
-var APP_VER = 'v0.8.304';
+var APP_VER = 'v0.8.305';
 // 部材の データ：見本（kumitate-data.js）か、読んだ 旧シミュレーターの 保存ファイル
 function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 // いっぱいの ときは 古い 案件の 下書きを 片づけて もう 1 回（v0.8.129）。それでも だめなら 1 回だけ 帯で 知らせる（前は 黙って 失敗）
-function lsSet(k, v){ var t = JSON.stringify(v); if (!BL.lsTry(k, t, lsFp()) && !lsSet.told && /^kumitate\.(state|lib|sets)/.test(k)) { lsSet.told = 1; setTimeout(function(){ busy('💻 ' + BL.lsFullMsg('この 端末の 下書き').split('\n')[0], 'ng', 12000); }, 0); }
+function lsSet(k, v){ var t = JSON.stringify(v);
+  // v0.8.305：案件の 下書き（STK）が 端末の 置き場（約 5 MB）に 入らない 大きさなら 書かない（前は 毎回 書いて 失敗→片づけ→また 失敗 で 止まって いた）。古い 下書きは 消す
+  if (typeof STK !== 'undefined' && k === STK && t.length > 4.5e6) { try { localStorage.removeItem(k); } catch (e) {} caseMark(t); return; }
+  if (!BL.lsTry(k, t, lsFp()) && !lsSet.told && /^kumitate\.(state|lib|sets)/.test(k)) { lsSet.told = 1; setTimeout(function(){ busy('💻 ' + BL.lsFullMsg('この 端末の 下書き').split('\n')[0], 'ng', 12000); }, 0); }
   if (typeof STK !== 'undefined' && k === STK) caseMark(t); }
 function lsFp(){ return typeof CASE !== 'undefined' && CASE ? CASE.folderPass : ''; }
 var DATA0 = lsGet('kumitate.data') || window.KUMITATE_DATA;
@@ -4532,17 +4535,21 @@ function caseRename(nf){
 // 印（sig）＝案件の ファイルと 同じ 中身の ときの 文字の 長さ＋かんたんな 計算。端末の 状態と 違えば「未保存」
 function strSig(t){ var h = 0; for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; }
 var CASE_SIGK = CASE ? 'kumitate.casesig:' + CASE.folderPass : '';
-function caseUnsaved(t){ return !!CASE && strSig(t || JSON.stringify(ST)) !== lsGet(CASE_SIGK); }
+// v0.8.305：今の 中身の 印（ST_SIG）は lsSet(STK) の たびに caseMark(t) で 作る。［💾 保存 ●］の 見張り（10 秒・図面タブ 3 秒）は 印を 比べる だけ
+//   前は 見張りの たびに 中身 ぜんぶ（本人の 案件 11.7 MB）を 文字に して いて、図面・加工図面タブが 開いて いる 間 数秒ごとに 画面が 止まって いた
+var ST_SIG = '';
+function caseUnsaved(t){ if (!CASE) return false; var sg = t ? strSig(t) : (ST_SIG || (ST_SIG = strSig(JSON.stringify(ST)))); return sg !== lsGet(CASE_SIGK); }
 function caseMark(t){ var b = document.getElementById('bSave'); if (!b) return; if (SETEDIT) { b.style.display = 'none'; $('bSaveM').style.display = 'none'; return; }
   var sp = !!(CASE && spHost());
   if (!sp) { b.className = 'btn'; b.textContent = '💾 保存'; b.title = CASE ? '業務アプリの 画面が 閉じて います。業務アプリから 開き直すと 案件の 図面ファイルに 保存できます' : '案件と つながって いません（業務アプリの 案件の［📐 図面］から 開くと 案件の 図面ファイルに 保存できます）'; return; }
-  var un = caseUnsaved(t); b.className = un ? 'btn sv' : 'btn'; b.textContent = un ? '💾 保存 ●' : '💾 保存';
+  if (t) ST_SIG = strSig(t); var un = caseUnsaved(); b.className = un ? 'btn sv' : 'btn'; b.textContent = un ? '💾 保存 ●' : '💾 保存';
   b.title = (un ? '変更が まだ 案件の 図面ファイルに ありません。' : '案件の 図面ファイルと 同じ です。') + '上書き保存：' + caseDir() + '/' + CUR_FN; }
 function applyState(j){ ZM_REV++; KK_ST = null; ST = j; ST.over = ST.over || {}; ST.shapes = ST.shapes || {}; ST.stone = ST.stone || {}; ST.fit = ST.fit || {}; ST.hide = ST.hide || {}; ST.free = ST.free || []; ST.sel = ST.sel || {}; migGl(); nmShow(); SEL = null; if (V3 && V3.setLight) V3.setLight(lightOf()); if (PROF) PROF.t = performance.now(); renderLeft(); pf('左の 欄'); run(true); }
 function caseSave(fn){
   var w = spHost(); if (!w || !CASE) return Promise.resolve(false); fn = fn || CUR_FN;
   var t = JSON.stringify(ST); busy('☁️ 案件の 図面ファイルに 保存中…');
-  return w.uploadJsonToFolderPassFromTekkyo(JSON.stringify(ST, null, 1), fn, caseDir()).then(function(){
+  // v0.8.305：字下げ なし（前は 字下げ つきで もう 1 回 文字に して いた。11.7 MB → 20 MB に なり 時間も 2 倍）
+  return w.uploadJsonToFolderPassFromTekkyo(t, fn, caseDir()).then(function(){
     lsSet(CASE_SIGK, strSig(t)); setCurFn(fn); busy('✓ 保存しました（' + fn + '）', 'ok', 5000); return true; })
     .catch(function(e){ busy(''); alert('案件の 図面ファイルに 保存 できませんでした\n' + (e && e.message || e)); return false; });
 }
@@ -4555,11 +4562,11 @@ function zmCaseId(){ return (CASE ? 'case:' + CASE.folderPass : 'local') + '#' +
 function zmEmpty(d){ return !d || Object.keys(d).every(function(k){ var v = d[k]; return v == null || (typeof v === 'object' && !Object.keys(v).length); }); }
 window.zmEdGet = function(){ if (SETEDIT) return null; return { id:zmCaseId(), km:ST.zmEd || null, tk:ST.zmTk || null }; };
 function zmEdSet(tab, data){ var k = tab === 'kakou' ? 'zmEd' : 'zmTk'; if (tab === 'kakou' && zmEmpty(data)) data = null;
-  if (JSON.stringify(ST[k] || null) === JSON.stringify(data || null)) return; if (data) ST[k] = JSON.parse(JSON.stringify(data)); else delete ST[k]; lsSet(STK, ST); caseMark(); }
+  var a = JSON.stringify(ST[k] || null), b = JSON.stringify(data || null); if (a === b) return; if (data) ST[k] = JSON.parse(b); else delete ST[k]; lsSet(STK, ST); }   // v0.8.305：文字に するのは 1 回ずつ（展開図は 数 MB）
 window.zmEdPut = function(tab, data, id){ if (SETEDIT || id !== zmCaseId()) return false; zmEdSet(tab, data); return true; };
 // 前の 作業 ファイル（.zumen.json）から 移す：中身を 入れて 読み込み 回数を 上げ、図面・加工図面を 作り直す
 window.zmEdMove = function(tab, data){ if (SETEDIT) return false; zmEdSet(tab, data); ZM_REV++; zmMake(true); return true; };
-window.zmCaseSave = function(){ $('bSave').onclick(); };
+window.zmCaseSave = function(){ setTimeout(function(){ $('bSave').onclick(); }, 30); };   // v0.8.305：押した ボタンの 表示を 先に
 window.zmCaseState = function(){ return { sp:!!(CASE && spHost()), un:caseUnsaved() }; };
 // 別名で 保存：名前を 打つ → 同じ 名前が あれば 確かめる → 保存して 欄を 新しい 名前に
 function caseSaveAs(){
@@ -4605,7 +4612,7 @@ function caseSizeLog(j, mk){ try { var kb = function(v){ return JSON.stringify(v
 // ［🔄 再読み込み］（v0.8.239）：案件の 図面ファイルを 読み直す。読めない あとに 手で 変えて いれば 確かめる
 var CASE_NGSIG = '';   // 読めなかった ときの 画面の 印（その あと 変えたか を 見る）
 function caseReload(){
-  if (strSig(JSON.stringify(ST)) !== CASE_NGSIG && caseUnsaved() && !confirm('案件の 図面ファイルを 読み直します。\n\n読めなかった あとの 変更は 消えます。よろしいですか')) return;
+  var nowT = JSON.stringify(ST); if (strSig(nowT) !== CASE_NGSIG && caseUnsaved(nowT) && !confirm('案件の 図面ファイルを 読み直します。\n\n読めなかった あとの 変更は 消えます。よろしいですか')) return;
   caseLoad();
 }
 // ［📂 読む ▾ › ☁️ 案件から 開く］（v0.8.105 本人「読むも SP の 案件から 読み込めるように」）：案件フォルダー直下の .json を 並べて 選ぶ
@@ -4625,7 +4632,7 @@ function caseOpen(fn){
   var w = spHost(); if (!w || !CASE) return; busy('☁️ 読んで います… ' + fn);
   w.downloadJsonFromFolderPassFromTekkyo(caseDir(), fn).then(function(txt){ var j = JSON.parse(txt); busy('');
     if (!j || j.schema !== 'kumitate/1') { alert('モデリングの ファイル（kumitate/1）では ありません：' + fn); return; }
-    if (caseUnsaved() && !confirm('今の 変更は まだ 案件の 図面ファイルに 保存して いません。\n［OK］で ' + fn + ' を 開きます（今の 変更は 消えます）')) return;
+    if (caseUnsaved(JSON.stringify(ST)) && !confirm('今の 変更は まだ 案件の 図面ファイルに 保存して いません。\n［OK］で ' + fn + ' を 開きます（今の 変更は 消えます）')) return;
     applyState(j); lsSet(STK, ST); lsSet(CASE_SIGK, strSig(JSON.stringify(ST))); setCurFn(fn);
     busy('☁️ 案件から 開きました：' + fnBase(fn), 'ok', 5000); zmAfterLoad(); })
     .catch(function(e){ busy('案件から 読めませんでした：' + (e && e.message || e), 'ng', 0, function(){ caseOpen(fn); }); });

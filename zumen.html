@@ -340,7 +340,7 @@ body.pdlist #pdList{display:block} body.pdlist .pdmain{display:none} body.pdlist
   #mobBtns{bottom:36px}
 }
 </style>
-<script src="sekkei-in.js?v=0.3.5"></script>
+<script src="sekkei-in.js?v=0.3.6"></script>
 <style>.insk #bPdKumi{display:none!important}.sk-kakou #bPdBack,.sk-kakou #bBmBack,.sk-kakou .topbar .mainonly,.sk-mkakou #bPdBack,.sk-mkakou #bBmBack,.sk-mkakou .topbar .mainonly{display:none!important}</style>
 </head>
 <body>
@@ -598,7 +598,7 @@ body.pdlist #pdList{display:block} body.pdlist .pdmain{display:none} body.pdlist
 <script src="buzai-lib.js?v=0.3.78"></script>
 <script src="zumen-km.js?v=0.9.229"></script>
 <script>
-var APP_VER = "v0.9.229";
+var APP_VER = "v0.9.230";
 document.getElementById('ver').textContent = APP_VER; document.getElementById('ver2').textContent = '石の 図面 ' + APP_VER;
 var PI = Math.PI;
 var KV = /[?&]kv=1/.test(location.search);   // モデリングの ダブルクリックで 開く 見る だけの 窓（v0.9.171）。自動保存・zumen.part を 書かない
@@ -4311,9 +4311,9 @@ function openPrint(){
 }
 function doPrint(png){
   var paper = document.getElementById('pPaper').value, N = +document.getElementById('pScale').value, mono = document.getElementById('pMono').checked;
-  var sh = makeSheet(paper, N, mono);
   document.getElementById('mPrint').classList.remove('on');
-  if (png) { sh.canvas.toBlob(function(b){ download(b, baseName() + '.png'); }); return; }
+  if (png) { skProgRun('png', '🖼 PNG を 作成中…', function(){ var c = makeSheet(paper, N, mono).canvas; return new Promise(function(r){ c.toBlob(r); }); }).then(function(b){ download(b, baseName() + '.png'); toastMsg('PNG を 保存しました', 4000); }); return; }
+  var sh = makeSheet(paper, N, mono);
   var pa = document.getElementById('printArea');
   pa.innerHTML = '<img style="width:' + sh.P.w + 'mm;height:' + sh.P.h + 'mm" src="' + sh.canvas.toDataURL('image/png') + '">';
   var st = document.getElementById('pageStyle'); if (!st) { st = document.createElement('style'); st.id = 'pageStyle'; document.head.appendChild(st); }
@@ -5245,38 +5245,56 @@ function loadJsPdf(){
     })();
   });
 }
-function canvasesToPdf(list, paper){
+// pg(i, n)＝1 ページ 入れる ごとに（進み具合の バー・v0.9.230）。ページの 間で 画面に 描く 時間を あげる
+function canvasesToPdf(list, paper, pg){
   return loadJsPdf().then(function(){
     var P2 = paper === 'A3' ? [420, 297] : [297, 210];
     var pdf = new window.jspdf.jsPDF({ orientation:'l', unit:'mm', format:paper === 'A3' ? 'a3' : 'a4', compress:true });
-    list.forEach(function(c, i){ if (i) pdf.addPage(); pdf.addImage(c.toDataURL('image/png'), 'PNG', 0, 0, P2[0], P2[1], undefined, 'FAST'); });
-    return pdf.output('blob');
+    var i = 0, one = function(){ if (i >= list.length) return pdf.output('blob');
+      if (i) pdf.addPage(); pdf.addImage(list[i].toDataURL('image/png'), 'PNG', 0, 0, P2[0], P2[1], undefined, 'FAST'); i++; if (pg) pg(i, list.length);
+      return skStep().then(one); };
+    return one();
   });
 }
-function savePdf(list, paper, kind){
-  var fn = baseName() + '_' + kind + '_' + ymd8() + '.pdf';
+// PDF を 作る 間の バー（v0.9.230 本人「保存や、エクスポートする ばあい、動いて いるか わからないので、バーで ％を 表示させて」）
+//   listFn(pg)＝ページの 絵（canvas の 列 か その Promise）。描く（前半）＋ PDF に まとめる（後半）を 1 本の ％に
+function pdfMake(listFn, paper, kind){ var lb = '📄 PDF を 作成中' + (kind ? '（' + kind + '）' : '');
+  skProg('pdf', lb + '…');
+  return skStep().then(function(){ return listFn(function(i, n){ skProg('pdf', lb + '：ページを 描く ' + i + ' / ' + n, i, n * 2, true); }); })
+    .then(function(list){ var n = list.length; if (!n) throw new Error('ページが ありません');
+      skProg('pdf', lb + '：PDF に まとめる 0 / ' + n, n, n * 2, true);
+      return canvasesToPdf(list, paper, function(i){ skProg('pdf', lb + '：PDF に まとめる ' + i + ' / ' + n, n + i, n * 2, true); }); })
+    .then(function(b){ skProgEnd('pdf'); return b; }, function(e){ skProgEnd('pdf'); throw e; });
+}
+function savePdf(listFn, paper, kind){
+  var fn = baseName() + '_' + kind + '_' + ymd8() + '.pdf', lf = typeof listFn === 'function' ? listFn : function(){ return listFn; };
   chooseDest('📄 PDF の 保存先（メールに 付けて 製作会社へ）', fn, spOK() ? spFolder(ZM_SUB) : '',
-    function(){ toastMsg('PDF を 作って います…'); canvasesToPdf(list, paper).then(function(b){ download(b, fn, 'application/pdf'); toastMsg('PDF を 保存しました：' + fn, 5000); }).catch(function(e){ alert(e.message || e); }); },
-    function(){ spSave(spFolder(ZM_SUB), fn, function(){ return canvasesToPdf(list, paper); }, 'application/pdf'); });
+    function(){ pdfMake(lf, paper, kind).then(function(b){ download(b, fn, 'application/pdf'); toastMsg('PDF を 保存しました：' + fn, 5000); }).catch(function(e){ alert(e.message || e); }); },
+    function(){ spSave(spFolder(ZM_SUB), fn, function(){ return pdfMake(lf, paper, kind); }, 'application/pdf'); });
 }
 function bmPageCanvases(){
   var list = [], keep = D;
-  bmOutPages().forEach(function(pg){ var k = 6, N = pg.N || 1, c = document.createElement('canvas'); c.width = PAPER.w * k; c.height = PAPER.h * k;
-    var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.lineCap = 'round'; x.lineJoin = 'round';
-    D = pg.doc; drawAll(x, { s:k / N, ox:0, oy:PAPER.h * k }, { print:true, mono:true, lw:1.2 }); list.push(c); });
+  bmOutPages().forEach(function(pg){ list.push(bmPageCanvas(pg)); });
   D = keep; return list;
 }
+function bmPageCanvas(pg){ var k = 6, N = pg.N || 1, c = document.createElement('canvas'), keep = D; c.width = PAPER.w * k; c.height = PAPER.h * k;
+  var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.lineCap = 'round'; x.lineJoin = 'round';
+  D = pg.doc; try { drawAll(x, { s:k / N, ox:0, oy:PAPER.h * k }, { print:true, mono:true, lw:1.2 }); } finally { D = keep; } return c; }
+// 1 ページ ずつ 描いて、間で 画面に 描く 時間を あげる（バーが 進む）。pg(i, n)
+function bmPageCanvasesA(pg){ var outs = bmOutPages(), list = [], i = 0;
+  var one = function(){ if (i >= outs.length) return Promise.resolve(list); list.push(bmPageCanvas(outs[i])); i++; if (pg) pg(i, outs.length); return skStep().then(one); };
+  return one(); }
 document.getElementById('bSpFiles').onclick = openSpBrowser;
 document.getElementById('bFilesClose').onclick = function(){ document.getElementById('mFiles').classList.remove('on'); };
 // 確定の PDF（モデリングの［🔒 確定］→ 枠 SK.kkPdf）：束の 出力 ページを 工事仕様/図面 へ（同じ 名前は 上書き）v0.9.218
-window.kkPdfSave = function(fn){ if (!spOK()) return Promise.resolve({ err:'案件と つながって いません' }); var w = spParent(), L = bmPageCanvases(); if (!L.length) return Promise.resolve({ err:'ページが ありません' });
-  return canvasesToPdf(L, 'A4').then(function(b){ return w.uploadPdfToFolderPassFromTekkyo ? w.uploadPdfToFolderPassFromTekkyo(b, fn, spFolder(ZM_SUB)) : w.uploadBlobToFolderPassFromTekkyo(b, fn, spFolder(ZM_SUB), 'application/pdf'); })
+window.kkPdfSave = function(fn){ if (!spOK()) return Promise.resolve({ err:'案件と つながって いません' }); var w = spParent(); if (!BM.pages.some(function(pg){ return !pg.skip; })) return Promise.resolve({ err:'ページが ありません' });
+  return pdfMake(bmPageCanvasesA, 'A4', '確定').then(function(b){ return w.uploadPdfToFolderPassFromTekkyo ? w.uploadPdfToFolderPassFromTekkyo(b, fn, spFolder(ZM_SUB)) : w.uploadBlobToFolderPassFromTekkyo(b, fn, spFolder(ZM_SUB), 'application/pdf'); })
     .then(function(){ return { ok:1, path:ZM_SUB + '/' + fn }; }, function(e){ return { err:(e && e.message) || String(e) }; }); };
-document.getElementById('bBmPdf').onclick = function(){ var L = bmPageCanvases(); if (L.length) savePdf(L, 'A4', '部材図'); };
+document.getElementById('bBmPdf').onclick = function(){ if (!bmOutPages().length) return; savePdf(bmPageCanvasesA, 'A4', '部材図'); };
 document.getElementById('bPrPdf').onclick = function(){
   var paper = document.getElementById('pPaper').value, N = +document.getElementById('pScale').value, mono = document.getElementById('pMono').checked;
   document.getElementById('mPrint').classList.remove('on');
-  savePdf([makeSheet(paper, N, mono).canvas], paper, '図面');
+  savePdf(function(pg){ var c = makeSheet(paper, N, mono).canvas; if (pg) pg(1, 1); return [c]; }, paper, '図面');
 };
 (function(){ // 案件の 表示と 件名の 取り込み
   if (!FROM) return;
@@ -5946,8 +5964,8 @@ function skSheetPrint(){ var c = skSheetCanvas(); if (!c) { alert('図枠が あ
 function skSheetPdf(){ var c = skSheetCanvas(); if (!c) { alert('図枠が ありません'); return; }
   var fn = skSheetName() + '_' + ymd8() + '.pdf';
   chooseDest('📄 PDF の 保存先', fn, spOK() ? spFolder(ZM_SUB) : '',
-    function(){ canvasesToPdf([c], 'A4').then(function(b){ download(b, fn, 'application/pdf'); toastMsg('PDF を 保存しました：' + fn, 5000); }).catch(function(e){ alert(e.message || e); }); },
-    function(){ spSave(spFolder(ZM_SUB), fn, function(){ return canvasesToPdf([c], 'A4'); }, 'application/pdf'); }); }
+    function(){ pdfMake(function(){ return [c]; }, 'A4', '加工図面').then(function(b){ download(b, fn, 'application/pdf'); toastMsg('PDF を 保存しました：' + fn, 5000); }).catch(function(e){ alert(e.message || e); }); },
+    function(){ spSave(spFolder(ZM_SUB), fn, function(){ return pdfMake(function(){ return [c]; }, 'A4', '加工図面'); }, 'application/pdf'); }); }
 // DXF：図枠の 中の 図＋図枠（実寸。図枠は 1/n の 紙を n 倍した 大きさ）
 function skSheetDxf(){ var f = skSheet(); if (!f || !f.sheet) { alert('図枠が ありません'); return; }
   f.sheet.inf = skSheetInfo(f.sheet.n); var b = skBox([f]), inF = function(q){ return skInBox(b, q); }, keep = D;
@@ -5955,8 +5973,8 @@ function skSheetDxf(){ var f = skSheet(); if (!f || !f.sheet) { alert('図枠が
   var dims = D.dims.filter(function(d){ return [d.a, d.b].every(inF); });
   var make = function(){ D = Object.assign({}, keep, { ents:ents, dims:dims }); try { return exportDxf(); } finally { D = keep; } };
   var fn = skSheetName() + '.dxf';
-  chooseDest('💾 DXF の 保存先', fn, spOK() ? spFolder(ZM_SUB) : '', function(){ download(make(), fn, 'application/dxf'); setMsg('加工図面を DXF で 保存しました（図枠の 中だけ・実寸）'); },
-    function(){ spSave(spFolder(ZM_SUB), fn, function(){ return new Blob([make()], { type:'application/dxf' }); }, 'application/dxf'); }); }
+  chooseDest('💾 DXF の 保存先', fn, spOK() ? spFolder(ZM_SUB) : '', function(){ skProgRun('dxf', '📐 DXF を 作成中…', make).then(function(t){ download(t, fn, 'application/dxf'); setMsg('加工図面を DXF で 保存しました（図枠の 中だけ・実寸）'); }); },
+    function(){ spSave(spFolder(ZM_SUB), fn, function(){ return skProgRun('dxf', '📐 DXF を 作成中…', make).then(function(t){ return new Blob([t], { type:'application/dxf' }); }); }, 'application/dxf'); }); }
 // 面の 図の 中の 線（3D から 隠れ線 計算）：外形・穴（図の 線）に 無い 線を 足す。見える 線＝部材_中の線、見えない＝部材_隠れ線（点線）
 // 例：水鉢の 前の 板の 縁、下面図の 下の 逃げ、上からの 穴（正面図では 点線）。図から 部材に 反映（mkAuto）は この 線を 使わない
 // 図の 線を CAD の しくみの 立体から（ためし［🧪 CAD の しくみで 3D］を 入れた とき・v0.9.118）。kmHlr と 同じ 形（three の 座標を KPJ で 写した mm）で 返す。使えない ときは null
@@ -7354,8 +7372,8 @@ document.getElementById('bDxf').onclick = function(){
   if (!D.ents.length) { alert('図面が ありません'); return; }
   var fn = baseName() + (BM && BM.active ? '_部材図' + (BM.cur + 1) : '') + '.dxf';
   chooseDest('💾 DXF の 保存先', fn, spOK() ? spFolder(ZM_SUB) : '',
-    function(){ download(exportDxf(), fn, 'application/dxf'); setMsg('DXF（R12・Shift_JIS）で 保存しました。寸法は 線と 文字に して 入れて います'); },
-    function(){ spSave(spFolder(ZM_SUB), fn, function(){ return new Blob([exportDxf()], { type:'application/dxf' }); }, 'application/dxf'); });
+    function(){ skProgRun('dxf', '📐 DXF を 作成中…', exportDxf).then(function(t){ download(t, fn, 'application/dxf'); setMsg('DXF（R12・Shift_JIS）で 保存しました。寸法は 線と 文字に して 入れて います'); }); },
+    function(){ spSave(spFolder(ZM_SUB), fn, function(){ return skProgRun('dxf', '📐 DXF を 作成中…', exportDxf).then(function(t){ return new Blob([t], { type:'application/dxf' }); }); }, 'application/dxf'); });
 };
 document.getElementById('bPrint').onclick = openPrint;
 document.getElementById('bPng').onclick = function(){ openPrint(); };

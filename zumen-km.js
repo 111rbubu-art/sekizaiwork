@@ -435,7 +435,7 @@ function kmSheetPut(o, pg, g, X, B){
     ken:info.name || pay.name || '', zu:'加工図面（' + B.title + '）', scale:'1/' + n, date:pay.date || '' };
   var dc = sheetDeco(S0.paper, inf);
   dc.lines.forEach(function(l){ kL(o, [X + l[0], l[1]], [X + l[2], l[3]], null, false, '枠'); });
-  dc.texts.forEach(function(t){ var e = kT(o, X + t.x, t.y, t.s, t.h, { ha:t.ha || 0, layer:'枠', aid:t.s === inf.scale ? vid + '/scale' : null }); if (t.s === inf.ver) e.kpno = 1; });   // 縮尺の 字に 名前（［尺度］の 一覧で 書き換える・v0.9.224）・ページ番号の 字に 印 kpno（対象外の 切り替えで 字だけ 書き換える・v0.9.230）
+  dc.texts.forEach(function(t){ var e = kT(o, X + t.x, t.y, t.s, t.h, { ha:t.ha || 0, layer:'枠', aid:t.s === inf.scale ? vid + '/scale' : null }); if (t.s === inf.ver) e.kpno = 1; });   // 縮尺の 字に 名前（［尺度］の 一覧で 書き換える・v0.9.224）・ページ番号の 字に 印 kpno（対象外の 切り替えで 字だけ 書き換える・v0.9.231）
   if (S0.paper === 'A4h' && !X) kL(o, [148.5, 0], [148.5, 210], null, false, '枠');
   if (S0.diff.length) { var lockOnly = S0.diff.every(function(d){ return d.lock; });   // 大きさ違いを 赤で（印刷にも 出す。工場へ 黙って 出さない）
     var wt = (lockOnly ? '🔒 加工図面の 鍵の 大きさ：' : '⚠ 大きさ違い：この 図は ') + S0.wdh.map(kmR).join('×') + (lockOnly ? '' : ' で かいた 図') + '　' + kmDiffTxt(S0);
@@ -924,7 +924,7 @@ function kmPnoSet(pg){ var n = 0, s = kmPno(pg); ((pg.doc && pg.doc.ents) || [])
 function kmSetSkip(keys, on){
   if (!KMED || !KM2) return; if (kmKk() && kmKk().lock) { kmKkMsg(); return; } KMED.skip = KMED.skip || {}; var nm = KM2.pay.name || '', m = KMED.skip[nm] = KMED.skip[nm] || {};
   keys.forEach(function(k){ if (on) m[k] = 1; else delete m[k]; }); if (!Object.keys(m).length) delete KMED.skip[nm];
-  // v0.9.230 本人「出力や 対象外を 押すと 反応が 凄く 遅い」＝前は 全部の ページを 作り直して いた（1 ページ 数十〜数百 ms）。
+  // v0.9.231 本人「出力や 対象外を 押すと 反応が 凄く 遅い」＝前は 全部の ページを 作り直して いた（1 ページ 数十〜数百 ms）。
   //   変わるのは 図枠の ページ番号（n / 全・対象外）の 字 だけ → その 字だけ 書き換える。印の 無い 古い ページだけ 作り直す
   kmNumber(); BM.pages.forEach(function(pg){ if (!kmPnoSet(pg)) { kmHarvest(pg); kmRegen(pg); } });
   kmSaveEd(); D = BM.pages[BM.cur].doc; VER++; changed(); bmPages(true); bmPanel(); redraw();

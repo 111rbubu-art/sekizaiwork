@@ -3,6 +3,7 @@
 // v0.3.1：sk= に 数字も（図面2＝sk=zumen2）
 // v0.3.4：処理の 時間（skNetMark）も 記録に
 // v0.3.5：1 秒 以上 画面が 止まった 所も 記録に（long-animation-frame）
+// v0.3.6：保存・エクスポートの 進み具合の バー（skProg・SharePoint へ 送る 間は 自動）
 // v0.3.3：SP の 通信を 測って 枠の［📶 通信］に（SPLINK.host() の 包み）・部材の 中身を 端末（IndexedDB）に 覚える（SKFC）
 // ・SK_TAB＝この 画面の タブ（'kumi' 'zumen' 'kakou' 'buzai'）
 // ・SharePoint：業務アプリの *FromTekkyo は 枠の opener に ある ので、この 画面の opener を それに する
@@ -30,6 +31,43 @@ function skWhenShown(key, fn){ if (!skHidden()) { delete SK_SHOWQ[key]; fn(); re
 function skShownNow(){ if (skHidden()) return; var q = SK_SHOWQ; SK_SHOWQ = {}; Object.keys(q).forEach(function(k){ try { q[k](); } catch (e) { console.error(e); } }); }
 window.addEventListener('focus', function(){ setTimeout(skShownNow, 0); });
 document.addEventListener('visibilitychange', function(){ setTimeout(skShownNow, 0); });
+// ── 進み具合の バー（v0.3.6・2026-12-17 本人「保存や、エクスポートする ばあい、動いて いるか わからないので、バーで ％を 表示させて」）──
+//   skProg(鍵, 文, n, all, nc)＝all > 0 なら n / all の ％、無ければ 流れる 帯（数えられない 処理）。nc＝文に（n / all）を 付けない。skProgEnd(鍵) で 消す
+//   枠の 中なら 枠の 処理中の 幕（SK.prog）に、単独で 開いた ときは この 画面に 同じ 形の 幕を 出す。終わると 自動で 消える
+//   skStep()＝画面に 描く 時間を あげる（重い 処理の 間に 挟むと ％が 進んで 見える）
+//   skProgRun(鍵, 文, fn)＝fn（Promise を 返す）の 間 帯を 出し、終わったら・失敗したら 消す
+var SKPG = { own:{}, el:null, t:0 };
+function skPgLocal(){ if (SKPG.el) return SKPG.el; var st = document.createElement('style');
+  st.textContent = '#skpg{position:fixed;inset:0;z-index:99999;display:none;align-items:center;justify-content:center;background:rgba(246,247,249,.55);cursor:progress;font-family:"Yu Gothic","Meiryo",sans-serif}' +
+    '#skpg.on{display:flex}#skpg>div{min-width:min(360px,86vw);max-width:90vw;background:#fff;border:1px solid #d3d9e1;border-radius:10px;padding:16px 20px;font-size:15px;color:#334;box-shadow:0 6px 24px rgba(0,0,0,.18)}' +
+    '#skpg b{color:#1e3a5f}#skpg ul{margin:8px 0 4px;padding-left:20px;font-size:14px}#skpg li{margin:2px 0 8px}#skpg .wrow{display:flex;align-items:center;gap:8px;margin-top:4px}' +
+    '#skpg .wbar{position:relative;flex:1;height:10px;border-radius:5px;background:#e3e9f1;overflow:hidden}#skpg .wbar>i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:5px;background:#2f7de1;transition:width .25s}' +
+    '#skpg .wbar.ind>i{width:35%;transition:none;animation:skpgind 1.2s ease-in-out infinite;will-change:transform}@keyframes skpgind{from{transform:translateX(-100%)}to{transform:translateX(290%)}}' +
+    '#skpg .wpc{min-width:3.2em;text-align:right;font-size:13px;font-weight:bold;color:#1e3a5f;font-variant-numeric:tabular-nums}';
+  document.head.appendChild(st);
+  var el = document.createElement('div'); el.id = 'skpg'; el.innerHTML = '<div><b>処理中です</b>（終わるまで 操作 できません）<ul></ul></div>';
+  ['click', 'mousedown', 'keydown', 'wheel', 'contextmenu'].forEach(function(ev){ el.addEventListener(ev, function(e){ e.stopPropagation(); e.preventDefault(); }, { passive:false }); });
+  document.body.appendChild(el); SKPG.el = el; return el; }
+function skPgDraw(){ var el = skPgLocal(), ul = el.querySelector('ul'), ks = Object.keys(SKPG.own); clearTimeout(SKPG.t);
+  if (!ks.length) { SKPG.t = setTimeout(function(){ if (!Object.keys(SKPG.own).length) { el.classList.remove('on'); ul.innerHTML = ''; } }, 400); return; }
+  ks.forEach(function(k){ var o = SKPG.own[k], has = o.all > 0, pc = has ? Math.max(0, Math.min(100, Math.round(o.n / o.all * 100))) : 0, li = null;
+    for (var i = 0; i < ul.children.length; i++) if (ul.children[i].dataset.k === k) { li = ul.children[i]; break; }
+    if (!li) { li = document.createElement('li'); li.dataset.k = k; li.innerHTML = '<span class="wtx"></span><div class="wrow"><div class="wbar"><i></i></div><span class="wpc"></span></div>'; ul.appendChild(li); }
+    li.querySelector('.wtx').textContent = o.msg + (has && !o.nc ? '（' + o.n + ' / ' + o.all + '）' : '');
+    var bar = li.querySelector('.wbar'); bar.classList.toggle('ind', !has); bar.firstChild.style.width = has ? pc + '%' : ''; li.querySelector('.wpc').textContent = has ? pc + '%' : ''; });
+  Array.prototype.slice.call(ul.children).forEach(function(li){ if (!SKPG.own[li.dataset.k]) li.remove(); });
+  el.classList.add('on'); }
+function skProg(key, msg, n, all, nc){ key = 'pg_' + key; msg = msg || '処理中…'; all = all > 0 ? all : 0; n = all ? Math.min(+n || 0, all) : 0;
+  SKPG.own[key] = { msg:msg, n:n, all:all, nc:!!nc };
+  if (SKP) { try { if (SKP.prog) { SKP.prog(key, msg, n, all, nc); return; } if (SKP.wait) { SKP.wait(key, msg + (all ? '　' + Math.round(n / all * 100) + '%' : '')); return; } } catch (e) {} }
+  try { skPgDraw(); } catch (e) {} }
+function skProgEnd(key){ key = 'pg_' + key; if (!SKPG.own[key]) return; delete SKPG.own[key];
+  if (SKP) { try { if (SKP.waitEnd) { SKP.waitEnd(key); return; } } catch (e) {} }
+  try { skPgDraw(); } catch (e) {} }
+function skProgBusy(){ return Object.keys(SKPG.own).some(function(k){ return k !== 'pg_spup'; }); }
+function skStep(){ return new Promise(function(res){ var done = false, go = function(){ if (done) return; done = true; setTimeout(res, 0); };
+  try { requestAnimationFrame(go); } catch (e) {} setTimeout(go, 50); }); }   // 見えて いない 窓では rAF が 来ない ことが ある ので 50 ms で も 進む
+function skProgRun(key, msg, fn){ skProg(key, msg); return skStep().then(function(){ return fn(); }).then(function(r){ skProgEnd(key); return r; }, function(e){ skProgEnd(key); throw e; }); }
 // SharePoint の つなぎ（v0.2.0・2026-12-04 本人「SPとつながっていませんとメッセージがありますが、右のメッセージではつながっていると出ています」）
 //   前：画面ごとに 判定が 別（枠は opener を 1 段・部材マスターは 開いた ときに 1 回だけ）。業務アプリの 窓を 閉じる・
 //       読み直す・ログインし直す と opener の つながりが 切れ、枠は「未接続」、部材マスターの 右上は「つながって います」の まま だった
@@ -178,6 +216,14 @@ var SPLINK = (function(){   // v0.3.0：業務アプリの タブが 止まっ�
       var s = (e.scripts || []).slice().sort(function(x, y){ return y.duration - x.duration; })[0];
       window.skNetMark('⚠ 画面が 止まった', s ? ((s.sourceFunctionName || '(無名)') + ' ・ ' + String(s.sourceURL || '').split('/').pop() + ' ・ ' + (s.invoker || '')) : '', e.duration, 0); }); })
     .observe({ type:'long-animation-frame' }); } catch (e) {}
+  // SharePoint へ 送る 間は 自動で バー（v0.3.6）：続けて 送る 分は 1 つの まとまりで 数える（送り終わって 1 秒 何も 来なければ 区切る）
+  //   ほかの バー（PDF を 作る・まとめて 保存 など）が 出て いる 間は その 行に まかせて 出さない
+  var UP = { act:0, done:0, all:0, fn:'', t:0 };
+  function upDraw(){ if (skProgBusy()) { skProgEnd('spup'); return; } var nm = UP.fn ? '：' + String(UP.fn).replace(/\.json$/i, '') : '';
+    if (UP.all > 1) skProg('spup', 'SharePoint に 保存中' + nm, UP.done, UP.all); else skProg('spup', 'SharePoint に 保存中' + nm); }
+  function upStart(fn){ clearTimeout(UP.t); UP.act++; UP.all++; UP.fn = fn || UP.fn; upDraw(); var ended = false;
+    return function(){ if (ended) return; ended = true; UP.act--; UP.done++; if (UP.act > 0) { upDraw(); return; }
+      skProgEnd('spup'); UP.t = setTimeout(function(){ if (UP.act) return; UP.done = UP.all = 0; UP.fn = ''; }, 1000); }; }   // 幕は 0.5 秒 残る ので 続けて 送る ときも ちらつかない
   var LOGN = /FromTekkyo$|^_fetchStonePriceListItems$/, logged = null, logBase = null;
   function logWrap(base){ if (!base || typeof Proxy !== 'function') return base; if (logged && logBase === base) return logged; logBase = base;
     logged = new Proxy({}, {
@@ -188,9 +234,10 @@ var SPLINK = (function(){   // v0.3.0：業務アプリの タブが 止まっ�
           if (/^upload/.test(n)) { sz = nbytes(a[0]); fn = a[1]; fp = a[2]; } else if (/^rename/.test(n)) { fp = a[0]; fn = a[1]; } else { fp = a[0] || ''; fn = a[1] || ''; }
           var L = netLog(), r = { at:Date.now(), page:PAGE, how:direct() ? 'opener' : 'bc', fn:n.replace(/InFolderPassFromTekkyo$|FromFolderPassFromTekkyo$|ToFolderPassFromTekkyo$|FromTekkyo$/, '').replace(/^_fetch/, ''), path:String(fp || '').replace(/^\/業務アプリ\//, '') + (fn ? '/' + fn : ''), kb:0, ms:0, ok:null, up:up };
           L.push(r); if (L.length > 800) L.splice(0, L.length - 800);
-          var p; try { p = v.apply(base, a); } catch (e) { r.ms = Math.round(performance.now() - t0); r.ok = false; r.err = String(e && e.message || e).slice(0, 80); throw e; }
-          return Promise.resolve(p).then(function(x){ r.ms = Math.round(performance.now() - t0); r.ok = true; fcHook(n, a, x); r.kb = Math.round((up ? sz : nbytes(x)) / 102.4) / 10; return x; },
-            function(e){ r.ms = Math.round(performance.now() - t0); r.ok = false; r.err = String(e && e.message || e).slice(0, 80); throw e; }); }; },
+          var upEnd = /^upload/.test(n) ? upStart(fn) : null;
+          var p; try { p = v.apply(base, a); } catch (e) { if (upEnd) upEnd(); r.ms = Math.round(performance.now() - t0); r.ok = false; r.err = String(e && e.message || e).slice(0, 80); throw e; }
+          return Promise.resolve(p).then(function(x){ if (upEnd) upEnd(); r.ms = Math.round(performance.now() - t0); r.ok = true; fcHook(n, a, x); r.kb = Math.round((up ? sz : nbytes(x)) / 102.4) / 10; return x; },
+            function(e){ if (upEnd) upEnd(); r.ms = Math.round(performance.now() - t0); r.ok = false; r.err = String(e && e.message || e).slice(0, 80); throw e; }); }; },
       has: function(t, n){ try { return n in base; } catch (e) { return false; } }
     });
     return logged; }

@@ -118,7 +118,7 @@ function kmItem(k, world){ var p = kmPart(k), g0 = KM2.geo[k], g = world && g0.r
 function kmFrame(o, pg, title, kind){
   var R = function(x0, y0, x1, y1, w){ kL(o, [x0, y0], [x1, y0], null, false, '枠'); kL(o, [x1, y0], [x1, y1], null, false, '枠'); kL(o, [x1, y1], [x0, y1], null, false, '枠'); kL(o, [x0, y1], [x0, y0], null, false, '枠'); };
   R(8, 8, 289, 202); kL(o, [8, 15], [289, 15], null, false, '枠');
-  kT(o, 10, 13, title, 3.4, { layer:'枠', aid:pg.key + '/title' }); kT(o, 287, 13, pg.skip ? '対象外' : (pg.no || 0) + ' / ' + (pg.tot || 0), 3, { ha:2, layer:'枠' });
+  kT(o, 10, 13, title, 3.4, { layer:'枠', aid:pg.key + '/title' }); kT(o, 287, 13, kmPno(pg), 3, { ha:2, layer:'枠' }).kpno = 1;
   R(150, 190, 289, 202); [175, 230, 250].forEach(function(x){ kL(o, [x, 190], [x, 202], null, false, '枠'); }); kL(o, [150, 196], [289, 196], null, false, '枠');
   var info = (BM && BM.main && BM.main.info) || {}, pay = KM2.pay;
   kT(o, 152, 194.4, '件名', 2.2, { layer:'枠' }); kT(o, 177, 194.4, info.name || pay.name || '', 2.4, { layer:'枠', aid:pg.key + '/ken' });
@@ -430,12 +430,12 @@ function kmSheetPut(o, pg, g, X, B){
   (sk.dims || []).forEach(function(d, i){ if (![d.a, d.b].every(inF)) return;
     var n2 = JSON.parse(JSON.stringify(d)); n2.id = SEQ++; n2.a = M(d.a); n2.b = M(d.b); n2.off = M(d.off); n2.k = (d.k || 1) * n; n2.th = d.th > 0 ? d.th * s : 3.5; kmDimPaper(n2, d, s, n2.th); kmDsApply(n2, d, s, sk.ds); n2.auto = true; n2.vid = vid; n2.aid = vid + '/d' + (d.isoKey || (d.id != null ? d.id : i)); n2.layer = '寸法'; if (d.pv) n2.kpv = vid + ':' + d.pv; if (d.iso) n2.kiso = 1; o.dims.push(n2); });
   var info = (BM && BM.main && BM.main.info) || {}, pay = KM2.pay, nb = g.ks.length;
-  var inf = { title:'【加工図面】　' + g.no + '.　' + g.name + (g.sym ? '（左右対称・図は ' + kmSide(g, p) + '）' : ''), ver:pg.skip ? '対象外' : (pg.no || 0) + ' / ' + (pg.tot || 0),
+  var inf = { title:'【加工図面】　' + g.no + '.　' + g.name + (g.sym ? '（左右対称・図は ' + kmSide(g, p) + '）' : ''), ver:kmPno(pg),
     sub1:g.w + '×' + g.d + '×' + g.h + ' mm　' + g.sai.toFixed(3) + ' × ' + nb + '本 = ' + (g.sai * nb).toFixed(3) + ' 才　' + (g.fin || '') + '　' + kmStoneName(B.stone), sub2:kmKakou(g.kakou),
     ken:info.name || pay.name || '', zu:'加工図面（' + B.title + '）', scale:'1/' + n, date:pay.date || '' };
   var dc = sheetDeco(S0.paper, inf);
   dc.lines.forEach(function(l){ kL(o, [X + l[0], l[1]], [X + l[2], l[3]], null, false, '枠'); });
-  dc.texts.forEach(function(t){ kT(o, X + t.x, t.y, t.s, t.h, { ha:t.ha || 0, layer:'枠', aid:t.s === inf.scale ? vid + '/scale' : null }); });   // 縮尺の 字に 名前（［尺度］の 一覧で 書き換える・v0.9.224）
+  dc.texts.forEach(function(t){ var e = kT(o, X + t.x, t.y, t.s, t.h, { ha:t.ha || 0, layer:'枠', aid:t.s === inf.scale ? vid + '/scale' : null }); if (t.s === inf.ver) e.kpno = 1; });   // 縮尺の 字に 名前（［尺度］の 一覧で 書き換える・v0.9.224）・ページ番号の 字に 印 kpno（対象外の 切り替えで 字だけ 書き換える・v0.9.230）
   if (S0.paper === 'A4h' && !X) kL(o, [148.5, 0], [148.5, 210], null, false, '枠');
   if (S0.diff.length) { var lockOnly = S0.diff.every(function(d){ return d.lock; });   // 大きさ違いを 赤で（印刷にも 出す。工場へ 黙って 出さない）
     var wt = (lockOnly ? '🔒 加工図面の 鍵の 大きさ：' : '⚠ 大きさ違い：この 図は ') + S0.wdh.map(kmR).join('×') + (lockOnly ? '' : ' で かいた 図') + '　' + kmDiffTxt(S0);
@@ -919,11 +919,15 @@ function kmNumber(){ var m = kmSkipMap(), n = 0, only = KM2 && KM2.pay && KM2.pa
   BM.pages.forEach(function(pg){ pg.skip = !only && !!m[pg.key]; });
   var tot = BM.pages.filter(function(pg){ return !pg.skip; }).length;
   BM.pages.forEach(function(pg){ pg.no = pg.skip ? 0 : ++n; pg.tot = tot; }); }
+function kmPno(pg){ return pg.skip ? '対象外' : (pg.no || 0) + ' / ' + (pg.tot || 0); }
+function kmPnoSet(pg){ var n = 0, s = kmPno(pg); ((pg.doc && pg.doc.ents) || []).forEach(function(e){ if (e.kpno && e.t === 'text') { e.s = s; n++; } }); return n > 0; }
 function kmSetSkip(keys, on){
   if (!KMED || !KM2) return; if (kmKk() && kmKk().lock) { kmKkMsg(); return; } KMED.skip = KMED.skip || {}; var nm = KM2.pay.name || '', m = KMED.skip[nm] = KMED.skip[nm] || {};
   keys.forEach(function(k){ if (on) m[k] = 1; else delete m[k]; }); if (!Object.keys(m).length) delete KMED.skip[nm];
-  BM.pages.forEach(kmHarvest); kmNumber(); BM.pages.forEach(function(pg){ kmRegen(pg); });   // 番号が 変わる ので 全部の ページを 作り直す（手の 直しは 当て直し）
-  kmSaveEd(); D = BM.pages[BM.cur].doc; VER++; changed(); bmPages(); bmPanel(); redraw();
+  // v0.9.230 本人「出力や 対象外を 押すと 反応が 凄く 遅い」＝前は 全部の ページを 作り直して いた（1 ページ 数十〜数百 ms）。
+  //   変わるのは 図枠の ページ番号（n / 全・対象外）の 字 だけ → その 字だけ 書き換える。印の 無い 古い ページだけ 作り直す
+  kmNumber(); BM.pages.forEach(function(pg){ if (!kmPnoSet(pg)) { kmHarvest(pg); kmRegen(pg); } });
+  kmSaveEd(); D = BM.pages[BM.cur].doc; VER++; changed(); bmPages(true); bmPanel(); redraw();
 }
 
 // ── 入口：組み立てから ──

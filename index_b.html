@@ -715,6 +715,8 @@ body.force-sp #panel-resizer { display: none !important; }
       <div id="menu-main" style="flex:1;padding:8px 14px 16px;display:flex;flex-direction:column;gap:12px">
 
 
+        <!-- Googleカレンダー 登録チェック（v1.9.742） -->
+        <div id="menu-gcal-chk"></div>
         <!-- 納骨・工事カード（PCで高さ揃え・SPで全幅） -->
         <div class="menu-card-pair">
           <div id="menu-nok-wrap" style="background:#fff;border:1px solid #e8e8e8;border-radius:16px;overflow:hidden;min-width:0;width:0;flex:1">
@@ -1637,8 +1639,181 @@ function _nokTopWd(v) {   // 2026/12/20 → 12/20(日)（トップの 担当 未
   var m = String(v || '').match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/); if (!m) return '';
   return (+m[2]) + '/' + (+m[3]) + '(' + '日月火水木金土'.charAt(new Date(+m[1], +m[2] - 1, +m[3]).getDay()) + ')';
 }
+/* ───── **Googleカレンダー 登録チェック（1 日 1 回）**（v1.9.742。本人「納骨日等、googleカレンダーに登録されているか、チェックする機能」「納骨済は対象外、予定だけ」「１日１回」。案A）─────
+   トップの 帯［確認する］→ いつもの Google ログイン（gcalSignIn）→ 会社の カレンダーを 1 回 まとめて 読む（60 日前〜1 年先）。
+   予定の description の 'sekizaiwork-nok:<id>'（納骨・戒切）／'sekizaiwork-kjnok:<id>'（工事の 納骨（お骨出し））で 突き合わせる。
+   対象：納骨日が 今日 以降（＝納骨済は 見ない）・戒切／彫刻校正 は 除く・完了（一覧の 外）は 除く。
+   結果は 端末に その日の 分だけ 覚える（localStorage 'gcalChk'）。カードと トップの 行に［📅 未登録］［📅 日時ちがい］。 */
+var _gcalChkRes = null;
+function _gcalChkToday() { var t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); }
+function _gcalChkLoad() {
+  if (_gcalChkRes && _gcalChkRes.day === _gcalChkToday()) return _gcalChkRes;
+  try { var v = JSON.parse(localStorage.getItem('gcalChk') || 'null'); _gcalChkRes = (v && v.day === _gcalChkToday()) ? v : null; } catch (e) { _gcalChkRes = null; }
+  return _gcalChkRes;
+}
+function _gcalChkSave(v) { _gcalChkRes = v; try { localStorage.setItem('gcalChk', JSON.stringify(v)); } catch (e) {} }
+function _gcalChkYmd(v) { var m = String(v || '').match(/(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/); return m ? m[1] + '-' + String(+m[2]).padStart(2, '0') + '-' + String(+m[3]).padStart(2, '0') : ''; }
+function _gcalChkHm(v) { var s = (typeof _toHankakuTime === 'function' ? _toHankakuTime(String(v || '')) : String(v || '')).trim(); var m = s.match(/^(\d{1,2}):(\d{2})/); return m ? String(+m[1]).padStart(2, '0') + ':' + m[2] : ''; }
+/* 見る 予定の 一覧（納骨・戒切＋工事の 納骨（お骨出し）） */
+function _gcalChkTargets() {
+  var today = _gcalChkToday(), out = [];
+  (_menuSearchCache['noukotsu'] || []).forEach(function (d) {
+    if (d['_x524a__x9664_'] === true) return;
+    var bu = String(d['_x5206__x985e_'] || '');
+    if (bu === '戒切' || bu === '彫刻校正') return;
+    var day = _gcalChkYmd(d['_x7d0d__x671f__xff08__x7d0d__x9a']); if (!day || day < today) return;
+    var nn = (typeof _menuNokNames === 'function') ? _menuNokNames(d) : { kake: '', name: d['_x9867__x5ba2__x540d_'] || '' };
+    out.push({ key: 'nok:' + d['id'], mode: 'noukotsu', d: d, day: day, hm: _gcalChkHm(d['_x7d0d__x9aa8__x6642__x9593_']),
+      work: (bu.indexOf('骨出') >= 0 || bu.indexOf('骨だ') >= 0) ? '骨出' : '納骨', label: (nn.kake || nn.name || '') });
+  });
+  (_menuSearchCache['kouji'] || []).forEach(function (d) {
+    if (d['endinfo']) return;
+    var k = (loadHakaSpec(d) || {})['納骨（お骨出し）']; if (!k) return;
+    var day = _gcalChkYmd(k['日付']); if (!day || day < today) return;
+    var nm = d['Customers'] || d['Title'] || '';
+    out.push({ key: 'kjnok:' + d['id'], mode: 'kouji', d: d, day: day, hm: _gcalChkHm(k['時間']),
+      work: (k['区分'] === 'お骨出し' ? '骨出' : (k['区分'] || '納骨')) + '（工事）', label: d['HakaName'] ? d['HakaName'] + '家' : nm });
+  });
+  out.sort(function (a, b) { return a.day < b.day ? -1 : (a.day > b.day ? 1 : 0); });
+  return out;
+}
+/* カレンダーの 予定を ぜんぶ 読む（ページ送り） */
+function _gcalChkFetch(token) {
+  var t0 = new Date(); t0.setDate(t0.getDate() - 60);
+  var t1 = new Date(); t1.setFullYear(t1.getFullYear() + 1);
+  var evs = [];
+  function page(pt) {
+    var u = 'https://www.googleapis.com/calendar/v3/calendars/' + _GCAL_CALENDAR_ID + '/events?singleEvents=true&maxResults=2500' +
+      '&timeMin=' + encodeURIComponent(t0.toISOString()) + '&timeMax=' + encodeURIComponent(t1.toISOString()) +
+      '&fields=' + encodeURIComponent('items(description,start),nextPageToken') + (pt ? '&pageToken=' + encodeURIComponent(pt) : '');
+    return fetch(u, { headers: { Authorization: 'Bearer ' + token } }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j.error) { var er = new Error((j.error && j.error.message) || 'error'); er.gerr = j.error; throw er; }
+      evs = evs.concat(j.items || []);
+      return j.nextPageToken ? page(j.nextPageToken) : evs;
+    });
+  }
+  return page('');
+}
+/* 突き合わせ：ok／none（未登録）／diff（日時ちがい） */
+function _gcalChkCompare(targets, evs) {
+  var map = {};
+  evs.forEach(function (ev) {
+    var m = String(ev.description || '').match(/sekizaiwork-(nok|kjnok):(\S+)/); if (!m) return;
+    var st = ev.start || {}, day = st.date || String(st.dateTime || '').substring(0, 10), hm = st.dateTime ? String(st.dateTime).substring(11, 16) : '';
+    (map[m[1] + ':' + m[2]] = map[m[1] + ':' + m[2]] || []).push({ day: day, hm: hm });
+  });
+  var res = {};
+  targets.forEach(function (t) {
+    var hs = map[t.key];
+    if (!hs || !hs.length) { res[t.key] = { st: 'none' }; return; }
+    var hit = hs.filter(function (h) { return h.day === t.day && h.hm === t.hm; })[0];
+    res[t.key] = hit ? { st: 'ok' } : { st: 'diff', cal: hs[0].day.substring(5).replace('-', '/') + (hs[0].hm ? ' ' + hs[0].hm : '') };
+  });
+  return res;
+}
+function gcalChkRun(_retry) {
+  if (!(_menuSearchCache['noukotsu'] && _menuSearchCache['kouji'])) {   // 一覧が まだ 読めて いなければ 少し 待つ
+    if ((_retry || 0) > 40) { showSaveToast(false, '📅 一覧が 読めないので 確認できません'); return; }
+    setTimeout(function () { gcalChkRun((_retry || 0) + 1); }, 500); return;
+  }
+  try { sessionStorage.setItem('gcal_chk', '1'); } catch (e) {}
+  gcalSignIn(function (token) {
+    try { sessionStorage.removeItem('gcal_chk'); } catch (e) {}
+    showSaveToast(null, '📅 カレンダーを 確認中...');
+    var targets = _gcalChkTargets();
+    _gcalChkFetch(token).then(function (evs) {
+      var res = _gcalChkCompare(targets, evs);
+      _gcalChkSave({ day: _gcalChkToday(), at: Date.now(), res: res });
+      var n = _gcalChkCount();
+      showSaveToast(!(n.none + n.diff), '📅 カレンダー確認：' + (n.none + n.diff ? '未登録 ' + n.none + '・日時ちがい ' + n.diff : 'すべて 登録あり'));
+      _gcalChkRefresh();
+      if (n.none + n.diff) gcalChkShow();
+    }).catch(function (e) {
+      if (e.gerr && _gcalIsAuthErr(e.gerr) && !_retry) { _gcalClearToken(); setTimeout(function () { gcalChkRun(1); }, 300); return; }
+      showSaveToast(false, e.gerr ? _gcalErrMsg(e.gerr) : '📅 カレンダー確認エラー: ' + e.message);
+    });
+  });
+}
+function _gcalChkCount() {
+  var r = (_gcalChkLoad() || {}).res || {}, n = { ok: 0, none: 0, diff: 0 };
+  _gcalChkTargets().forEach(function (t) { var x = r[t.key]; if (x) n[x.st]++; });
+  return n;
+}
+/* カード・行の 札（無ければ 空） */
+function _gcalChkPill(key, small) {
+  var c = _gcalChkLoad(); if (!c) return '';
+  var x = (c.res || {})[key]; if (!x || x.st === 'ok') return '';
+  var none = x.st === 'none';
+  return '<span title="' + (none ? 'Googleカレンダーに 予定が ありません' : 'カレンダーの 日時：' + _escHtml(x.cal || '')) + '" style="background:' + (none ? '#d9534f' : '#e67e22') +
+    ';color:#fff;font-size:' + (small ? '10px' : '11px') + ';font-weight:700;padding:1px 7px;border-radius:8px;line-height:1.5;white-space:nowrap">📅 ' + (none ? '未登録' : '日時ちがい') + '</span>';
+}
+/* トップの 帯 */
+function _gcalChkBar() {
+  var el = document.getElementById('menu-gcal-chk'); if (!el) return;
+  var c = _gcalChkLoad();
+  if (!c) {
+    el.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff8e1;border:2px solid #f0ad4e;border-radius:10px;padding:8px 12px;font-size:13px">' +
+      '<span>📅 今日の カレンダー確認 まだ</span><button onclick="gcalChkRun()" style="background:#1a73e8;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-weight:700;font-size:13px;cursor:pointer">確認する</button></div>';
+    return;
+  }
+  var n = _gcalChkCount(), bad = n.none + n.diff;
+  el.innerHTML = '<div onclick="gcalChkShow()" style="display:flex;align-items:center;gap:8px;cursor:pointer;background:' + (bad ? '#fdecea' : '#eef7ee') + ';border:1px solid ' + (bad ? '#d9534f' : '#8cc68c') + ';border-radius:10px;padding:6px 12px;font-size:12px">' +
+    '<span>📅 今日の カレンダー確認 済</span>' +
+    (bad ? (n.none ? '<span style="background:#d9534f;color:#fff;border-radius:8px;padding:1px 8px;font-weight:700">未登録 ' + n.none + '</span>' : '') +
+           (n.diff ? '<span style="background:#e67e22;color:#fff;border-radius:8px;padding:1px 8px;font-weight:700">日時ちがい ' + n.diff + '</span>' : '')
+         : '<span style="color:#3c763d;font-weight:700">すべて 登録あり（' + n.ok + ' 件）</span>') +
+    '<span style="margin-left:auto;color:#888">一覧 ›</span></div>';
+}
+/* 結果の 一覧（押すと その 案件を 開く） */
+function gcalChkShow() {
+  var c = _gcalChkLoad(); if (!c) { gcalChkRun(); return; }
+  var r = c.res || {}, ts = _gcalChkTargets();
+  window._gcalChkRows = ts;
+  var rank = { none: 0, diff: 1, ok: 2 };
+  var rows = ts.map(function (t, i) { return { t: t, i: i, x: r[t.key] || { st: 'none' } }; })
+    .sort(function (a, b) { return (rank[a.x.st] - rank[b.x.st]) || (a.t.day < b.t.day ? -1 : (a.t.day > b.t.day ? 1 : 0)); });
+  var pill = function (x) {
+    if (x.st === 'ok') return '<span style="background:#5cb85c;color:#fff;border-radius:8px;padding:1px 7px;font-size:11px;font-weight:700">登録あり</span>';
+    if (x.st === 'none') return '<span style="background:#d9534f;color:#fff;border-radius:8px;padding:1px 7px;font-size:11px;font-weight:700">未登録</span>';
+    return '<span style="background:#e67e22;color:#fff;border-radius:8px;padding:1px 7px;font-size:11px;font-weight:700">日時ちがい</span><div style="font-size:10px;color:#888">カレンダー ' + _escHtml(x.cal || '') + '</div>';
+  };
+  var at = new Date(c.at || Date.now());
+  var html = '<div id="gcal-chk-ov" onclick="if(event.target===this)this.remove()" style="position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:10050;display:flex;align-items:center;justify-content:center">' +
+    '<div style="background:#fff;border-radius:12px;width:min(560px,94vw);max-height:84vh;display:flex;flex-direction:column;box-shadow:0 6px 24px rgba(0,0,0,.25)">' +
+    '<div style="display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #eee"><b style="font-size:15px">📅 カレンダー確認</b>' +
+    '<span style="font-size:11px;color:#888">' + (at.getHours()) + ':' + String(at.getMinutes()).padStart(2, '0') + ' に 確認・納骨日が 今日 以降</span>' +
+    '<button onclick="document.getElementById(\'gcal-chk-ov\').remove();gcalChkRun()" style="margin-left:auto;border:1px solid #ccc;background:#fff;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer">もう一度</button>' +
+    '<button onclick="document.getElementById(\'gcal-chk-ov\').remove()" style="border:none;background:none;font-size:18px;cursor:pointer">✕</button></div>' +
+    '<div style="overflow:auto;padding:4px 10px 10px">' +
+    (rows.length ? '<table style="border-collapse:collapse;width:100%;font-size:13px">' + rows.map(function (o) {
+      var t = o.t, md = t.day.substring(5).replace('-', '/');
+      return '<tr onclick="_gcalChkOpen(' + o.i + ')" style="cursor:pointer;border-bottom:1px solid #f0f0f0" onmouseover="this.style.background=\'#f5f8ff\'" onmouseout="this.style.background=\'\'">' +
+        '<td style="padding:7px 4px;white-space:nowrap">' + md + (t.hm ? ' ' + t.hm : '') + '</td>' +
+        '<td style="padding:7px 4px">' + _escHtml(t.label) + ' <span style="color:#666">' + _escHtml(t.work) + '</span></td>' +
+        '<td style="padding:7px 4px;text-align:right">' + pill(o.x) + '</td></tr>';
+    }).join('') + '</table>' : '<div style="padding:16px;color:#888;font-size:13px">今日 以降の 納骨の 予定は ありません</div>') +
+    '</div></div></div>';
+  var old = document.getElementById('gcal-chk-ov'); if (old) old.remove();
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+function _gcalChkOpen(i) {
+  var t = (window._gcalChkRows || [])[i]; if (!t) return;
+  var ov = document.getElementById('gcal-chk-ov'); if (ov) ov.remove();
+  if (t.mode === 'kouji') { selectMenu('kouji'); setTimeout(function () { showKoujiDetailAt(t.d, 2); }, 800); }
+  else menuNauchiSelect('noukotsu', t.d);
+}
+/* 登録・更新・削除の あとに その 案件の 結果を 直す */
+function _gcalChkMark(key, st) {
+  var c = _gcalChkLoad(); if (!c) return;
+  c.res = c.res || {}; c.res[key] = { st: st }; _gcalChkSave(c); _gcalChkRefresh();
+}
+function _gcalChkRefresh() {
+  try { _gcalChkBar(); } catch (e) {}
+  try { var ms = document.getElementById('menu-screen'); if (ms && !ms.classList.contains('hidden')) loadMenuNauchi(); } catch (e) {}
+}
 function loadMenuNauchi() {
   try { _topTempleRender(); } catch (e) { console.warn('topTemple', e); }
+  try { _gcalChkBar(); } catch (e) { console.warn('gcalChk', e); }
   if (!_loginSurname) initTantoFilter();
   // 外注報告サマリが未取得なら1回だけ取得して再描画（トップ画面でも新着報告を上位表示するため）
   if (_gaichuRepMap===null){ var _gc=_gaichuCfg(); if(_gc.url&&_gc.secret){ _gaichuLoadSummary().then(function(){ var ms=document.getElementById('menu-screen'); if(ms && !ms.classList.contains('hidden')) loadMenuNauchi(); }); } }
@@ -1693,6 +1868,7 @@ function loadMenuNauchi() {
           '<div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;margin-bottom:2px">' +
             (_tm ? '<span class="nk-tanto-mi-pill" style="background:#d9534f;color:#fff;font-size:10px;font-weight:700;padding:2px 7px;border-radius:8px;line-height:1.5;margin-right:2px">担当 未定 ' + _nokTopWd(d['_x7d0d__x671f__xff08__x7d0d__x9a']) + '</span>' : '') +
             _gaichuMenuRepBadge(d,'noukotsu') +
+            _gcalChkPill('nok:' + d['id'], true) +
             
             '<span style="font-size:13px;font-weight:700;color:#1a2535">' + kakeDisp + '</span>' +
             '<span style="font-size:11px;color:#555">' + name + '</span>' +
@@ -8169,6 +8345,7 @@ function registerGcalEvent(silent, _retry) {
       .then(function(ev) {
         if (ev.id) {
           showSaveToast(true, '📅 カレンダーに' + (existingId ? '更新' : '登録') + 'しました');
+          try { _gcalChkMark('nok:' + d['id'], 'ok'); } catch (e) {}
           _gcalUpdateBtn(true);
         } else if (_gcalIsAuthErr(ev.error) && !_retry) {
           /* **ログイン切れは、黙って入り直す**（v1.9.437）。
@@ -8203,6 +8380,7 @@ function deleteGcalEvent() {
         if (r.ok || r.status === 204) {
           showSaveToast(true, '📅 カレンダーイベントを削除しました');
           _gcalUpdateBtn(false);
+          try { _gcalChkMark('nok:' + currentItem['id'], 'none'); } catch (e) {}
         } else {
           showSaveToast(false, (r.status === 403 || r.status === 404) ? _gcalErrMsg(null, r.status) : '削除エラー: ' + r.status);
         }
@@ -8286,7 +8464,7 @@ function kjNokGcalRegister(silent, _retry) {
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify(ev)
       }).then(function (r) { return r.json(); }).then(function (res) {
-        if (res.id) showSaveToast(true, '📅 ' + (k['区分'] || '納骨') + 'を カレンダーに' + (exId ? '更新' : '登録') + 'しました');
+        if (res.id) { showSaveToast(true, '📅 ' + (k['区分'] || '納骨') + 'を カレンダーに' + (exId ? '更新' : '登録') + 'しました'); try { _gcalChkMark('kjnok:' + d['id'], 'ok'); } catch (e) {} }
         else if (_gcalIsAuthErr(res.error) && !_retry) { _gcalClearToken(); setTimeout(function () { kjNokGcalRegister(silent, true); }, 300); }
         else showSaveToast(false, _gcalErrMsg(res.error));
       }).catch(function (e) { showSaveToast(false, 'エラー: ' + e.message); });
@@ -8302,7 +8480,7 @@ function kjNokGcalDelete() {
     _kjNokFind(token, d['id'], String(k['日付'] || '').substring(0, 10), function (exId) {
       if (!exId) { showSaveToast(false, '登録済みの予定が見つかりません'); return; }
       fetch('https://www.googleapis.com/calendar/v3/calendars/' + _GCAL_CALENDAR_ID + '/events/' + exId, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } })
-        .then(function (r) { showSaveToast(r.ok || r.status === 204, (r.ok || r.status === 204) ? '📅 カレンダーから削除しました' : ((r.status === 403 || r.status === 404) ? _gcalErrMsg(null, r.status) : '削除エラー: ' + r.status)); })
+        .then(function (r) { if (r.ok || r.status === 204) try { _gcalChkMark('kjnok:' + d['id'], 'none'); } catch (e) {} showSaveToast(r.ok || r.status === 204, (r.ok || r.status === 204) ? '📅 カレンダーから削除しました' : ((r.status === 403 || r.status === 404) ? _gcalErrMsg(null, r.status) : '削除エラー: ' + r.status)); })
         .catch(function (e) { showSaveToast(false, 'エラー: ' + e.message); });
     });
   });
@@ -8316,7 +8494,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.741';
+var APP_VERSION = 'v1.9.742';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -8622,7 +8800,11 @@ function startApp() {
   _gcalShowSignInErr();   // Google の ログインで 断られて 戻った とき（v1.9.572）
   // Googleカレンダー認証リダイレクト戻りを検知
   // （_gcalTokenはMSAL初期化前に取得済み。location.hashはMSALが既に消去している）
-  if (_gcalToken && sessionStorage.getItem('gcal_state')) {
+  if (_gcalToken && sessionStorage.getItem('gcal_chk')) {
+    /* カレンダー確認の ログインから 戻った（v1.9.742）→ 一覧が 読めたら 続けて 確認 */
+    try { sessionStorage.removeItem('gcal_state'); } catch (e) {}
+    setTimeout(function () { gcalChkRun(); }, 300);
+  } else if (_gcalToken && sessionStorage.getItem('gcal_state')) {
     // 保存した作業状態を復元
     try {
         var _savedState = JSON.parse(sessionStorage.getItem('gcal_state') || 'null');
@@ -34190,7 +34372,8 @@ function _nokCardHtml(d, idx, _separators) {
       _boxes.push(_nkBox('n', nokWord, (nokPast ? _NK_DONE : _NK_WAIT.n)[0], (nokPast ? _NK_DONE : _NK_WAIT.n)[1], (!nokPast && kinLabel === '請求:未' ? '' : _kinPill),   /* 納骨の 前は「請求:未」を 出さない（v1.9.740。本人「請求未はしなくていいです」） */
         (nokDateDisp || nokTime ? '<div style="font-weight:700;color:#1a2535">' + (nokDateDisp ? _nkWd(nokDateDisp) : '') + (nokTime ? ' ' + nokTime : '') + '</div>' : '') +
         (nokTanto ? '<div style="color:#888;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + nokTanto + '</div>' : '') +
-        (_nkTantoMi ? '<div style="margin-top:3px"><span class="tag-pill tag-alert nk-tanto-mi-pill" title="納骨まで 1 週間 以内で 納骨担当が 空です">担当 未定</span></div>' : ''), _nkHd(nokPast ? '完' : '待')));
+        (_nkTantoMi ? '<div style="margin-top:3px"><span class="tag-pill tag-alert nk-tanto-mi-pill" title="納骨まで 1 週間 以内で 納骨担当が 空です">担当 未定</span></div>' : '') +
+        (!nokPast && _gcalChkPill('nok:' + d['id']) ? '<div style="margin-top:3px">' + _gcalChkPill('nok:' + d['id']) + '</div>' : ''), _nkHd(nokPast ? '完' : '待')));
     }
     if (grp2) {
       /* 彫刻の 欄は 入金が あって 完（灰）。仕事が 終わっても 支払いが まだなら 待（v1.9.618。本人「彫刻は、入金で灰色にして、支払いがあって完了です」） */

@@ -18,6 +18,7 @@
  *   getfile token f      → 画像（grave place proof mark photo_N）
  *   imported token keepUntil(Y-m-d) → 取り込みずみの 印。お客様は その日まで 見直せる。過ぎたら list で 消える
  *   delete  token        → 消す（SharePoint へ 取り込んだ 後）
+ *   clearlog token       → 回答前に 店で 試した 記録（開いた・見はじめた・最後まで見た・番号の 間違い）を 消して、まだ 開いていない 状態に 戻す（v2.11）
  */
 require __DIR__ . '/lib.php';
 
@@ -40,7 +41,7 @@ $action = isset($_POST['action']) ? $_POST['action'] : '';
 if ($action !== 'getfile') header('Content-Type: application/json; charset=UTF-8');
 if ($_SERVER['REQUEST_METHOD'] === 'GET') kk_out(array('ok' => true, 'service' => 'kakunin-upload', 'version' => KK_VERSION,
   'limits' => array('upload_max_filesize' => ini_get('upload_max_filesize'), 'post_max_size' => ini_get('post_max_size')),
-  'actions' => array('create', 'update', 'status', 'list', 'getfile', 'imported', 'delete')));
+  'actions' => array('create', 'update', 'status', 'list', 'getfile', 'imported', 'delete', 'clearlog')));
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') kk_fail('POST only', 405);
 if (!count($_POST) && isset($_SERVER['CONTENT_LENGTH']) && intval($_SERVER['CONTENT_LENGTH']) > 0)
   kk_fail('ファイルが大きすぎます（サーバーの受信上限 ' . ini_get('post_max_size') . '）', 413);
@@ -195,6 +196,22 @@ if ($action === 'imported') {
   kk_write($dir . '/case.json', $case);
   kk_log($t, 'imported', array('keepUntil' => $ku));
   kk_out(array('ok' => true, 'keepUntil' => $case['keepUntil']));
+}
+
+// 店が テストで 開いた 記録を 消す（v2.11。本人「テストで確認したので…見たかどうかわからなくなるのであれば記録を削除したい」）
+// 作成・直した・取り込み の 記録は 残す。回答が 来た ものは 消さない
+if ($action === 'clearlog') {
+  $t = token_arg(); $dir = kk_dir($t);
+  $case = kk_read($dir . '/case.json');
+  if (!$case) kk_fail('notfound', 404);
+  if (!empty($case['answeredAt'])) kk_fail('回答が 来ているので 記録は 消せません');
+  $keep = array();
+  foreach (kk_read($dir . '/log.json', array()) as $e) if (in_array(isset($e['ev']) ? $e['ev'] : '', array('create', 'update', 'imported'), true)) $keep[] = $e;
+  kk_write($dir . '/log.json', $keep);
+  unset($case['seenAt'], $case['fails'], $case['locked']);
+  kk_write($dir . '/case.json', $case);
+  if (is_file($dir . '/sess.json')) unlink($dir . '/sess.json');
+  kk_out(array('ok' => true, 'kept' => count($keep)));
 }
 
 if ($action === 'delete') {

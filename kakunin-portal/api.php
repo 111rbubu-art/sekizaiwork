@@ -61,7 +61,8 @@ if ($a === 'hint') {
     'placeNote' => isset($case['placeNote']) ? $case['placeNote'] : '',
     'proofNote' => isset($case['proofNote']) ? $case['proofNote'] : '',
     // PC の 2 列で 見せる ページか（v2.12。新しい upload.php で 作った ページだけ 1）
-    'pc' => !empty($case['pc']) ? 1 : 0), shop_info($case)));
+    'pc' => !empty($case['pc']) ? 1 : 0,
+    'fee' => isset($case['fee']) ? $case['fee'] : null), shop_info($case)));
 }
 
 if ($a === 'img') {
@@ -134,6 +135,7 @@ if ($a === 'answer') {
   if (empty($case['phones']) && trim(isset($_POST['who']) ? $_POST['who'] : '') === '') kk_fail('name required');
   $ans = array(
     'at' => kk_now(), 'result' => $result,
+    'fee' => isset($case['fee']) ? $case['fee'] : null,   // お客様に 見せた 費用（v2.12）
     'who' => mb_substr(trim(isset($_POST['who']) ? $_POST['who'] : ''), 0, 50),
     'rel' => mb_substr(trim(isset($_POST['rel']) ? $_POST['rel'] : ''), 0, 30),
     'tel' => mb_substr(preg_replace('/[^0-9\-+() ]/', '', isset($_POST['tel']) ? $_POST['tel'] : ''), 0, 20),

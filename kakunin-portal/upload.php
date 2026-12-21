@@ -61,6 +61,19 @@ function base_url(){
   $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
   return ($https ? 'https' : 'http') . '://' . $_SERVER['HTTP_HOST'] . $dir . '/';
 }
+// 費用の 明細（依頼明細・税込）。{items:[{name,amount}], total}。無ければ null（v2.12。本人「納骨の 日時の 確認とともに、費用のお知らせも」）
+function kk_fee($in){
+  if (!isset($in['fee']) || !is_array($in['fee'])) return null;
+  $items = array(); $total = 0;
+  foreach ((isset($in['fee']['items']) && is_array($in['fee']['items']) ? $in['fee']['items'] : array()) as $it) {
+    if (!is_array($it) || count($items) >= 20) continue;
+    $name = mb_substr(trim(isset($it['name']) ? (string)$it['name'] : ''), 0, 40);
+    $amt = intval(isset($it['amount']) ? $it['amount'] : 0);
+    if ($name === '' || $amt === 0) continue;
+    $items[] = array('name' => $name, 'amount' => $amt); $total += $amt;
+  }
+  return $total > 0 ? array('items' => $items, 'total' => $total) : null;
+}
 function token_arg(){
   $t = isset($_POST['token']) ? $_POST['token'] : '';
   if (!kk_valid_token($t) || !is_file(kk_dir($t) . '/case.json')) kk_fail('notfound', 404);
@@ -105,6 +118,7 @@ if ($action === 'create') {
     'proofNote' => mb_substr(trim(isset($in['proofNote']) ? (string)$in['proofNote'] : ''), 0, 500),
     // PC で 開いたら 2 列で 見せる（v2.12）。前に 作った ページ（この 印 なし）は 今までの 1 列の まま
     'pc' => 1,
+    'fee' => kk_fee($in),
   );
   foreach (array('grave', 'place', 'proof') as $f) {
     if (empty($_FILES[$f]) || $_FILES[$f]['error'] !== UPLOAD_ERR_OK) continue;
@@ -132,6 +146,7 @@ if ($action === 'update') {
   if (isset($in['noukotsuTime'])) $case['noukotsuTime'] = mb_substr(trim((string)$in['noukotsuTime']), 0, 60);
   if (isset($in['placeNote'])) $case['placeNote'] = mb_substr(trim((string)$in['placeNote']), 0, 300);
   if (isset($in['proofNote'])) $case['proofNote'] = mb_substr(trim((string)$in['proofNote']), 0, 500);
+  if (array_key_exists('fee', $in)) $case['fee'] = kk_fee($in);
   $changed = array();
   $rm = isset($_POST['remove']) && is_array($_POST['remove']) ? $_POST['remove'] : array();
   foreach (array('grave', 'place') as $f) if (in_array($f, $rm, true)) { while ($p = kk_find_file($dir, $f)) unlink($p); $changed[] = $f . '-'; }

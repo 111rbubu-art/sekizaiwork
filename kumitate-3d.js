@@ -362,11 +362,11 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     if (MODE !== 'real' && r.waku && r.waku.W > 10 && r.waku.D > 10) {
       var wk = r.waku, wy = wk.y + 1.5, wcx = (wk.x0 + wk.x1) / 2;
       var wRect = function(z0, z1, op, dash, main){ var w = wk.x1 - wk.x0, d = z1 - z0;
-        var pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color:wk.sel && main ? 0xf59e0b : 0xfdba74, transparent:true, opacity:wk.sel && main ? 0.42 : op, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
+        var pl = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color:wk.sel && main ? 0xf59e0b : main ? 0xf97316 : 0xfdba74, transparent:true, opacity:wk.sel && main ? 0.5 : main ? 0.34 : op,   /* 石塔設置エリアを 濃く（v0.8.308 本人「色が 薄くて わかりづらい」。前は 0xfdba74・0.16） */ depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
         pl.rotation.x = -Math.PI / 2; pl.position.set(wcx, wy, z0 + d / 2); pl.renderOrder = 6; group.add(pl);
         if (main) { pl.userData.key = '#waku'; wakuMeshes.push(pl); }   // v0.8.267 自動の 枠も 石塔設置エリア（自動）として 押して 選ぶ   // 石塔設置エリアは 部材と 同じ ように 押して 選ぶ・右クリック（v0.8.246）
         var pts = [[wk.x0, z0], [wk.x1, z0], [wk.x1, z1], [wk.x0, z1], [wk.x0, z0]].map(function(q){ return new THREE.Vector3(q[0], wy, q[1]); });
-        var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:dash, gapSize:dash * 0.7, transparent:true, opacity:op > 0.1 ? 1 : 0.55, depthTest:false }));
+        var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:main ? 0xc2410c : 0xe07a1f, dashSize:dash, gapSize:dash * (main ? 0.35 : 0.7), transparent:true, opacity:op > 0.1 ? 1 : 0.55, depthTest:false }));
         ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); };
       wRect(wk.z0, wk.z1, 0.16, 40, true); areaRects.push({ key:'#waku', x0:wk.x0, x1:wk.x1, z0:wk.z0, z1:wk.z1, y:+wk.y || 0, col:'#e07a1f' });
       if (wk.ext && wk.ext.z0 < wk.z0 - 1) wRect(wk.ext.z0, wk.z0, 0.07, 25);

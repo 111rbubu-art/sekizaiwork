@@ -58,7 +58,8 @@ if ($a === 'hint') {
     'rev' => intval(isset($case['rev']) ? $case['rev'] : 0), 'expires' => isset($case['expires']) ? $case['expires'] : '',
     'noukotsu' => isset($case['noukotsu']) ? $case['noukotsu'] : '',
     'noukotsuTime' => isset($case['noukotsuTime']) ? $case['noukotsuTime'] : '',
-    'placeNote' => isset($case['placeNote']) ? $case['placeNote'] : ''), shop_info($case)));
+    'placeNote' => isset($case['placeNote']) ? $case['placeNote'] : '',
+    'proofNote' => isset($case['proofNote']) ? $case['proofNote'] : ''), shop_info($case)));
 }
 
 if ($a === 'img') {

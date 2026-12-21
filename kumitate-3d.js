@@ -375,7 +375,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, wy, z0), new THREE.Vector3(x, wy, z1)]), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:10, gapSize:12, depthTest:false }));
         ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); });
       if (r.selK === '#waku') areaDims(group, wk.x0, wk.x1, wk.z0, wk.z1, wy + 2, '#c2410c', '' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W), '' + Math.round(wk.D) + (wk.ext && wk.ext.D > wk.D + 0.5 ? '〜' + Math.round(wk.ext.D) : ''));   // 選んだ ときだけ 寸法線（v0.8.279）
-      var wl = textSprite(wk.man ? wk.nm || '石塔設置エリア' : '石塔設置エリア（自動）', '#fff7ed', '#c2410c', pxSc(13));   // 名前だけ・中心（v0.8.279）。字は 13px（v0.8.307 本人「エリアの 名前の 札も 大きく」）
+      var wl = textSprite(wk.lbl || (wk.man ? wk.nm || '石塔設置エリア' : '石塔設置エリア（自動）'), '#fff7ed', '#c2410c', pxSc(13));   // 名前だけ・中心（v0.8.279）。字は 13px（v0.8.307 本人「エリアの 名前の 札も 大きく」）
       wl.center.set(0.5, 0.5); wl.position.set(wcx, wy + 10, (wk.z0 + wk.z1) / 2); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
       wl.userData.key = '#waku'; wakuTags.push(wl);   // 札を 押しても 選ぶ（自動も v0.8.267）   // 札を 押しても 選ぶ（エリアは 石の 下に 隠れる ため）
     }

@@ -59,7 +59,9 @@ if ($a === 'hint') {
     'noukotsu' => isset($case['noukotsu']) ? $case['noukotsu'] : '',
     'noukotsuTime' => isset($case['noukotsuTime']) ? $case['noukotsuTime'] : '',
     'placeNote' => isset($case['placeNote']) ? $case['placeNote'] : '',
-    'proofNote' => isset($case['proofNote']) ? $case['proofNote'] : ''), shop_info($case)));
+    'proofNote' => isset($case['proofNote']) ? $case['proofNote'] : '',
+    // PC の 2 列で 見せる ページか（v2.12。新しい upload.php で 作った ページだけ 1）
+    'pc' => !empty($case['pc']) ? 1 : 0), shop_info($case)));
 }
 
 if ($a === 'img') {

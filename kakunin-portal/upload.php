@@ -103,6 +103,8 @@ if ($action === 'create') {
     'placeNote' => mb_substr(trim(isset($in['placeNote']) ? (string)$in['placeNote'] : ''), 0, 300),
     // ③ 確認資料の 説明（v2.10）
     'proofNote' => mb_substr(trim(isset($in['proofNote']) ? (string)$in['proofNote'] : ''), 0, 500),
+    // PC で 開いたら 2 列で 見せる（v2.12）。前に 作った ページ（この 印 なし）は 今までの 1 列の まま
+    'pc' => 1,
   );
   foreach (array('grave', 'place', 'proof') as $f) {
     if (empty($_FILES[$f]) || $_FILES[$f]['error'] !== UPLOAD_ERR_OK) continue;

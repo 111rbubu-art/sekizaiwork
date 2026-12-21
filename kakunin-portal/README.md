@@ -86,3 +86,8 @@ click_tracking=1
 - `result`：`GET /api/v1/short_messages?delivery_order_ids=` を 聞いて 届いた／届かない（理由）・URL を 開いた か を 返す。アプリは 一覧を 開いた とき と 送った 10 秒・60 秒 後に 聞き、SP の `FileJson.smsLog` に 入れる（CPaaS NOW の 履歴は 90 日で 消える）
 - IP 制限は 使って いない（さくら 以外から 送る ことも ある）。使う なら CPaaS NOW の 設定画面で さくらの IP を 登録
 - 確かめ方：ブラウザで `https://<ドメイン>/kakunin/sms.php` を 開いて `"configured":true` が 出れば OK（トークンは 出ない）
+
+## v2.12（PC の 表示）
+- 幅 1000px 以上の 画面で、写真・原稿を 左、説明と ボタンを 右の 2 列に（右は 原稿を 下へ 見ても 付いて 来る）。確認・納骨などは 1 列で 中央（760px）。スマホは 前と 同じ
+- もう 送った URL の 見え方は 変えない：新しい upload.php で 作った ページだけ case.json に `pc: 1` が 入り、api.php の hint が 返す `pc` で index.html が 2 列に する。印の ない 前の ページは 今までの 1 列。見本（?t なし）・プレビューは いつも 2 列
+- さくらへ：index.html・api.php・upload.php の 3 つを 上げ直す（3 つ そろって から 新しく 作る ページが 2 列に なる）

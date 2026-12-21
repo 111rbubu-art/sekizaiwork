@@ -6,7 +6,7 @@
  *
  * POST multipart/form-data（毎回 secret と action）
  *   create  case(JSON) grave place proof(画像)
- *           case = {ref, cemetery, graveName, sesyu, phones:[{label, number}], rev, shopTel, shopHours, days, expiresDate, noukotsu, noukotsuTime}
+ *           case = {ref, cemetery, graveName, sesyu, phones:[{label, number}], rev, shopTel, shopHours, days, expiresDate, noukotsu, noukotsuTime, placeNote}
  *           phones が 空なら 本人確認（電話番号の 下4桁）なし。お客様は 最後に お名前を 書く（v2）
  *           expiresDate（YYYY-MM-DD）が あれば その日の 23:59 まで。無ければ days 日
  *           電話番号は 保存しない（伏せ字と 下4桁だけ 残す）。返り値 {token, url, expires}
@@ -98,6 +98,8 @@ if ($action === 'create') {
     'expires' => $expires,
     'noukotsu' => $noukotsu,
     'noukotsuTime' => mb_substr(trim(isset($in['noukotsuTime']) ? (string)$in['noukotsuTime'] : ''), 0, 60),
+    // ② 彫刻する場所の 写真が 撮れない ときに ③ 文字の 確認で 出す コメント（v2.10）
+    'placeNote' => mb_substr(trim(isset($in['placeNote']) ? (string)$in['placeNote'] : ''), 0, 300),
   );
   foreach (array('grave', 'place', 'proof') as $f) {
     if (empty($_FILES[$f]) || $_FILES[$f]['error'] !== UPLOAD_ERR_OK) continue;
@@ -123,6 +125,7 @@ if ($action === 'update') {
   }
   if (isset($in['noukotsu'])) $case['noukotsu'] = preg_match('/^\d{4}-\d{2}-\d{2}$/', $in['noukotsu']) ? $in['noukotsu'] : '';
   if (isset($in['noukotsuTime'])) $case['noukotsuTime'] = mb_substr(trim((string)$in['noukotsuTime']), 0, 60);
+  if (isset($in['placeNote'])) $case['placeNote'] = mb_substr(trim((string)$in['placeNote']), 0, 300);
   $changed = array();
   $rm = isset($_POST['remove']) && is_array($_POST['remove']) ? $_POST['remove'] : array();
   foreach (array('grave', 'place') as $f) if (in_array($f, $rm, true)) { while ($p = kk_find_file($dir, $f)) unlink($p); $changed[] = $f . '-'; }

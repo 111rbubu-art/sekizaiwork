@@ -57,7 +57,8 @@ if ($a === 'hint') {
   kk_out(array_merge(array('ok' => true, 'status' => $status, 'phones' => $phones, 'needVerify' => count($phones) > 0,
     'rev' => intval(isset($case['rev']) ? $case['rev'] : 0), 'expires' => isset($case['expires']) ? $case['expires'] : '',
     'noukotsu' => isset($case['noukotsu']) ? $case['noukotsu'] : '',
-    'noukotsuTime' => isset($case['noukotsuTime']) ? $case['noukotsuTime'] : ''), shop_info($case)));
+    'noukotsuTime' => isset($case['noukotsuTime']) ? $case['noukotsuTime'] : '',
+    'placeNote' => isset($case['placeNote']) ? $case['placeNote'] : ''), shop_info($case)));
 }
 
 if ($a === 'img') {

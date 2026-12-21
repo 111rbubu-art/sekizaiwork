@@ -1,6 +1,6 @@
 # 引継ぎメモ — 彫刻原稿（chokoku-genko.html）
 
-最終更新: 2026-11-09　**chokoku-genko.html = v58.1**／**index_b.html = v1.9.538**／**tekkyo.html = v4.1**
+最終更新: 2026-11-09　**chokoku-genko.html = v58.2**／**index_b.html = v1.9.538**／**tekkyo.html = v4.1**
 
 新しいセッションを始めたら、まずこのファイルを読んでください。
 （アプリ全体の古い資料は `HANDOFF.md`。バージョン記述が v1.9.073 のまま古いので注意）
@@ -8462,3 +8462,9 @@ rubPanel のはじめで rubBar を呼ぶ。確かめ：取り込み→保存→
 - 見立て：restore() が setView（前回の タブ）の あと いつも setSub("sheet")。applyProject は 左を さわらない
 - 変えた所：subFitView()（校正＋戒名校正 あり → group、拓本補正＋拓本 あり → rub。左で ファイル・資料 など を 開いて いる ときは さわらない）を restore の 最後の setView の あとと applyProject の renderAll の 前で 呼ぶ
 - テスト：Playwright で 校正＋左 ゴムシート で 保存 → 読み直し → 左は 戒名校正 1。node --check OK
+
+### v58.2 左で 命日を 選んでも 右の 設定が 切り替わらない（2026-12-21・調べ中）
+- 本人：「左側は命日を選んでいるのに、右側が切り替わらない不具合あり。戒名や俗名、年齢は切り替わります」
+- 見立て：renderAll は renderList の あとに renderProps。窓を 作る 途中で 例外が 出ると 前の グループの 中身が 残る。ここでは 仮の 命日（AI解析・一致の 字 あり）で 再現 できず
+- 変えた所：renderProps を try/catch で 包み、止まったら 窓に わけ（例外の 文）を 出す（中身は renderPropsCore）。grpCharInfo で 拓本の 字の 測りが 欠けて いる 所を 数えない
+- 次：本人の 画面で わけが 出たら それを 直す

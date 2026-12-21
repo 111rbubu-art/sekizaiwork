@@ -375,7 +375,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, wy, z0), new THREE.Vector3(x, wy, z1)]), new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:10, gapSize:12, depthTest:false }));
         ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln); });
       if (r.selK === '#waku') areaDims(group, wk.x0, wk.x1, wk.z0, wk.z1, wy + 2, '#c2410c', '' + (wk.wmin ? Math.round(wk.wmin) + '〜' : '') + Math.round(wk.W), '' + Math.round(wk.D) + (wk.ext && wk.ext.D > wk.D + 0.5 ? '〜' + Math.round(wk.ext.D) : ''));   // 選んだ ときだけ 寸法線（v0.8.279）
-      var wl = textSprite(wk.man ? wk.nm || '石塔設置エリア' : '石塔設置エリア（自動）', '#fff7ed', '#c2410c', 0.5);   // 名前だけ・中心・半分（v0.8.279）
+      var wl = textSprite(wk.man ? wk.nm || '石塔設置エリア' : '石塔設置エリア（自動）', '#fff7ed', '#c2410c', pxSc(13));   // 名前だけ・中心（v0.8.279）。字は 13px（v0.8.307 本人「エリアの 名前の 札も 大きく」）
       wl.center.set(0.5, 0.5); wl.position.set(wcx, wy + 10, (wk.z0 + wk.z1) / 2); wl.renderOrder = 8; if (wl.material) wl.material.depthTest = false; group.add(wl);
       wl.userData.key = '#waku'; wakuTags.push(wl);   // 札を 押しても 選ぶ（自動も v0.8.267）   // 札を 押しても 選ぶ（エリアは 石の 下に 隠れる ため）
     }
@@ -386,7 +386,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
       var pts = [[A.x0, A.z0], [A.x1, A.z0], [A.x1, A.z1], [A.x0, A.z1], [A.x0, A.z0]].map(function(q){ return new THREE.Vector3(q[0], ay, q[1]); });
       var ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color:A.col, dashSize:30, gapSize:20, depthTest:false })); ln.computeLineDistances(); ln.renderOrder = 7; group.add(ln);
       if (A.sel) areaDims(group, A.x0, A.x1, A.z0, A.z1, ay + 2, '#' + ('00000' + A.col.toString(16)).slice(-6), String(Math.round(w)), String(Math.round(d)));
-      var tl = textSprite(A.nm, '#ffffff', '#' + ('00000' + A.col.toString(16)).slice(-6), 0.5); tl.center.set(0.5, 0.5); tl.position.set(cx, ay + 10, A.z0 + d / 2);   /* 札は 名前だけ・エリアの 中心・半分。寸法は 選んだ ときだけ（v0.8.279） */ tl.renderOrder = 8; if (tl.material) tl.material.depthTest = false; tl.userData.key = A.key; group.add(tl); wakuTags.push(tl); });
+      var tl = textSprite(A.nm, '#ffffff', '#' + ('00000' + A.col.toString(16)).slice(-6), pxSc(13)); tl.center.set(0.5, 0.5); tl.position.set(cx, ay + 10, A.z0 + d / 2);   /* 札は 名前だけ・エリアの 中心・半分。寸法は 選んだ ときだけ（v0.8.279） */ tl.renderOrder = 8; if (tl.material) tl.material.depthTest = false; tl.userData.key = A.key; group.add(tl); wakuTags.push(tl); });
     // 塔婆設置位置（v0.8.221）：緑の 破線。塔婆が 無い ときは 奥行 0 の 線
     if (MODE !== 'real' && r.waku && r.waku.tz && !(r.areas || []).some(function(a){ return a.key === '#areaT'; })) {   // 塔婆エリアが 出る ときは そちらに 1 つ（v0.8.270 案 B 段 3）
       var tz = r.waku.tz, ty = tz.y + 2, tw = tz.x1 - tz.x0, td = Math.max(0.5, tz.z1 - tz.z0);
@@ -394,7 +394,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         tp.rotation.x = -Math.PI / 2; tp.position.set((tz.x0 + tz.x1) / 2, ty, tz.z0 + td / 2); tp.renderOrder = 6; group.add(tp); }
       var tpts = [[tz.x0, tz.z0], [tz.x1, tz.z0], [tz.x1, tz.z1], [tz.x0, tz.z1], [tz.x0, tz.z0]].map(function(q){ return new THREE.Vector3(q[0], ty, q[1]); });
       var tl = new THREE.Line(new THREE.BufferGeometry().setFromPoints(tpts), new THREE.LineDashedMaterial({ color:0x16a34a, dashSize:30, gapSize:20, depthTest:false })); tl.computeLineDistances(); tl.renderOrder = 7; group.add(tl);
-      var tlb = textSprite(tz.on ? '塔婆設置位置' : '塔婆設置位置（なし）', '#f0fdf4', '#15803d', 0.5); tlb.center.set(0.5, 0.5); tlb.position.set((tz.x0 + tz.x1) / 2, ty + 10, tz.z0 + td / 2); tlb.renderOrder = 8; if (tlb.material) tlb.material.depthTest = false; group.add(tlb); }
+      var tlb = textSprite(tz.on ? '塔婆設置位置' : '塔婆設置位置（なし）', '#f0fdf4', '#15803d', pxSc(13)); tlb.center.set(0.5, 0.5); tlb.position.set((tz.x0 + tz.x1) / 2, ty + 10, tz.z0 + td / 2); tlb.renderOrder = 8; if (tlb.material) tlb.material.depthTest = false; group.add(tlb); }
     // 合わない 所（拝石が 中仕切に かかる 長さ・開口部 など）：赤い 半透明の 箱と 文字（v0.8.23）
     (MODE === 'real' ? [] : r.zones || []).forEach(function(z){   // 写実は 合わない 所の 赤い 箱を 出さない（部材の 赤い 色も 付けない）
       var w = Math.max(2, z.x1 - z.x0), h = Math.max(2, z.y1 - z.y0), d = Math.max(2, z.z1 - z.z0), g = new THREE.BoxGeometry(w, h, d);

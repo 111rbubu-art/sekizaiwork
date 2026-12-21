@@ -1371,7 +1371,7 @@ var KM = (function(){
   //   相手を 決めて いない 部材は 墓所の 前に 並べる
   function rotY(x, z, deg){ var a = (deg || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return { x:x * c + z * s, z:-x * s + z * c }; }
   function frameOf(res, k){
-    if (k === '#site') { var st = res.site; return st && st.W > 0 && st.D > 0 ? { cx:0, y0:0, cz:0, w:+st.W, h:0, d:+st.D, rot:0 } : null; }   // 敷地（原点 中心・地面）の 点：f＝[左0〜右1, 0, 奥0〜前1]（v0.8.231）
+    if (k === '#site') { var st = res.site; return st && st.W > 0 && st.D > 0 ? { cx:0, y0:0, cz:0, w:+st.W, h:1, d:+st.D, rot:0 } : null; }   // 敷地（原点 中心・地面）の 点：f＝[左0〜右1, 高さ mm, 奥0〜前1]（v0.8.231。f[1]＝高さ mm は エリアの 点 v0.8.307）
     var b = res.boxes[k], p = res.parts[k]; if (!b || !p) return null;
     var rot = +p.rot || 0, w = rot ? p.ow || p.w : b.x1 - b.x0, d = rot ? p.od || p.d : b.z1 - b.z0;   // ow・od＝セットに 入れた 回した 金具の 回す 前（v0.8.100）
     return { cx:(b.x0 + b.x1) / 2, y0:b.y0, cz:(b.z0 + b.z1) / 2, w:w, h:b.y1 - b.y0, d:d, rot:rot };

@@ -1,6 +1,6 @@
 # 引継ぎメモ — 彫刻原稿（chokoku-genko.html）
 
-最終更新: 2026-11-09　**chokoku-genko.html = v57.9**／**index_b.html = v1.9.538**／**tekkyo.html = v4.1**
+最終更新: 2026-11-09　**chokoku-genko.html = v58.0**／**index_b.html = v1.9.538**／**tekkyo.html = v4.1**
 
 新しいセッションを始めたら、まずこのファイルを読んでください。
 （アプリ全体の古い資料は `HANDOFF.md`。バージョン記述が v1.9.073 のまま古いので注意）
@@ -8449,3 +8449,9 @@ rubPanel のはじめで rubBar を呼ぶ。確かめ：取り込み→保存→
   また 左の 一覧で 戒名校正の 行は いまの 行なら いつも 色が 付き、拓本の 行と 2 つ 選ばれて 見えた
 - 変えた所：viewBoth.onclick で 戒名校正が あれば setSub("group")＋renderProps0。renderMenuGl の 戒名校正の 行の on は subTab === "group" の ときだけ
 - テスト：Playwright で 拓本を 選んだ あと［校正］→ view both・subTab group・左の 色は「戒名校正 1」だけ。node --check OK
+
+### v58.0 拓本の見本行を選ぶ 窓の 列名（2026-12-21）
+- 本人：「拓本の 1 字　高さ × 幅 mm　と　取得すると　縦 × 横 mm　は何を意味してるのか伝わりません」
+- 意味：前者＝拓本で 測った その 行の 字の 墨の 大きさ（1 字の 平均）、後者＝その 行を 選ぶと この グループの 文字サイズが なる 大きさ（墨＋フォントの 余白・rubSizeTry）
+- 変えた所：列名を「拓本の 墨（1 字の 平均）」「選ぶと 文字サイズ」（mm・縦×横 は 外し、マウスを 乗せると 説明）。見出しは「いまの 文字サイズ 32.1 × 33.0」。説明文を 短く
+- テスト：Playwright（rubToGuidesPlan を 仮に）で 窓の 図。node --check OK

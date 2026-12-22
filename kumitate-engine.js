@@ -1287,14 +1287,16 @@ var KM = (function(){
     var fw = f.set.waku || {}, fs0 = fw.front ? ks.filter(function(k){ return k === fw.front; }) : [], ov = fw.over != null && fw.over !== '' ? +fw.over : jointOf(st).kakari;
     var nk = fs0.length ? fs0 : nm(/^中仕切/), z1 = nk.length ? Math.min.apply(null, nk.map(function(k){ return boxes[k].z0; })) + (fs0.length ? ov : jointOf(st).kakari) : fr.length ? Math.min.apply(null, fr.map(function(k){ return boxes[k].z0; })) : Z1, z1x = 0, y = Math.max.apply(null, bk.map(function(k){ return boxes[k].y1; }));
     var toba = Object.keys(p).some(function(k){ return p[k].visible !== false && boxes[k] && tobaQ(p[k]); });
+    // セットを 直す 画面（st.sePlan）：塔婆エリアを 登録した 外柵は、塔婆柱が まだ 無くても 塔婆が 入った ときの 形で 見せる。塔婆柱 なしの 奥行は o.noT（v0.8.315）
+    var noT = null, plan = !toba && !!st.sePlan && !!(f.set.waku && f.set.waku.toba); if (plan) { var w0 = wakuOf(data, Object.assign({}, st, { sePlan:0 }), p, boxes); noT = w0 ? w0.D : null; toba = true; }
     var o = { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0), y:r1(y), front:nk.length ? p[nk[0]].name || '' : '', toba:toba, ext:toba ? null : { z0:r1(zb), z1:r1(z1), D:r1(z1 - zb) } };
     // 塔婆設置位置（v0.8.221・2026-12-10 本人「石塔設置と 同様に 塔婆設置位置を。塔婆が 無い 場合は 奥行を 0 に」）：fw.toba = { F:{k,f,o}, B:{k,f,o} }（前後 だけ）。
     //   塔婆が 無い（見える 塔婆の 石が ない）ときは 前＝後ろ（奥行 0）。石塔設置枠の 辺は '#toba' を 基準に できる（後ろ＝塔婆設置位置の 前 など）
     var tb = fw.toba, tz = null;
     if (tb && tb.F && tb.B && boxes[tb.F.k] && boxes[tb.B.k]) { var bF = boxes[tb.F.k], bB = boxes[tb.B.k], zF = (tb.F.f === 'b' ? bF.z0 : bF.z1) + (+tb.F.o || 0), zB = (tb.B.f === 'f' ? bB.z1 : bB.z0) - (+tb.B.o || 0);
-      var zF0 = zF; if (!toba) zF = zB; tz = { ez0:r1(Math.min(zB, zF0)), ez1:r1(Math.max(zB, zF0)), eD:r1(Math.abs(zF0 - zB)), x0:r1(X0), x1:r1(X1), z0:r1(Math.min(zB, zF)), z1:r1(Math.max(zB, zF)), D:r1(Math.abs(zF - zB)), on:toba, y:r1(y) }; }
+      var zF0 = zF; if (!toba) zF = zB; tz = { ez0:r1(Math.min(zB, zF0)), ez1:r1(Math.max(zB, zF0)), eD:r1(Math.abs(zF0 - zB)), x0:r1(X0), x1:r1(X1), z0:r1(Math.min(zB, zF)), z1:r1(Math.max(zB, zF)), D:r1(Math.abs(zF - zB)), on:toba, y:r1(y) }; if (plan) tz.plan = true; }
     var AT = areaOfK(st, 'areaT'); if (AT && toba) tz = { x0:AT.x0, x1:AT.x1, z0:AT.z0, z1:AT.z1, D:AT.D, on:true, y:r1(y), man:true };   // 手で 直した 塔婆エリアが 塔婆設置位置（v0.8.270 案 B 段 3「塔婆エリアを 1 つに」）
-    o.tz = tz;
+    o.tz = tz; if (plan) { o.plan = true; o.noT = noT; }
     return wakuRule(fw, o, p, boxes, toba, (X0 + X1) / 2, tz);
   }
   // ── 外柵の セットに 登録した 石塔設置枠の 条件（v0.8.187・2026-12-06 本人「前は 中仕切の 後ろから 前へ 30、後ろは 腰石の 前側、横は 最小 カロートの 外側・最大 腰石の 内側。

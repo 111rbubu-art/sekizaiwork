@@ -355,15 +355,25 @@ var KM = (function(){
     var T = areaOfK(st, 'areaT'), tv = data && (data.partsData.TOBA_VARIANTS || {})[st.sel && st.sel.toba];
     // 塔婆建の セット（v0.8.299 本人「塔婆エリアへ 自動で 設置」）：手の 塔婆エリアが 無くても 外柵の 塔婆設置位置（自動の 塔婆エリア）へ
     if (!T && tv && tv.set) { var wz = wakuOf(data, st, p, boxes), tz0 = wz && wz.tz; if (tz0 && tz0.D > 10) T = { x0:tz0.x0, x1:tz0.x1, z0:tz0.z0, z1:tz0.z1, D:tz0.D }; }
-    var tk = T ? Object.keys(boxes).filter(function(k){ return p[k].visible !== false && tobaQ(p[k]); }) : [];
+    var isT = function(k){ return p[k].visible !== false && (tobaQ(p[k]) || (tv && tv.set && p[k].kind === 'toba')); };   // 塔婆建の セットは 名前に 関係なく まるごと（v0.8.317）
+    // 塔婆建の セットを 直す 画面の「試す」（st.tobaTry＝エリアの 奥行）：今の 場所に その 奥行の エリアが ある ものと する
+    if (!T && +st.tobaTry > 0 && tv && tv.set) { var u = null; Object.keys(boxes).filter(isT).forEach(function(k){ var b = boxes[k]; u = u ? { x0:Math.min(u.x0, b.x0), x1:Math.max(u.x1, b.x1), z0:Math.min(u.z0, b.z0), z1:Math.max(u.z1, b.z1) } : { x0:b.x0, x1:b.x1, z0:b.z0, z1:b.z1 }; });
+      if (u) { var zc = (u.z0 + u.z1) / 2; T = { x0:u.x0, x1:u.x1, z0:r1(zc - st.tobaTry / 2), z1:r1(zc + st.tobaTry / 2), D:+st.tobaTry }; } }
+    var tk = T ? Object.keys(boxes).filter(isT) : [];
     // 塔婆建の セットの 塔婆柱は エリアの 奥行に 合わせて 120 まで 縮める（v0.8.299 本人「奥行 150 → 120 程度まで 自動変更」）。前後の 真ん中は そのまま（金具が 真ん中に 残る）
     if (tk.length && tv && tv.set) { var tz0b = Infinity, tz1b = -Infinity; tk.forEach(function(k){ tz0b = Math.min(tz0b, boxes[k].z0); tz1b = Math.max(tz1b, boxes[k].z1); });
-      var over = r1(tz1b - tz0b - T.D);
-      if (over > 0.5) tk.forEach(function(k){ var q = p[k]; if (q.kind !== 'toba' || kanaQ(q)) return; var s = Math.min(over, Math.max(0, q.d - TOBA_DMIN)); if (!(s > 0.05)) return;
-        var b = boxes[k]; boxes[k] = { x0:b.x0, y0:b.y0, z0:r1(b.z0 + s / 2), x1:b.x1, y1:b.y1, z1:r1(b.z1 - s / 2) }; p[k] = Object.assign({}, q, { d:r1(q.d - s), offZ:r1((q.offZ || 0) + s / 2), tobaFit:r1(-s) }); }); }
+      // 範囲は セットの 大きさの 範囲（S.range.D）。空欄＝最小 120・最大 今の 大きさ（伸ばさない）。最大を 入れると エリアの 奥行まで 伸ばす（v0.8.317・2026-12-22 本人「塔婆建てに エリアに 合わせ込む 自動調整が ありません」）
+      var over = r1(tz1b - tz0b - T.D), RD = (tv.set.range && tv.set.range.D) || {};
+      if (Math.abs(over) > 0.5) tk.forEach(function(k){ var q = p[k]; if (q.kind !== 'toba' || kanaQ(q)) return; var L = tobaLim(RD, q.d), s = over > 0 ? Math.min(over, Math.max(0, q.d - L.lo)) : -Math.min(-over, Math.max(0, L.hi - q.d)); if (!(Math.abs(s) > 0.05)) return;
+        var b = boxes[k]; boxes[k] = { x0:b.x0, y0:b.y0, z0:r1(b.z0 + s / 2), x1:b.x1, y1:b.y1, z1:r1(b.z1 - s / 2) }; var n = Object.assign({}, q, { d:r1(q.d - s), offZ:r1((q.offZ || 0) + s / 2), tobaFit:r1(-s) });
+        if (q.shape && q.shape.params && !(q.rot || q.tilt || q.roll)) n.shape = tobaHoles(setSize(clone(q.shape), n.w, n.d, n.h));   // 3D の 絵・図面も 縮めた 大きさに（前は 箱だけで 絵は 元の 奥行の まま）
+        p[k] = n; }); }
     if (tk.length) { var x0 = Infinity, x1 = -Infinity, z0 = Infinity; tk.forEach(function(k){ var b = boxes[k]; x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); z0 = Math.min(z0, b.z0); });
       // エリアの 後ろが 外柵の 石の 前の 面（例 腰石後）に そろう ときは 目地を あける（v0.8.270：自動の 塔婆エリア＝外柵の 塔婆設置位置を 直しても 塔婆柱が 6 mm 下がらない）
       var jb = Object.keys(boxes).some(function(k){ var c = boxes[k]; return p[k].visible !== false && p[k].grp === 'fence' && !tobaQ(p[k]) && !kanaQ(p[k]) && Math.abs(c.z1 - T.z0) < 1 && c.x1 > T.x0 && c.x0 < T.x1; }) ? jointOf(st).h : 0;
+      if (tv && tv.set) { var z1n = -Infinity; tk.forEach(function(k){ z1n = Math.max(z1n, boxes[k].z1); });
+        if (z1n - z0 > T.D + 0.5) ng.push('塔婆建：奥行 ' + r1(z1n - z0) + ' が 塔婆エリアの 奥行 ' + r1(T.D) + ' に 入らない（セットの 最小まで 縮めても）');
+        if (x1 - x0 > T.x1 - T.x0 + 0.5) ng.push('塔婆建：間口 ' + r1(x1 - x0) + ' が 塔婆エリアの 間口 ' + r1(T.x1 - T.x0) + ' に 入らない（短い 金具の セットに）'); }
       mv(tk, (T.x0 + T.x1) / 2 - (x0 + x1) / 2, T.z0 + jb - z0);
       // 塔婆建の セット：エリアの 下に 外柵の 石（腰石後 など）が あれば その 天端に のせる（無ければ セットの 高さの まま）
       if (tv && tv.set) { var yb = null, y0 = Infinity; tk.forEach(function(k){ y0 = Math.min(y0, boxes[k].y0); });
@@ -662,6 +672,9 @@ var KM = (function(){
   // 塔婆柱・塔婆立は 下の 面の 接着で 固定。横（左右・前後）の 目地は 見ない（v0.8.46 本人「下面は 有効、それ以外の 側面の 目地 6 mm は 対象外」）
   function kiseiQ(q){ var s = q && q.shape; return !!q && (BL_KISEI(q) || q.role === '香炉皿' || !!(s && s.kisei)); }   // 既製品（花立・香炉皿）
   var TOBA_DMIN = 120;   // 塔婆建の 塔婆柱を 縮める 下限（v0.8.299）
+  // 塔婆柱の 横の 面の 金具の 穴は 前後の 真ん中から 測る（金具の 幅 65＝±32.5 は 柱の 奥行が 変わっても 同じ）。割合で 縮めない
+  function tobaHoles(sh){ (sh.components || []).forEach(function(c){ var v = c.shape && c.shape.views, L = v && v.side && v.side.holes; (L || []).forEach(function(h){ if (!(h.fit && h.fit.x)) h.fit = Object.assign({}, h.fit, { x:'C' }); }); }); return sh; }
+  function tobaLim(R, d){ return { lo:Math.min(d, +(R && R.min) > 0 ? +R.min : TOBA_DMIN), hi:Math.max(d, +(R && R.max) > 0 ? +R.max : d) }; }   // d＝今の 奥行
   function tobaQ(q){ return !!q && /塔婆/.test(q.name || ''); }
   // 金具（L 金具など）は 目地の 対象外（石に じかに 付ける）。セットに 入れた 金具も（v0.8.94 本人「金具には 目地は 関係ありません」）
   function kanaQ(q){ var BL = typeof window !== 'undefined' && window.BL; if (BL && BL.isKana) return BL.isKana(q); var s = q && q.shape; return !!q && (!!q.kana || q.role === '金具' || !!(s && ((s.bolts && s.bolts.length) || s.role === '金具' || s.category === '金具')) || /金具/.test(q.name || '') || /金具/.test(s && s.name || '')); }   // 判定は buzai-lib.js の BL.isKana に 1 つ（v0.8.101）
@@ -1722,6 +1735,6 @@ var KM = (function(){
   }
 
   return { SHAKU:SHAKU, sai:sai, shapeSize:shapeSize, growOf:growOf, setSize:setSize, glOf:glOf, fixJoints:fixJoints, evalExpr:evalExpr, formula:formula, KINDS:KINDS, variants:variants, gather:gather, pos:pos,
-    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, areaOf:areaOf, areaOfK:areaOfK, jointOf:jointOf, addSets:addSets, normFit:normFit, towerExt:towerExt, towerExtSt:towerExtSt, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, nochkOf:nochkOf, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
+    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, areaOf:areaOf, areaOfK:areaOfK, tobaLim:tobaLim, jointOf:jointOf, addSets:addSets, normFit:normFit, towerExt:towerExt, towerExtSt:towerExtSt, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, nochkOf:nochkOf, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
 })();
 if (typeof module !== 'undefined') module.exports = KM;

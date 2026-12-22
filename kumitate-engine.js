@@ -1280,7 +1280,7 @@ var KM = (function(){
     //   塔婆が 無い（見える 塔婆の 石が ない）ときは 前＝後ろ（奥行 0）。石塔設置枠の 辺は '#toba' を 基準に できる（後ろ＝塔婆設置位置の 前 など）
     var tb = fw.toba, tz = null;
     if (tb && tb.F && tb.B && boxes[tb.F.k] && boxes[tb.B.k]) { var bF = boxes[tb.F.k], bB = boxes[tb.B.k], zF = (tb.F.f === 'b' ? bF.z0 : bF.z1) + (+tb.F.o || 0), zB = (tb.B.f === 'f' ? bB.z1 : bB.z0) - (+tb.B.o || 0);
-      if (!toba) zF = zB; tz = { x0:r1(X0), x1:r1(X1), z0:r1(Math.min(zB, zF)), z1:r1(Math.max(zB, zF)), D:r1(Math.abs(zF - zB)), on:toba, y:r1(y) }; }
+      var zF0 = zF; if (!toba) zF = zB; tz = { ez0:r1(Math.min(zB, zF0)), ez1:r1(Math.max(zB, zF0)), eD:r1(Math.abs(zF0 - zB)), x0:r1(X0), x1:r1(X1), z0:r1(Math.min(zB, zF)), z1:r1(Math.max(zB, zF)), D:r1(Math.abs(zF - zB)), on:toba, y:r1(y) }; }
     var AT = areaOfK(st, 'areaT'); if (AT && toba) tz = { x0:AT.x0, x1:AT.x1, z0:AT.z0, z1:AT.z1, D:AT.D, on:true, y:r1(y), man:true };   // 手で 直した 塔婆エリアが 塔婆設置位置（v0.8.270 案 B 段 3「塔婆エリアを 1 つに」）
     o.tz = tz;
     return wakuRule(fw, o, p, boxes, toba, (X0 + X1) / 2, tz);

@@ -302,7 +302,7 @@ var KM = (function(){
         var o0 = Math.min(sa.x + a0.w, sb.x + b0.w) - Math.max(sa.x, sb.x) > th && Math.min(sa.y + a0.h, sb.y + b0.h) - Math.max(sa.y, sb.y) > th && Math.min(sa.z + a0.d, sb.z + b0.d) - Math.max(sa.z, sb.z) > th;
         if (o0) {   // 図面で 重なって いた（差し込み）：図面より 深く 入った 分だけ 干渉（v0.8.144 本人「切出水鉢が 他の 石と 干渉しても エラーが でない」）
           var so = shapeOver(A, a, Bp, b);   // 形が 読める 組は 形どうしの 重なりで 見る（v0.8.146）
-          if (so) { if (so.x > th && so.y > th && so.z > th) { var sA = so.x <= so.z ? 'x' : 'z', sx = Math.round(so[sA] * 10) / 10;
+          if (so) { if (so.x > th && so.y > th && so.z > th) { var st1 = (a.y0 < b.y0 - 0.5 && a.y1 < b.y1 - 0.5) || (b.y0 < a.y0 - 0.5 && b.y1 < a.y1 - 0.5), sA = st1 && so.y < Math.min(so.x, so.z) ? 'y' : so.x <= so.z ? 'x' : 'z', sx = Math.round(so[sA] * 10) / 10;
               list.push({ a:ks[i], b:ks[j], nameA:A.name, nameB:Bp.name, ins:1, sh:1, A:sA, ex:sx, ox:Math.round(so.x), oy:Math.round(so.y), oz:Math.round(so.z), zone:zoneOf(solidBox(A, a), solidBox(Bp, b)) }); }
             continue; }
           var cx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), cy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0), cz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);

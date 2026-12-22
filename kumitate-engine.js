@@ -1288,7 +1288,8 @@ var KM = (function(){
     var nk = fs0.length ? fs0 : nm(/^中仕切/), z1 = nk.length ? Math.min.apply(null, nk.map(function(k){ return boxes[k].z0; })) + (fs0.length ? ov : jointOf(st).kakari) : fr.length ? Math.min.apply(null, fr.map(function(k){ return boxes[k].z0; })) : Z1, z1x = 0, y = Math.max.apply(null, bk.map(function(k){ return boxes[k].y1; }));
     var toba = Object.keys(p).some(function(k){ return p[k].visible !== false && boxes[k] && tobaQ(p[k]); });
     // セットを 直す 画面（st.sePlan）：塔婆エリアを 登録した 外柵は、塔婆柱が まだ 無くても 塔婆が 入った ときの 形で 見せる。塔婆柱 なしの 奥行は o.noT（v0.8.315）
-    var noT = null, plan = !toba && !!st.sePlan && !!(f.set.waku && f.set.waku.toba); if (plan) { var w0 = wakuOf(data, Object.assign({}, st, { sePlan:0 }), p, boxes); noT = w0 ? w0.D : null; toba = true; }
+    // お墓（st.tobaA＝1）も 同じ：塔婆柱を 入れる 前から セットの 塔婆エリアを とって おく（v0.8.316・2026-12-22 本人「モデリングでは 塔婆エリアを 読み込んで いません」）
+    var noT = null, plan = !toba && (!!st.sePlan || st.tobaA === 1) && !!(f.set.waku && f.set.waku.toba); if (plan) { var w0 = wakuOf(data, Object.assign({}, st, { sePlan:0, tobaA:0 }), p, boxes); noT = w0 ? w0.D : null; toba = true; }
     var o = { x0:r1(x0), x1:r1(x1), z0:r1(z0), z1:r1(z1), W:r1(x1 - x0), D:r1(z1 - z0), y:r1(y), front:nk.length ? p[nk[0]].name || '' : '', toba:toba, ext:toba ? null : { z0:r1(zb), z1:r1(z1), D:r1(z1 - zb) } };
     // 塔婆設置位置（v0.8.221・2026-12-10 本人「石塔設置と 同様に 塔婆設置位置を。塔婆が 無い 場合は 奥行を 0 に」）：fw.toba = { F:{k,f,o}, B:{k,f,o} }（前後 だけ）。
     //   塔婆が 無い（見える 塔婆の 石が ない）ときは 前＝後ろ（奥行 0）。石塔設置枠の 辺は '#toba' を 基準に できる（後ろ＝塔婆設置位置の 前 など）

@@ -340,6 +340,16 @@ var KM = (function(){
   // 拝石エリア（st.areaH）・塔婆建てエリア（st.areaT）（v0.8.248 本人「設置エリアに 拝石と 塔婆建てを 追加」案 A）：
   //   拝石＝左右の 真ん中・前を エリアの 前に そろえる、塔婆柱（塔婆の 石 ぜんぶ）＝左右の 真ん中・後ろを エリアの 後ろに そろえる。大きさは 変えない
   function areaOfK(st, f){ return areaOf({ area:st && st[f] }); }
+  // 外柵の セットに 登録した 拝石エリア（v0.8.314・2026-12-22 本人「他の エリアも 追加できる ように」）：S.waku.hai = { F:{k,f,o}, B:{k,f,o}, W }。
+  //   F＝前・B＝後ろ（塔婆エリアと 同じ 形・o は 枠が 広がる 向き）、W＝間口（空＝拝石の 幅の まま。左右は 外柵の 真ん中）。お墓で 手で 直した エリア（st.areaH）が 先
+  function setHai(st, data){ var f = data && data.partsData && (data.partsData.FENCE_VARIANTS || {})[st && st.sel && st.sel.fence], w = f && f.set && f.set.waku, h = w && w.hai; return h && h.F && h.B ? h : null; }
+  function haiOn(st, data){ return !!(areaOfK(st, 'areaH') || (st && st.__hai) || setHai(st, data)); }
+  function haiRect(h, p, boxes, hk){ if (!h) return null; var F = boxes[h.F.k], B = boxes[h.B.k]; if (!F || !B) return null;
+    var z1 = (h.F.f === 'b' ? F.z0 : F.z1) + (+h.F.o || 0), z0 = (h.B.f === 'f' ? B.z1 : B.z0) - (+h.B.o || 0); if (!(z1 - z0 > 10)) return null;
+    var X0 = Infinity, X1 = -Infinity; Object.keys(boxes).forEach(function(k){ var q = p[k]; if (!q || q.grp !== 'fence' || q.visible === false || kanaQ(q) || tobaQ(q)) return; X0 = Math.min(X0, boxes[k].x0); X1 = Math.max(X1, boxes[k].x1); });
+    if (!(X1 > X0)) return null; var cx = (X0 + X1) / 2, H = hk && boxes[hk], W = +h.W > 10 ? +h.W : H ? H.x1 - H.x0 : 0;
+    if (!W) { W = X1 - X0; Object.keys(boxes).forEach(function(k){ if (!/^腰石横/.test((p[k] || {}).name || '') || p[k].visible === false) return; var b = boxes[k]; W = Math.min(W, 2 * Math.min(Math.abs(b.x0 - cx), Math.abs(b.x1 - cx))); }); }
+    return { x0:r1(cx - W / 2), x1:r1(cx + W / 2), z0:r1(z0), z1:r1(z1), W:r1(W), D:r1(z1 - z0) }; }
   function areaSub(st, p, boxes, gaps, ng, data){
     var mv = function(ks, dx, dz){ ks.forEach(function(k){ var b = boxes[k]; boxes[k] = { x0:r1(b.x0 + dx), y0:b.y0, z0:r1(b.z0 + dz), x1:r1(b.x1 + dx), y1:b.y1, z1:r1(b.z1 + dz) }; }); };
     var T = areaOfK(st, 'areaT'), tv = data && (data.partsData.TOBA_VARIANTS || {})[st.sel && st.sel.toba];
@@ -360,7 +370,8 @@ var KM = (function(){
         Object.keys(boxes).forEach(function(k){ var c = boxes[k], q = p[k]; if (q.visible === false || q.grp !== 'fence' || tobaQ(q) || kanaQ(q)) return;
           if (c.x1 > T.x0 + 1 && c.x0 < T.x1 - 1 && c.z1 > T.z0 + 1 && c.z0 < T.z1 - 1) yb = Math.max(yb == null ? -Infinity : yb, c.y1); });
         if (yb != null && Math.abs(yb - y0) > 0.05) { var dy = r1(yb - y0); tk.forEach(function(k){ var c = boxes[k]; boxes[k] = Object.assign({}, c, { y0:r1(c.y0 + dy), y1:r1(c.y1 + dy) }); }); } } }
-    var H = areaOfK(st, 'areaH'), hk = H ? (gaps || []).map(function(g){ return g.hk; }).concat(Object.keys(boxes).filter(function(k){ return p[k].role === '拝石' || /拝石(?!台)/.test(p[k].name || ''); })).filter(function(k){ return k && boxes[k] && p[k].visible !== false; })[0] : null;   // 中仕切の 無い お墓も 名前・役目で
+    var H = areaOfK(st, 'areaH'), hS = H ? null : setHai(st, data), hk = H || hS ? (gaps || []).map(function(g){ return g.hk; }).concat(Object.keys(boxes).filter(function(k){ return p[k].role === '拝石' || /拝石(?!台)/.test(p[k].name || ''); })).filter(function(k){ return k && boxes[k] && p[k].visible !== false; })[0] : null;   // 中仕切の 無い お墓も 名前・役目で
+    if (hk && !H) { H = haiRect(hS, p, boxes, hk); if (!H) hk = null; }   // セットの 拝石エリア（v0.8.314）
     if (hk) {   // v0.8.251 本人「拝石エリアに 入れただけで 自動設置」：大きさも エリアの 間口・奥行に（高さは そのまま）
       var b = boxes[hk], sid = p[hk].setId || '';
       // v0.8.255〜256（2026-12-12 本人「拝石の 下に 香炉・香皿が ついて いる＝拝石と 同じ グループ。香炉だけ 例外に しないで」）：
@@ -425,6 +436,7 @@ var KM = (function(){
     o.site = { x0:r1(o.cx - o.W / 2), x1:r1(o.cx + o.W / 2), z0:r1(o.zb), z1:r1(o.zb + o.D) };
     return o; }
   function compute(data, st){
+    if (st && !st.__hai && setHai(st, data)) st = Object.assign({}, st, { __hai:1 });   // 外柵の セットの 拝石エリア（v0.8.314）
     var tin = towerIn(data, st); if (tin) st = Object.assign({}, st, { __tin:tin });
     if (!tin && !st.__pre && areaOf(st)) { var fA = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence]; if (fA && fA.set) { var aw = compute(data, Object.assign({}, st, { __pre:1, area:null })).waku, AA = areaOf(st);
       if (aw) st = Object.assign({}, st, { __ash:{ dx:r1((AA.x0 + AA.x1) / 2 - (aw.x0 + aw.x1) / 2), dz:r1(AA.z0 - aw.z0) } }); } }   // v0.8.241 外柵の 自動の 枠と 手の エリアの ずれ
@@ -474,7 +486,7 @@ var KM = (function(){
     followHost(st, p, p0, boxes);
     Object.keys(p).forEach(function(k){ p[k].nck = nochkOf(st.nochk, k, p[k]) ? 1 : 0; });
     var jerr = jointCheck(data, st, p, ng), waku = areaWaku(st, wakuOf(data, st, p, boxes)), A0 = areaOf(st), fen0 = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence];
-    return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), nochkM:st.nochk || {}, errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku, tsite:tin ? tin.site : A0 && !(fen0 && fen0.set) ? { x0:A0.x0, x1:A0.x1, z0:A0.z0, z1:A0.z1 } : null };
+    return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), nochkM:st.nochk || {}, errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku, haiS:setHai(st, data) ? haiRect(setHai(st, data), p, boxes, Object.keys(boxes).filter(function(k){ return p[k].visible !== false && (p[k].role === '拝石' || /^拝石(?!台)/.test(p[k].name || '')); })[0]) : null, tsite:tin ? tin.site : A0 && !(fen0 && fen0.set) ? { x0:A0.x0, x1:A0.x1, z0:A0.z0, z1:A0.z1 } : null };
   }
 
   // ── 既製品（ステンレス花立・香炉皿など）は 置いて ある 石に ついて 行く（v0.8.174 本人「花立や 香皿は 取り付けられて いる 石に 置いて いるので、石が 動いたら 自動的に 動く ように」）──
@@ -1142,7 +1154,7 @@ var KM = (function(){
   }
   // 拝石エリアが ある ときに 石塔の 合わせから 外す 石（拝石と その 子孫。v0.8.266 本人「石塔設置エリアの 奥行 920 なのに 芝台が 908」）：
   //   拝石は あとで 拝石エリアへ 移る（areaSub）。前は 拝石 込みの 外形で エリアに 合わせ、芝台が 伸びなかった
-  function haiOut(st, v, p){ var o = {}; if (!areaOfK(st, 'areaH') || !v || !v.parts) return o;
+  function haiOut(st, v, p){ var o = {}; if (!haiOn(st) || !v || !v.parts) return o;
     var P = function(k){ return (p && p[k]) || v.parts[k] || {}; }, hk = Object.keys(v.parts).filter(function(k){ var q = P(k); return q.role === '拝石' || /^拝石(?!台)/.test(q.name || ''); });
     if (!hk.length) return o; hk.forEach(function(k){ o[k] = 1; });
     var oyaOf = function(k){ return st.oya && Object.prototype.hasOwnProperty.call(st.oya, k) ? st.oya[k] : (P(k).oya || ''); };
@@ -1296,7 +1308,8 @@ var KM = (function(){
     var E = {}, has = false; Object.keys(WK_EDGE).forEach(function(k){ var e = fw.e && fw.e[k]; if (e && e.m && e.a && e.a.k) { E[k] = e; has = true; } });
     (fw.c || []).forEach(function(c){ if (!c || !WK_EDGE[c.e] || !c.a || !c.a.k) return; if ((c.w === 'notoba' && !toba) || (c.w === 'toba' && toba)) { E[c.e] = c; has = true; } });
     if (!has) return o;
-    function pos(ed, r){ var b = r.k === '#toba' ? tz : boxes[r.k]; if (!b || (r.k !== '#toba' && (!p[r.k] || p[r.k].visible === false))) return null; var g = +r.o || 0; if (r.k === '#toba' && ed === 'S') return null;
+    function pos(ed, r){ if (r.k === '#cx') return ed === 'S' ? Math.max(5, +r.o || 0) : null;   // 横：外柵の 真ん中から 片側 o mm（v0.8.314 エリアの カードの 間口）
+      var b = r.k === '#toba' ? tz : boxes[r.k]; if (!b || (r.k !== '#toba' && (!p[r.k] || p[r.k].visible === false))) return null; var g = +r.o || 0; if (r.k === '#toba' && ed === 'S') return null;
       if (ed === 'F') return (r.f === 'b' ? b.z0 : b.z1) + g;
       if (ed === 'B') return (r.f === 'f' ? b.z1 : b.z0) - g;
       var dl = Math.abs(b.x0 - cx), dr = Math.abs(b.x1 - cx), inn = Math.min(dl, dr), out = Math.max(dl, dr);
@@ -1315,7 +1328,7 @@ var KM = (function(){
   // 石塔の セットの 必要な 奥行（拝石・開口 込み）と 最小設置奥行（S.waku = { need, min }。無ければ 芝台の 奥行＋拝石（最小 開口＋かかり 30。セットの 拝石が 長ければ それ）、最小は 伸び縮みの 範囲から）
   function towerNeed(data, st, tk){
     var t = (data.partsData.TOWER_VARIANTS || {})[tk], ts = t && t.set; if (!ts || !ts.size) return null;
-    var w = ts.waku || {}, hA = !!areaOfK(st, 'areaH'), hai = 0, z0 = Infinity, z1 = -Infinity, x0 = Infinity, x1 = -Infinity, op = jointOf(st).open;
+    var w = ts.waku || {}, hA = haiOn(st, data), hai = 0, z0 = Infinity, z1 = -Infinity, x0 = Infinity, x1 = -Infinity, op = jointOf(st).open;
     Object.keys(t.parts || {}).forEach(function(k){ var q = t.parts[k], a = q.setAt; if (!a || (a.y || 0) > 0.5 || kanaQ(q)) return;
       x0 = Math.min(x0, a.x); x1 = Math.max(x1, a.x + q.w);
       if (/^拝石(?!台)/.test(q.name || '')) { if (!hA) hai = Math.max(hai, q.d); return; }   // 拝石エリアが ある ときは 拝石は そちらへ 入る ので 石塔設置枠の 奥行に 数えない（v0.8.253）

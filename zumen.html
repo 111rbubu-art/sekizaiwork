@@ -598,7 +598,7 @@ body.pdlist #pdList{display:block} body.pdlist .pdmain{display:none} body.pdlist
 <script src="buzai-lib.js?v=0.3.81"></script>
 <script src="zumen-km.js?v=0.9.233"></script>
 <script>
-var APP_VER = "v0.9.234";
+var APP_VER = "v0.9.235";
 document.getElementById('ver').textContent = APP_VER; document.getElementById('ver2').textContent = '石の 図面 ' + APP_VER;
 var PI = Math.PI;
 var KV = /[?&]kv=1/.test(location.search);   // モデリングの ダブルクリックで 開く 見る だけの 窓（v0.9.171）。自動保存・zumen.part を 書かない
@@ -1735,7 +1735,7 @@ var SNAPC = { v:-1, pts:[] };
 function snapPts(){
   if (SNAPC.v === VER) return SNAPC.pts;
   var o = [];
-  if (SK3) SK3.verts.forEach(function(q){ o.push({ p:P(q[0], q[1]), k:q[2] ? 'vtx' : 'vtxo', id:0 }); });   // モデルの 頂点（v0.9.233）
+  if (SK3) SK3.verts.forEach(function(q){ o.push({ p:P(q[0], q[1]), k:q[2] === 2 ? 'vtxk' : q[2] ? 'vtx' : 'vtxo', id:0 }); });   // モデルの 頂点（v0.9.233）
   D.ents.forEach(function(e){
     if (!visible(e)) return; var id = e.id;
     if (e.t === 'line') { o.push({ p:e.a, k:'end', id:id }, { p:e.b, k:'end', id:id }, { p:mulp(addp(e.a, e.b), .5), k:'mid', id:id }); }
@@ -1783,11 +1783,11 @@ function primX(p, q){
   [1, -1].forEach(function(sg){ var x = P(m.x - ex.y * h * sg, m.y + ex.x * h * sg); if (onPrimArc(p, x, 1e-6) && onPrimArc(q, x, 1e-6)) out.push(x); });
   return out;
 }
-var SNAP_NAME = { end:'端点', mid:'中点', cen:'中心', quad:'象限点', int:'交点', near:'近接点', vtx:'頂点', vtxo:'頂点（別の 面）' };
+var SNAP_NAME = { end:'端点', mid:'中点', cen:'中心', quad:'象限点', int:'交点', near:'近接点', vtx:'頂点', vtxo:'頂点（別の 面）', vtxk:'元の 角' };
 function findSnap(sx, sy){
   if (!S.snap) return null;
   var O = osn(), R = 12, best = null, bd = R, w = S2W(sx, sy), tol = R / V.s;
-  var pr = { vtx:-0.5, vtxo:2.1, end:0, int:0.5, cen:1, quad:1.2, mid:2 };
+  var pr = { vtx:-0.5, vtxk:-0.5, vtxo:2.1, end:0, int:0.5, cen:1, quad:1.2, mid:2 };
   snapPts().forEach(function(s){
     if (O[s.k] === false || (SNAP_SKIP && SNAP_SKIP.has(s.id))) return;
     var q = W2S(V, s.p), d = Math.hypot(q[0] - sx, q[1] - sy) + pr[s.k] * 1.5;
@@ -1812,7 +1812,7 @@ function findSnap(sx, sy){
 // スナップの 印（AutoCAD と 同じ 形）と 名前
 function drawSnapMark(c, s, k){
   c.save(); c.strokeStyle = '#e05a00'; c.lineWidth = 2; c.beginPath();
-  if (k === 'end' || k === 'vtx' || k === 'vtxo') c.rect(s[0] - 6, s[1] - 6, 12, 12);
+  if (k === 'end' || k === 'vtx' || k === 'vtxo' || k === 'vtxk') c.rect(s[0] - 6, s[1] - 6, 12, 12);
   else if (k === 'mid') { c.moveTo(s[0], s[1] - 7); c.lineTo(s[0] + 7, s[1] + 5); c.lineTo(s[0] - 7, s[1] + 5); c.closePath(); }
   else if (k === 'cen') c.arc(s[0], s[1], 6, 0, 2 * PI);
   else if (k === 'quad') { c.moveTo(s[0], s[1] - 7); c.lineTo(s[0] + 7, s[1]); c.lineTo(s[0], s[1] + 7); c.lineTo(s[0] - 7, s[1]); c.closePath(); }
@@ -5510,12 +5510,25 @@ function sk3Ref(P0){
         var g = function(q){ return Math.atan2(q.y - c.y, q.x - c.x); }, ccw = crs(sub(v[1], a), sub(v[2], v[1])) > 0; return Object.assign({ t:'arc', c:c, r:r, a0:g(ccw ? a : b), a1:g(ccw ? b : a) }, base); } } }
   return Object.assign({ t:'pl', closed:false, v:v.map(function(q){ return { x:q.x, y:q.y, b:0 }; }) }, base);
 }
+// R・面取りで 落ちた 角（v0.9.235）：面の 形の 線で、両どなりが まっすぐな 線の 円弧・短い 線 → 両どなりの 線を 延ばした 交わり（R を 取る 前の 角）を 吸い付く 点に。
+//   本人「不要な縦線が入っています」＝親柱の 角 R60 の 外を 囲む とき、角に 吸い付く 点が 無く 0.5 mm 外（121.499）を 押して いた → 足した 石の 横の 面が 0.5° 傾き、元の 面との 境に 縦線
+function sk3Corners(vs){
+  var E = D.ents.filter(function(e){ return e.sk3ref && (e.t === 'line' || e.t === 'arc'); }), at = function(e){ return e.t === 'line' ? [e.a, e.b] : sk3ArcEnds(e); }, out = [];
+  E.forEach(function(e){ var q = at(e), N = q.map(function(p){ return E.filter(function(o){ return o !== e && at(o).some(function(w){ return dist(w, p) < 0.05; }); }); });
+    if (N[0].length !== 1 || N[1].length !== 1 || N[0][0] === N[1][0] || N[0][0].t !== 'line' || N[1][0].t !== 'line') return;
+    var a = N[0][0], b = N[1][0], u = sub(a.b, a.a), w = sub(b.b, b.a), k = crs(u, w); if (Math.abs(k) < 0.05 * Math.hypot(u.x, u.y) * Math.hypot(w.x, w.y)) return;
+    var c = addp(a.a, mulp(u, crs(sub(b.a, a.a), w) / k)), L = dist(q[0], q[1]); if (dist(c, q[0]) > L * 1.5 || dist(c, q[1]) > L * 1.5) return;   // 遠くで 交わる もの（四角の 辺 など）は 角では ない
+    var fa = dist(a.a, q[0]) < dist(a.b, q[0]) ? a.b : a.a, fb = dist(b.a, q[1]) < dist(b.b, q[1]) ? b.b : b.a; if (dot(sub(c, q[0]), sub(q[0], fa)) <= 0 || dot(sub(c, q[1]), sub(q[1], fb)) <= 0) return;   // 線の 先へ 延ばした 所だけ
+    if (e.t === 'line') { var ed = sub(q[1], q[0]), t0 = sub(q[0], fa), t1 = sub(fb, q[1]); if (dot(ed, t0) < 0.17 * L * dist(q[0], fa) || dot(ed, t1) < 0.17 * L * dist(q[1], fb)) return; }   // 直角に 続く ふつうの 辺は 面取りでは ない
+    c = P(Math.round(c.x * 100) / 100, Math.round(c.y * 100) / 100); if (vs.concat(out).some(function(v){ return Math.hypot(v[0] - c.x, v[1] - c.y) < 0.05; })) return; out.push([c.x, c.y, 2]); });
+  return out; }
 function sk3Open(info, cb){
   if (SK3) return; ST.sel.clear(); ST.dsel.clear(); ST.selDim = null;
   SK3 = { D:D, U:UNDO, R:REDO, cb:cb, verts:info.verts || [], snap0:S.snap, ds:dsNow ? dsNow() : null, V:{ s:V.s, ox:V.ox, oy:V.oy } };
   D = { ents:[], dims:[], layers:{}, info:{ name:'スケッチ', to:'', stone:'', note:'' } };
   var LR = layerOf(SK3_REF); LR.aci = 8; LR.css = '#9aa3ad'; LR.gap = false; var LS = layerOf(SK3_LAY); LS.aci = 7; LS.css = '#000'; LS.gap = false; layerOf('作図'); var LC = layerOf(SK3_CN); LC.aci = 30; LC.css = '#e08a00'; LC.dash = 'd'; LC.gap = false;   // 補助線（v0.9.184・Fusion の コンストラクション）
   (info.outline || []).forEach(function(P){ if (P.length >= 2) { var e = sk3Ref(P); e.id = SEQ++; D.ents.push(e); } });
+  SK3.verts = SK3.verts.concat(sk3Corners(SK3.verts));   // R を 取る 前の 角（v0.9.235）
   (info.dims || []).forEach(function(d0){ var d = clone(d0); d.id = SEQ++; D.dims.push(d); });   // スケッチの 寸法（v0.9.154）
   if (info.en && info.en.length) info.en.forEach(function(k){ var e = k.t === 'line' ? { t:'line', a:P(k.a[0], k.a[1]), b:P(k.b[0], k.b[1]) } : k.t === 'arc' ? { t:'arc', c:P(k.c[0], k.c[1]), r:k.r, a0:k.a0, a1:k.a1 } : k.t === 'circle' ? { t:'circle', c:P(k.c[0], k.c[1]), r:k.r } :
       k.t === 'pl' ? { t:'pl', closed:!!k.closed, v:k.v.map(function(q){ return { x:q[0], y:q[1], b:q[2] || 0 }; }) } : null; if (!e) return; e.id = SEQ++; e.layer = k.cn ? SK3_CN : SK3_LAY; e.css = null; e.aci = 256; D.ents.push(e); });   // かいた 線 そのまま（v0.9.168・閉じて いない 線も）
@@ -5526,7 +5539,7 @@ function sk3Open(info, cb){
   SK3.split = document.body.classList.contains('d3s'); document.body.classList.add('sk3'); document.body.classList.remove('d3'); document.body.classList.remove('d3s'); document.body.classList.remove('d3a2');   // スケッチは 画面 いっぱい（並べる は 終わったら 戻す）
   renderLayers(); resize(); fit(); var cr = cv.getBoundingClientRect(); if (cr.height > 200) zoomAt(cr.width / 2, cr.height, (cr.height - 56) / cr.height);   // 上の 帯に 角が 隠れて 押せない ことが あった（v0.9.233）
   setTool('line'); changed();
-  setMsg('スケッチ：線・円弧・四角・円を かいて［✓ スケッチ 終了］（青い 点＝モデルの 頂点に 吸い付く・閉じなくて よい。押し出しで 囲まれた 所を 選ぶ）。Esc で 道具を やめる');
+  setMsg('スケッチ：線・円弧・四角・円を かいて［✓ スケッチ 終了］（青い 点＝モデルの 頂点・R の 前の 角に 吸い付く・閉じなくて よい。押し出しで 囲まれた 所を 選ぶ）。Esc で 道具を やめる');
 }
 function sk3Close(ok){
   if (!SK3) return; var loops = null, dims = null, en = null;

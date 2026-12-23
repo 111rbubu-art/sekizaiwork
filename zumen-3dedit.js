@@ -137,8 +137,25 @@ export function create(ctx){
         if (Math.abs(dot(d, F.n)) > 0.2) ok = false; else P.push([dot(d, F.x), dot(d, F.y)]); } if (ok) out.push(P); });
     return out;
   }
+  // モデルの 頂点（v0.9.233 本人「モデルの 頂点を スナップで 選択できる ように」）：立体の 辺の 端を スケッチの 面に まっすぐ 写す。[u, v, 面の 上なら 1]
+  // 外す もの：輪に なった 辺（円）の つなぎ目・細かい 線で できた 曲線の 途中の 点（8 mm より 短い 辺が 少しだけ 曲がって 続く 所）・別の 面の R の 始まりなど なめらかに 続く 所（多すぎて 面の 角や 中点を じゃま する）
+  function planeVerts(pl){
+    var I = info(); if (!I) return []; var F = plFrame(pl), M = {}, seam = {}, key = function(q){ return q.map(function(x){ return Math.round(x * 20); }).join(','); };
+    I.shape.edges.forEach(function(e){
+      var at = function(t){ var q = e.pointAt(t), a = [q.x, q.y, q.z]; try { q.delete && q.delete(); } catch (er) {} return a; }, a = at(0), b = at(1), L; try { L = e.length; } catch (er) { L = Infinity; }
+      if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 0.01) { seam[key(a)] = 1; return; }
+      [[a, at(0.02)], [b, at(0.98)]].forEach(function(x){ var d = [0, 1, 2].map(function(k){ return x[1][k] - x[0][k]; }), n = Math.hypot(d[0], d[1], d[2]) || 1, k = key(x[0]); (M[k] = M[k] || { p:x[0], ds:[] }).ds.push({ d:d.map(function(v){ return v / n; }), L:L }); }); });
+    var out = [], seen = {};
+    Object.keys(M).forEach(function(k){ if (seam[k]) return; var m = M[k], ds = m.ds;
+      var r = [0, 1, 2].map(function(x){ return m.p[x] - F.o[x]; }), u = dot(r, F.x), v = dot(r, F.y), on = Math.abs(dot(r, F.n)) <= 0.2 ? 1 : 0, uk = Math.round(u * 20) + ',' + Math.round(v * 20);
+      if (!on && ds.filter(function(x){ return x.L < 8; }).length > 1) return;   // 別の 面の 細かい 飾り
+      for (var i = 0; i < ds.length; i++) for (var j = i + 1; j < ds.length; j++) { var c = -dot(ds[i].d, ds[j].d); if (c > 0.966 && (!on || ds[i].L < 8 && ds[j].L < 8 && c < 0.99993)) return; }
+      if (seen[uk]) { if (on && !seen[uk][2]) { seen[uk][0] = u; seen[uk][1] = v; seen[uk][2] = 1; } return; }
+      out.push(seen[uk] = [u, v, on]); });
+    return out;
+  }
   function faceName(n){ var a = [[2, 1, '上の 面'], [2, -1, '下の 面'], [1, -1, '正面'], [1, 1, '背面'], [0, 1, '右の 面'], [0, -1, '左の 面']]; for (var i = 0; i < a.length; i++) if (n[a[i][0]] * a[i][1] > 0.999) return a[i][2]; return '斜めの 面'; }
-  function sketchOf(pl, loops, title, cb, dims, en){ ctx.sketch({ title:title, outline:planeOutline(pl), loops:(loops || []).map(function(k){ return evSk(k); }), dims:dims || [], en:en || null }, cb); }
+  function sketchOf(pl, loops, title, cb, dims, en){ ctx.sketch({ title:title, outline:planeOutline(pl), verts:planeVerts(pl), loops:(loops || []).map(function(k){ return evSk(k); }), dims:dims || [], en:en || null }, cb); }
   // 面の 外形を スケッチに 残す（囲まれた 所を 作る 線・v0.9.168）：0.01 mm に まるめ、同じ 所に 続く 点は 1 つ
   function olOf(pl){ var r2 = function(x){ return Math.round(x * 100) / 100; }; return planeOutline(pl).map(function(P){ var o = []; P.forEach(function(q){ var a = [r2(q[0]), r2(q[1])], b = o[o.length - 1]; if (!b || Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.01) o.push(a); }); return o; }).filter(function(P){ return P.length > 1; }); }   // dims＝スケッチの 寸法（v0.9.154・op.skd）
   function evSk(k){ if (k.k === 'circ') return { k:'circ', c:[ev(k.c[0]), ev(k.c[1])], r:ev(k.r), hole:k.hole };

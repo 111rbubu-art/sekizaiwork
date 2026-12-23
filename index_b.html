@@ -24405,7 +24405,8 @@ function _kkNewVis(){
    左＝お客様（開いた・最後まで見た・回答）、右＝店（確認ページを作った・直した・送った メッセージ）。上から 古い 順。
    送った 記録は FileJson.smsLog（kind ask＝確認ページの 案内／done＝回答への 返信）。回答の あとに done が 無ければ「返信まだ」 */
 var _KT_AV='width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;flex:none';
-var KT_VIA={ api:'📱 SMS', web:'📱 SMS', line:'💬 LINE', mail:'✉ メール' };
+var KT_VIA={ api:'📱 SMS', web:'📱 SMS', line:'💬 LINE', mail:'✉ メール', post:'📮 郵送', hand:'📄 書面 手渡し', tel:'📞 電話', other:'✳️ その他' };
+function _ktViaName(v){ return KT_VIA[v]||KT_VIA.web; }
 function _ktReplied(d, x){
   var a=x.answer||{}, at=String(a.at||x.answeredAt||'');
   return _smsRowLog(d, x.token).filter(function(e){ return e.kind==='done' && String(e.at)>=at.replace('T',' ').substring(0,16); }).slice(-1)[0] || null;
@@ -24422,6 +24423,69 @@ function _ktBubble(side, at, inner, opt){
 function _ktTag(txt, bg, c){ return '<span style="display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 8px;margin-right:6px;background:'+bg+';color:'+c+'">'+txt+'</span>'; }
 function _ktDay(s){ var m=String(s||'').match(/(\d{4})-(\d{2})-(\d{2})/); if(!m) return ''; var dt=new Date(+m[1], +m[2]-1, +m[3]); return (+m[2])+'/'+(+m[3])+'（'+'日月火水木金土'[dt.getDay()]+'）'; }
 function _ktToggle(id){ var e=document.getElementById(id); if(!e) return; var op=e.style.display==='none'; e.style.display=op?'':'none'; var m=document.getElementById(id+'-m'); if(m) m.textContent=op?'▲ 閉じる':'▼ 送った 文'; }
+/* 送付手段の 自己申告（v1.9.772。本人「何で送ったかを…LineやEメール、書面で送って返信はWebのこともあり、自己申告制でいいので、送付手段を登録できるように」）。
+   SMS の API で 送った 分は 自動。それ以外は 作った 吹き出しの 下の ボタンを 押し、日時（とメモ）を 確かめて 記録 → FileJson.smsLog に {self:1, via, memo}。
+   手で 残した 記録（API の id が 無い もの）は［✏️ 直す］で 直す・消す */
+var KT_SELF=['line','mail','web','post','hand','tel','other'];
+var _kts={};
+function _ktSentAsk(d, x, live){
+  var has=_smsRowLog(d, x.token).some(function(e){ return e.kind!=='done'; }), t=_gaichuEsc(x.token);
+  if(has || !live) return '<div style="margin-top:8px;text-align:right"><button onclick="event.stopPropagation();_ktSentOpen(\''+t+'\',\'ask\')" style="font-size:12px;border:none;background:none;color:#1a5a9a;cursor:pointer;font-family:inherit;padding:2px 0">'+(has?'＋ ほかの 手段でも 送った':'＋ 送付手段を 記録')+'</button></div>';
+  return '<div style="margin-top:9px;padding-top:8px;border-top:1px dashed #b9d2ea"><div style="font-size:12.5px;font-weight:700;color:#8a5200;margin-bottom:6px">何で 送りましたか？</div><div style="display:flex;gap:6px;flex-wrap:wrap">'+
+    KT_SELF.map(function(v){ return '<button onclick="event.stopPropagation();_ktSentOpen(\''+t+'\',\'ask\',\''+v+'\')" style="'+_KK_BTN+'#e0b070;background:#fff;color:#334;padding:6px 10px">'+KT_VIA[v]+'</button>'; }).join('')+'</div></div>';
+}
+/* at が あれば その 記録を 直す */
+function _ktSentOpen(token, kind, via, at){
+  var d=currentItem, x=_kkRow(token); if(!d || !x) return;
+  var old=at ? _smsLog(d).filter(function(e){ return !e.id && e.token===token && e.at===at && String(e.via||'')===via; })[0] : null;
+  if(at && !old){ showSaveToast(false,'記録が 見つかりません'); return; }
+  /* 日時の はじめの 値：お客様が もう 開いた・回答した ページの 案内は 作った とき、ほかは 今 */
+  var acted=x.status==='answered' || _kkLogFirst(x,'open');
+  var def=old ? old.at : (kind==='ask' && acted && x.created) ? x.created : _smsNow();
+  _kts={ d:d, token:token, kind:kind, via:via||'', old:old };
+  var ip=_SMS_IN;
+  _smsWin(old ? '✏️ 送付の 記録を 直す' : kind==='done' ? '✅ 返信した 記録' : '✅ 送った 記録',
+    '<label style="'+_SMS_LB+';margin-top:0">手段</label><div id="kts-via" style="display:flex;gap:6px;flex-wrap:wrap"></div>'+
+    '<label style="'+_SMS_LB+'">日時</label><input id="kts-at" type="datetime-local" value="'+_gaichuEsc(String(def).replace(' ','T').substring(0,16))+'" style="'+ip+';width:220px">'+
+    '<label style="'+_SMS_LB+'">メモ（なくても よい）</label><input id="kts-memo" value="'+_gaichuEsc((old&&old.memo)||'')+'" style="'+ip+'">'+
+    '<div id="kts-err" style="display:none;margin-top:10px;font-size:13px;background:#fdecea;color:#b3261e;border-radius:8px;padding:6px 10px"></div>'+
+    '<div style="display:flex;gap:8px;margin-top:16px;align-items:center">'+(old?'<button onclick="_ktSentDel()" style="'+_KK_BTN+'#e0b4ad;background:#fff;color:#c0392b">🗑 この 記録を 消す</button>':'')+
+      '<button id="kts-save" onclick="_ktSentSave()" style="margin-left:auto;font-size:14px;font-weight:700;padding:10px 22px;border-radius:9px;border:none;background:#1a5a9a;color:#fff;cursor:pointer;font-family:inherit">記録する</button></div>');
+  _ktSentVia(_kts.via);
+}
+function _ktSentVia(v){
+  _kts.via=v; var el=document.getElementById('kts-via'); if(!el) return;
+  el.innerHTML=KT_SELF.map(function(k){ var on=k===v; return '<button onclick="_ktSentVia(\''+k+'\')" style="'+_KK_BTN+(on?'#1a5a9a;background:#1a5a9a;color:#fff;font-weight:700':'#ccd2dc;background:#fff;color:#334')+'">'+KT_VIA[k]+'</button>'; }).join('');
+}
+function _ktSentErr(t){ var e=document.getElementById('kts-err'); if(e){ e.textContent=t; e.style.display=t?'':'none'; } var b=document.getElementById('kts-save'); if(b) b.disabled=false; }
+function _ktSentSave(){
+  var k=_kts, x=_kkRow(k.token)||{}, at=String((document.getElementById('kts-at')||{}).value||'').replace('T',' ');
+  if(!k.via) return _ktSentErr('手段を 選んで ください');
+  if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(at)) return _ktSentErr('日時を 入れて ください');
+  at=at.substring(0,16);
+  if(at>_smsNow().substring(0,16)) return _ktSentErr('先の 日時は 入れられません');
+  var mn=k.kind==='done' ? ((x.answer||{}).at||x.answeredAt||'') : (x.created||''); mn=String(mn).replace('T',' ').substring(0,16);
+  if(mn && at<mn) return _ktSentErr((k.kind==='done'?'回答が 届いた ':'確認ページを 作った ')+_kkMDHM(mn)+' より 前です');
+  var e={}; Object.keys(k.old||{}).forEach(function(p){ e[p]=k.old[p]; });
+  if(!k.old){ e.self=1; e.to=''; } else if(k.old.via!==k.via) e.to='';
+  e.kind=k.kind; e.token=k.token; e.via=k.via; e.memo=String((document.getElementById('kts-memo')||{}).value||'').trim();
+  /* 秒：同じ 分の 中で 作成・回答の あとに 並ぶ ように */
+  e.at=(k.old && String(k.old.at).substring(0,16)===at) ? k.old.at : at+':59';
+  _ktSentPut(e, k.kind==='done'?'返信の 記録を 残しました':'送付の 記録を 残しました');
+}
+function _ktSentDel(){ if(confirm('この 送付の 記録を 消しますか？')) _ktSentPut(null, '記録を 消しました'); }
+function _ktSentPut(e, msg){
+  var k=_kts, d=k.d, b=document.getElementById('kts-save'); if(!d || currentItem!==d) return;
+  if(b) b.disabled=true;
+  var o=_choFj(d), log=_smsLog(d).slice(), i=-1;
+  if(k.old){ log.forEach(function(r, n){ if(i<0 && !r.id && r.token===k.token && r.at===k.old.at && r.via===k.old.via && r.kind===k.old.kind) i=n; }); if(i<0) return _ktSentErr('記録が 見つかりません'); log.splice(i,1); }
+  if(e) log.push(e);
+  o.smsLog=log.sort(function(p,q){ return String(p.at).localeCompare(String(q.at)); }).slice(-50);
+  _choFjPatch(d, o).then(function(){
+    showSaveToast(true, msg); if(currentItem!==d) return;
+    _smsClose(); try { _kkRenderRows(_kkState.rows); _kkMarkListAns(); _detKkFill(d); } catch(er){}
+  }).catch(function(er){ _ktSentErr('記録を 保存できませんでした: '+((er&&er.message)||er)); });
+}
 function _kkRenderRows(rows){
   var el=document.getElementById('kk-rows'); if(!el) return;
   _kkNewVis();
@@ -24453,7 +24517,7 @@ function _kkRenderRows(rows){
     if(x.status!=='answered') b+=btn('_kkDetail(\''+t+'\')','🕘 記録を見る','#ccd2dc;background:#fff;color:#334');
     if((x.status==='open' || x.status==='expired' || x.status==='locked') && _kkGuestLog(x)) b+=btn('_kkClearLog(\''+t+'\')','🧹 記録を消す','#ccd2dc;background:#fff;color:#6b7280','店で 試しに 開いた 記録を 消して「まだ 開いていない」に 戻す（お客様が 見たか 分かる ように）');
     b+=btn('_kkDelete(\''+t+'\')','🗑','#e0b4ad;background:#fff;color:#c0392b','さくらから消す');
-    h+='<div style="'+BR+'">'+b+'</div>'+(x.status!=='answered'?'<div id="kk-det-'+t+'"></div>':'');
+    h+='<div style="'+BR+'">'+b+'</div>'+_ktSentAsk(d, x, live)+(x.status!=='answered'?'<div id="kk-det-'+t+'"></div>':'');
     add(cAt,'shop', _ktBubble('shop', cAt, h, { id:'kt-row-'+t, style:(live && x.status==='open')?'width:560px;':'' }));
     log.forEach(function(e){ if(e.ev==='update') add(e.at,'shop', _ktBubble('shop', e.at, '✏️ 確認ページを 直しました（URL は そのまま）')); });
     /* お客様：開いた・最後まで 見た */
@@ -24466,7 +24530,7 @@ function _kkRenderRows(rows){
       var RT={ ok:['承諾','#e8f6ee','#1a7a3a'], ng:['訂正あり','#fff4e5','#b45309'], grave_ng:['お墓が違う','#fdecea','#b3261e'] }[res]||['回答','#eef1f5','#334'];
       var rp=_ktReplied(d, x);
       var q=function(k,v){ return v ? '<div style="background:#faf8ff;border-left:3px solid '+RT[2]+';border-radius:6px;padding:5px 9px;margin-top:6px;font-size:13px;color:#334;white-space:pre-wrap;word-break:break-all"><span style="color:#6b7280;font-size:12px">'+k+'</span>　'+_gaichuEsc(v)+'</div>' : ''; };
-      var ah=_ktTag(RT[0],RT[1],RT[2])+'回答が 届きました'+(a.who?'（'+_gaichuEsc(a.who)+' 様）':'')+
+      var ah=_ktTag(RT[0],RT[1],RT[2])+'🌐 Web で 回答が 届きました'+(a.who?'（'+_gaichuEsc(a.who)+' 様）':'')+
         q('場所',a.placeFix)+q('文字',a.fix)+(a.callMe?q('電話','当店から 電話してほしい'):'')+(a.nok==='fix'?q('納骨',a.nokFix||'変更あり'):'');
       var ab=btn('_kkDetail(\''+t+'\')','📄 回答を見る','#ccd2dc;background:#fff;color:#334')+
         btn('_kkReport(\''+t+'\',this)','📄 報告書PDF','#9cc3ea;background:#f2f8fe;color:#1a5a9a','回答報告書（PDF）を 作り直して 提出資料 に 保存');
@@ -24474,17 +24538,19 @@ function _kkRenderRows(rows){
       ah+='<div style="'+BR+'">'+ab+'</div><div id="kk-det-'+t+'"></div>';
       ah+='<div style="'+BR+';border-top:1px dashed #e0dcef;padding-top:8px">'+
         (rp ? btn('_kkNoticeOpen(\''+t+'\')','↩ もう一度 返信','#ccd2dc;background:#fff;color:#6b7280')+'<span style="font-size:12.5px;color:#1a7a3a;font-weight:700">✓ 返信済 '+_gaichuEsc(_kkMDHM(rp.at).replace(/ .*/,''))+'</span>'
-            : btn('_kkNoticeOpen(\''+t+'\')','↩ 返信する','#c0392b;background:#c0392b;color:#fff;font-weight:700','回答への 返事を SMS・LINE・メールで 送る（人が 送る）')+'<span style="font-size:12.5px;color:#c0392b;font-weight:700">返信 まだ</span>')+'</div>';
+            : btn('_kkNoticeOpen(\''+t+'\')','↩ 返信する','#c0392b;background:#c0392b;color:#fff;font-weight:700','回答への 返事を SMS・LINE・メールで 送る（人が 送る）')+btn('_ktSentOpen(\''+t+'\',\'done\')','✅ 返信した と 記録','#1a7a3a;background:#f1fbf5;color:#1a7a3a','電話・郵送 などで もう 返信した とき')+'<span style="font-size:12.5px;color:#c0392b;font-weight:700">返信 まだ</span>')+'</div>';
       add(aAt,'cu', _ktBubble('cu', aAt, ah, { style:rp?'':'border:2px solid #c0392b;' }));
       if(!rp && live) unreplied=x;
     }
     if(x.status==='expired') add(x.expires,'mid','<div style="text-align:center;margin:8px 0"><span style="font-size:12px;color:#6b7280;background:#eceff3;border-radius:10px;padding:2px 10px">⌛ '+_gaichuEsc(rev)+' の 期限が 切れました</span></div>');
     /* 店：送った メッセージ（押すと 送った 文） */
     _smsRowLog(d, x.token).forEach(function(e, i){
-      var id='kt-m-'+t+'-'+i, via=KT_VIA[e.via]||'📱 SMS';
+      var id='kt-m-'+t+'-'+i, via=_ktViaName(e.via);
+      var ed=e.id ? '' : '<button onclick="event.stopPropagation();_ktSentOpen(\''+t+'\',\''+(e.kind==='done'?'done':'ask')+'\',\''+_gaichuEsc(e.via||'')+'\',\''+_gaichuEsc(e.at||'')+'\')" title="記録を 直す・消す" style="margin-left:8px;font-size:12px;padding:1px 8px;border-radius:7px;border:1px solid #ccd2dc;background:#fff;color:#6b7280;cursor:pointer;font-family:inherit">✏️ 直す</button>';
+      if(e.self){ add(e.at,'shop', _ktBubble('shop', e.at, via+' で '+(e.kind==='done'?'返信しました':'送りました')+ed+(e.memo?'<div style="font-size:12.5px;color:#4a5160;margin-top:3px;white-space:pre-wrap;word-break:break-all">'+_gaichuEsc(e.memo)+'</div>':''))); return; }
       var to=e.to ? (e.via==='mail' ? e.to : _smsFmt(e.to).replace(/^(\d{3})-\d{4}-/,'$1-****-')) : (e.toTail ? '****-'+String(e.toTail).slice(-4) : '');
       var hh=via+' で '+(e.kind==='done'?'返信しました':'送りました')+(to?'　<span style="color:#6b7280;font-size:12.5px">'+_gaichuEsc(to)+'</span>':'')+_gaichuEsc(_smsMarkTxt(e))+
-        ' <span id="'+id+'-m" style="font-size:12px;color:#1a5a9a;white-space:nowrap">▼ 送った 文</span>'+
+        ' <span id="'+id+'-m" style="font-size:12px;color:#1a5a9a;white-space:nowrap">▼ 送った 文</span>'+ed+
         '<div id="'+id+'" style="display:none;background:#fff;border-radius:8px;padding:7px 9px;margin-top:6px;font-size:12.5px;color:#334;white-space:pre-wrap;word-break:break-all">'+(e.body?_gaichuEsc(e.body):'<span style="color:#8a94a6">（文の 記録は ありません）</span>')+'</div>';
       add(e.at,'shop', _ktBubble('shop', e.at, hh, { click:'_ktToggle(\''+id+'\')' }));
     });
@@ -25654,11 +25720,10 @@ function _knDraw(){
   var body=_kn.bodies[ch]!=null ? _kn.bodies[ch] : _knBody(ch);
   var ask=_kn.kind==='ask';
   var last=_smsRowLog(d,_kn.token).filter(function(e){ return e.kind===(ask?'ask':'done'); }).slice(-1)[0];
-  var VIA={ api:'SMS', web:'SMS', line:'LINE', mail:'メール' };
   var tab=function(k){ return '<button onclick="_knTab(\''+k+'\')" style="flex:1;font-size:14px;font-weight:700;padding:9px;border-radius:9px;cursor:pointer;font-family:inherit;border:1px solid '+(k===ch?'#1a5a9a;background:#1a5a9a;color:#fff':'#ccd2dc;background:#fff;color:#6b7280')+'">'+KN_CH[k]+'</button>'; };
   var tel=_smsMobile(d['_x96fb__x8a71__x756a__x53f7_'])||_kn.tel;
   var h=ask ? '' : '<div style="font-size:13px;font-weight:700;background:'+RC[0]+';color:'+RC[1]+';border-radius:8px;padding:6px 10px">回答：'+_gaichuEsc(KK_RES[res]||res)+(_kn.at?'（'+_gaichuEsc(_kkMDHM(_kn.at))+(_kn.who?'　'+_gaichuEsc(_kn.who)+' 様':'')+'）':'')+'</div>';
-  h+=(last ? '<div style="font-size:12.5px;background:#fff8e6;color:#8a5200;border-radius:8px;padding:6px 10px;margin-top:6px">'+_gaichuEsc(_kkMDHM(last.at))+' に '+(VIA[last.via]||'SMS')+' で 送った 記録が あります</div>' : '')+
+  h+=(last ? '<div style="font-size:12.5px;background:#fff8e6;color:#8a5200;border-radius:8px;padding:6px 10px;margin-top:6px">'+_gaichuEsc(_kkMDHM(last.at))+' に '+_gaichuEsc(_ktViaName(last.via).replace(/^\S+\s/,''))+' で 送った 記録が あります</div>' : '')+
     '<div style="display:flex;gap:6px;margin-top:10px">'+tab('sms')+tab('line')+tab('mail')+'</div>';
   if(ch==='sms'){
     h+='<label style="'+_SMS_LB+'">送り先（携帯）</label><input id="sms-to" inputmode="tel" value="'+_gaichuEsc(_smsFmt(tel))+'" placeholder="090-1234-5678" oninput="_smsCheck()" style="'+_SMS_IN+';width:220px;font-family:monospace"><span id="sms-to-ng" style="font-size:12px;color:#c0392b;margin-left:8px"></span>';
@@ -39427,8 +39492,8 @@ function _detKkFill(d){
       if(x) all=all.filter(function(e){ return !e.token || e.token===x.token; });
       all.sort(function(a,b){ return String(a.at).localeCompare(String(b.at)); });
       var s=all.slice(-1)[0], h='';
-      if(s) h+='<div>📱 SMS '+(s.kind==='done'?'受取 ':'')+_kkMDHM(s.at)+_smsMarkTxt(s).replace('・URL を 開いた','・開いた')+'</div>';
-      else if(x) h+='<div style="color:#8a94a6">📱 SMS まだ</div>';
+      if(s) h+='<div>'+_gaichuEsc(_ktViaName(s.via))+' '+(s.kind==='done'?'返信 ':'')+_kkMDHM(s.at)+_smsMarkTxt(s).replace('・URL を 開いた','・開いた')+'</div>';
+      else if(x) h+='<div style="color:#8a94a6">✉ 送付 まだ</div>';
       if(x){
         var w = x.status==='answered' ? ('回答 '+({ok:'承諾',ng:'訂正あり',grave_ng:'お墓が違う'}[x.result]||'あり')+' '+_kkMDHM(x.answeredAt)+(x.imported?'・取込済':''))
               : x.status==='expired' ? '期限切れ'

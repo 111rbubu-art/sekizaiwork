@@ -79,7 +79,7 @@ details{border:1px solid #d5dbe6;border-radius:10px;padding:0 12px;margin:10px 0
 <input type="file" id="fl" accept="image/*" hidden>
 <script>
 "use strict";
-var APP_VER = "v1.6";
+var APP_VER = "v1.7";
 /* 座標（mm）：x＝左から右、y＝上（腰石の天端が 0、羽目のない お墓も同じ）、z＝手前から奥。
    カメラ C＝[焦点距離(px), 左右の向き, 上下の向き, かたむき, x, y, z] */
 var KINDS = ["白御影石", "黒御影石", "白河石", "大谷石", "コンクリート"];
@@ -95,7 +95,7 @@ var S = fresh();
 function fresh() {
   var sp = FROM.spec || {}, kd = function (n, d) { var i = KINDS.indexOf(n); return i < 0 ? d : i; };
   return { v: 1, step: 0, W: sp.W || 0, D: sp.D || 0, hame: true, dan: 1, ushiro: false, iri: true, inset: 15,
-    cal: null, sec: null, secOff: {}, inner: 0, inOv: false, kw: 0, kha: 0, kF: kd(sp.kFence, 2), k1: 3, kT: kd(sp.kTower, 0), parts: null, cur: -1, extra: [], runs: [] };
+    cal: null, sec: null, secOff: {}, inner: 0, inOv: false, kw: 0, kha: 0, kF: kd(sp.kFence, 2), k1: 3, kT: kd(sp.kTower, 0), parts: null, cur: -1, extra: [], jari: true, jt: 0, runs: [] };
 }
 
 /* ---------- 計算 ---------- */
@@ -684,11 +684,37 @@ function items() {
   return L;
 }
 function sum(L) { var t = KINDS.map(function () { return 0; }); L.forEach(function (x) { if (x.how !== "未") t[x.k] += x.v / 1e9; }); return t; }
+/* 砂利の面積（mm²）：腰石の内のり − 砂利の上に立つ石の下（重なりは 1 回だけ引く。腰石の上の石・ほかの石に載る石は 引かない） */
+function jariArea() {
+  var F = fence(), x0 = F.w2, x1 = S.W - F.w2, z0 = F.fd, z1 = S.D - F.w2, R = [], nm = [];
+  (S.parts || []).forEach(function (p) {
+    if (!p.on || !p.how || !(p.base === 1 || /^階段/.test(p.n))) return;
+    var n0 = R.length;
+    [p.x].concat(p.two ? [x2of(p)] : []).forEach(function (x) {
+      var a = Math.max(x0, x), b = Math.min(x1, x + p.w), c = Math.max(z0, p.z), d = Math.min(z1, p.z + p.d);
+      if (b > a && d > c) R.push([a, b, c, d]);
+    });
+    if (R.length > n0) nm.push(p.n);
+  });
+  function uq(i) { return R.reduce(function (o, q) { return o.concat([q[i], q[i + 1]]); }, []).sort(function (a, b) { return a - b; }); }
+  var X = uq(0), Z = uq(2), s = 0;
+  for (var i = 1; i < X.length; i++) for (var j = 1; j < Z.length; j++) { var mx = (X[i] + X[i - 1]) / 2, mz = (Z[j] + Z[j - 1]) / 2; if (R.some(function (q) { return q[0] < mx && mx < q[1] && q[2] < mz && mz < q[3]; })) s += (X[i] - X[i - 1]) * (Z[j] - Z[j - 1]); }
+  var w = Math.max(0, x1 - x0), d = Math.max(0, z1 - z0);
+  return { w: w, d: d, all: w * d, st: s, a: Math.max(0, w * d - s), nm: nm };
+}
 function result(k) {
   var L = items(), t = sum(L), all = t.reduce(function (a, b) { return a + b; }, 0), mi = L.filter(function (x) { return x.how === "未"; });
   var od = oddList(); if (od.length) k.push(el("div", { className: "warn", id: "odd", textContent: "この結果は使えません。点の場所が合っていないようです。2 / 5 の黄色い箱から見直してください。　" + od.join("、") }));
   k.push(el("h2", { textContent: "石の種類ごとの体積" }), el("table", { id: "tk" }, [el("tr", {}, ["種類", "m³", "才"].map(function (h) { return el("th", { textContent: h }); }))].concat(t.map(function (v, i) { return v > 0 ? el("tr", {}, [KINDS[i], v.toFixed(2), (v / SAI).toFixed(1)].map(function (x) { return el("td", { textContent: x }); })) : null; }), [el("tr", { className: "tot" }, ["合計", all.toFixed(2), (all / SAI).toFixed(1)].map(function (x) { return el("td", { textContent: x }); }))])));
   if (mi.length) k.push(el("div", { className: "warn", textContent: "まだ合わせていない石は入っていません：" + mi.map(function (x) { return x.n; }).join("、") }));
+  k.push(el("h3", { textContent: "砂利" }), row("砂利がある", chk(S.jari !== false, function (v) { S.jari = v; }, "jr")));
+  if (S.jari !== false) {
+    var J = jariArea(), m2 = function (v) { return (v / 1e6).toFixed(2) + " m²"; };
+    k.push(el("div", { className: "r" }, ["面積", el("b", { id: "jA", className: "tot", textContent: m2(J.a) })]),
+      el("p", { textContent: "腰石の内側 " + rnd(J.w) + "×" + rnd(J.d) + " ＝ " + m2(J.all) + (J.st > 0 ? "　− 石の下 " + m2(J.st) + "（" + J.nm.join("・") + "）" : "") }),
+      row("砂利の厚み（mm）", num(S.jt || "", function (n) { S.jt = n; }, "jT", 1)),
+      S.jt ? el("div", { className: "r" }, ["体積（石の合計には入れていません）", el("b", { id: "jV", className: "tot", textContent: (J.a * S.jt / 1e9).toFixed(2) + " m³" })]) : null);
+  }
   k.push(el("h3", { textContent: "写真に写らない物（あれば手で入れる・mm）" }));
   S.extra.forEach(function (e) { k.push(el("div", { className: "r" }, [e.n, kindBtn(e, "k")]), el("div", { className: "dim" }, [["h", "高さ"], ["w", "幅"], ["d", "奥行"]].map(function (a) { return el("label", {}, [a[1], num(e[a[0]] || "", function (n) { e[a[0]] = n; })]); }))); });
   ["カロート", "基礎"].forEach(function (n) { if (!S.extra.some(function (e) { return e.n === n; })) k.push(el("button", { textContent: "＋ " + n, style: "margin-right:8px", on: { click: function () { S.extra.push({ n: n, w: 0, d: 0, h: 0, k: n === "基礎" ? 4 : 3 }); after(); } } })); });
@@ -701,6 +727,7 @@ function textOut() {
   var L = items().filter(function (x) { return x.how !== "未"; }), t = sum(L), s = "撤去の体積（ためし）　間口 " + S.W + "　奥行 " + S.D + "\n";
   t.forEach(function (v, i) { if (v > 0) s += KINDS[i] + "\t" + v.toFixed(2) + " m³\n"; });
   s += "合計\t" + t.reduce(function (a, b) { return a + b; }, 0).toFixed(2) + " m³\n\n石\t高さ\t幅\t奥行\tm³\t元\n";
+  if (S.jari !== false) { var J = jariArea(); s = s.replace("\n\n石\t", "\n砂利の面積\t" + (J.a / 1e6).toFixed(2) + " m²\n" + (S.jt ? "砂利の体積（厚み " + rnd(S.jt) + "）\t" + (J.a * S.jt / 1e9).toFixed(2) + " m³\n" : "") + "\n石\t"); }
   L.forEach(function (x) { s += [x.n, rnd(x.h), rnd(x.w), rnd(x.d), (x.v / 1e9).toFixed(3), x.how].join("\t") + "\n"; });
   return s;
 }

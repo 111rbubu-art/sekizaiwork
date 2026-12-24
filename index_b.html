@@ -8720,7 +8720,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.776';
+var APP_VERSION = 'v1.9.777';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -35951,6 +35951,149 @@ window.addEventListener('beforeunload', function (e) {
     'textarea.ue-ta-fail{background:#ffe3e3 !important;border-color:#d32f2f !important}';
   (document.head || document.documentElement).appendChild(st);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _ueWatch); else _ueWatch();
+})();
+
+/* ───── マウスの「戻る」ボタン・ブラウザの 戻る（v1.9.777。本人「マウスに戻るボタンがありますが、使える様になりますか」）─────
+   前は 履歴を 使って いないので、押しても 何も 起きないか アプリから 出て しまった。
+   1 回 押す ごとに 1 つ 前へ：いちばん 手前の 小窓を 閉じる → 顧客表示から 案件へ → 前に 見て いた タブ・案件（PC）／一覧（スマホ）→ トップ。
+   ・小窓は その 窓の ✕・閉じる・戻る ボタンを 押した のと 同じ（窓ごとの 確かめも そのまま 出る）
+   ・マウスの ボタン（3 番）は mouseup で 受ける。Alt+←・スマホの 戻るは 履歴に 1 つ 積んで popstate で 受ける */
+(function () {
+  if (typeof _PV_HOST !== 'undefined' && _PV_HOST) return;
+  var CLOSE = /^(?:[✕✖×](?:\s*閉じる)?|閉じる|キャンセル|やめる|いいえ|←|←?\s*戻る|← 戻って.*)$/;
+  var OWN_ASK = { 'pdf-view': 1, 'pdf-org': 1 };   // 自分で 確かめを 出す 窓
+  var trail = [], quiet = false, lastBack = 0, dirty = [];
+  function el(id) { return document.getElementById(id); }
+  function shown(e) { return !!(e && e.isConnected && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'); }
+
+  /* いちばん 手前の 小窓・全画面の 窓 */
+  function topLayer() {
+    var best = null, bz = -1;
+    document.querySelectorAll('[style*="fixed"],.cal-ov,.img-viewer,.sp-img-viewer').forEach(function (e) {
+      if (e.id === 'menu-search-results' || !shown(e)) return;
+      var cs = getComputedStyle(e); if (cs.position !== 'fixed') return;
+      var r = e.getBoundingClientRect();
+      if (r.width < 240 || r.height < 200 || r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) return;
+      var z = parseInt(cs.zIndex, 10) || 0;
+      if (z >= bz) { bz = z; best = e; }
+    });
+    return best;
+  }
+  function closeLayer(ov) {
+    if (dirty.indexOf(ov) >= 0 && !OWN_ASK[ov.id]) {
+      if (!confirm('入力の 途中です。この 画面を 閉じますか？')) return;
+    }
+    dirty = dirty.filter(function (x) { return x !== ov; });
+    var b = Array.prototype.find.call(ov.querySelectorAll('button'), function (x) {
+      return CLOSE.test((x.textContent || '').trim()) && !/外す|消す|削除/.test(x.title || '') && shown(x);
+    });
+    if (b) { b.click(); return; }
+    ov.dispatchEvent(new MouseEvent('click', { bubbles: true }));   // ボタンの 無い 拡大表示＝まわりを 押すと 閉じる
+  }
+  /* 小窓の 中で 打ったか（打って いたら 閉じる 前に 確かめる） */
+  document.addEventListener('input', function (e) {
+    if (!e.isTrusted || !e.target.closest || /^(range|search|checkbox|radio|file)$/.test(e.target.type || '')) return;
+    var ov = topLayer();
+    if (ov && ov.contains(e.target) && dirty.indexOf(ov) < 0) dirty.push(ov);
+  }, true);
+
+  /* 見て いた 所（案件・タブ）を 覚える */
+  function note(mode, item, tab) {
+    if (quiet || !item || !item['id']) return;
+    var id = String(item['id']), t = trail[trail.length - 1];
+    if (t && t.mode !== mode) { trail = []; t = null; }
+    if (t && t.id === id && t.tab === tab) { t.item = item; return; }
+    trail.push({ mode: mode, id: id, tab: tab, item: item });
+    if (trail.length > 30) trail.shift();
+  }
+  var _st = showTab, _kt = showKoujiTab, _ct = showCustomerTab, _gm = goToMenu, _hb = handleBackBtn;
+  showTab = function (i, d) { var r = _st.apply(this, arguments); note('noukotsu', d, (i === 3 || i === 4) ? currentTab : i); return r; };
+  showKoujiTab = function (i, d) { var r = _kt.apply(this, arguments); note('kouji', d, i); return r; };
+  showCustomerTab = function (i, d) {
+    var r = _ct.apply(this, arguments);
+    if (window._koujiDetShowCus) return r;
+    if (_inlineCusTab && _inlineCusTabSource) note(_inlineCusTabSource.mode, _inlineCusTabSource.item, i + 10);
+    else note('customer', d, i);
+    return r;
+  };
+  goToMenu = function () { trail = []; return _gm.apply(this, arguments); };
+  handleBackBtn = function () { trail = []; return _hb.apply(this, arguments); };
+
+  function goTab(tab) { var b = document.querySelector('#tabs .tab[data-i="' + tab + '"]'); if (b) b.click(); }
+  function goPlace(p) {
+    var cur = (_inlineCusTab && _inlineCusTabSource) ? _inlineCusTabSource.item : currentItem;
+    if (cur && String(cur['id']) === p.id) { goTab(p.tab); return; }
+    var d = allItems.find(function (x) { return String(x['id']) === p.id; }) || p.item;
+    quiet = true;
+    try {
+      if (p.mode === 'kouji') showKoujiDetailAt(d, p.tab < 10 ? p.tab : 0);
+      else if (p.mode === 'customer') showCustomerDetail(d);
+      else openDetailAt(d, p.tab < 10 ? p.tab : 0);
+    } finally { quiet = false; }
+    if (p.tab >= 10 || (p.mode === 'customer' && p.tab)) goTab(p.tab);
+  }
+  function unsaved() {
+    var it = (_inlineCusTab && _inlineCusTabSource) ? _inlineCusTabSource.item : currentItem;
+    return _reqDirty || [it, currentItem].some(function (x) { return x && _uePending(String(x['id'])).length > 0; });
+  }
+
+  /* 1 つ 前へ。戻る 所が 無ければ false */
+  function stepBack() {
+    var ov = topLayer();
+    if (ov) { closeLayer(ov); return true; }
+    var app = el('app');
+    if (app && !app.classList.contains('hidden')) {
+      var ds = el('det-screen'), sp = !isPC();
+      var inDet = ds && !ds.classList.contains('hidden') && ds.classList.contains('has-content');
+      if (inDet && unsaved() && !confirm('まだ 保存していない 入力が あります。前の 画面へ 戻りますか？')) return true;
+      if (inDet && window._koujiDetShowCus && el('cus-from-kouji-banner')) {
+        var p = trail[trail.length - 1];
+        quiet = true; try { returnToKoujiFromCus(); } finally { quiet = false; }
+        if (p && p.tab) goTab(p.tab);
+        return true;
+      }
+      if (inDet && sp) { trail = []; el('back-btn').click(); return true; }
+      if (inDet && trail.length > 1) { trail.pop(); goPlace(trail[trail.length - 1]); return true; }
+      handleBackBtn();
+      return true;
+    }
+    if (shown(el('menu-temple'))) {
+      var up = Array.prototype.find.call(document.querySelectorAll('#temple-btn-list .temple-menu-btn'), function (x) { return /^← /.test((x.textContent || '').trim()); });
+      if (up) up.click(); else hideTempleMenu();
+      return true;
+    }
+    return false;
+  }
+
+  /* マウスの 戻る ボタン */
+  function isBack(e) { return e.button === 3; }
+  window.addEventListener('mousedown', function (e) { if (isBack(e)) e.preventDefault(); }, true);
+  window.addEventListener('auxclick', function (e) { if (isBack(e)) e.preventDefault(); }, true);
+  window.addEventListener('mouseup', function (e) {
+    if (!isBack(e)) return;
+    e.preventDefault();
+    if (Date.now() - lastBack < 80) return;
+    stepBack(); lastBack = Date.now();
+  }, true);
+
+  /* Alt+←・スマホの 戻る・ブラウザの ←：押された ときに 履歴を 1 つ 積んで おく */
+  function arm() {
+    var s = history.state;
+    if (s && s._bk === 1) return;
+    try {
+      history.replaceState(Object.assign({}, s, { _bk: 0 }), '');
+      history.pushState({ _bk: 1 }, '');
+    } catch (e) {}
+  }
+  document.addEventListener('click', function (e) {
+    if (e.isTrusted) arm();
+    if (dirty.length) setTimeout(function () { dirty = dirty.filter(shown); }, 400);
+  }, true);
+  window.addEventListener('popstate', function (e) {
+    if (!e.state || e.state._bk !== 0) return;
+    if (Date.now() - lastBack < 400) { history.forward(); return; }   // マウスの ボタンで もう 戻った
+    if (stepBack()) history.forward();
+  });
 })();
 
 // SharePointへ編集内容をPATCH保存

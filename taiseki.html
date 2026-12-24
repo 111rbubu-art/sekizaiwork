@@ -79,7 +79,7 @@ details{border:1px solid #d5dbe6;border-radius:10px;padding:0 12px;margin:10px 0
 <input type="file" id="fl" accept="image/*" hidden>
 <script>
 "use strict";
-var APP_VER = "v2.2";
+var APP_VER = "v2.3";
 /* 座標（mm）：x＝左から右、y＝上（腰石の天端が 0、羽目のない お墓も同じ）、z＝手前から奥。
    カメラ C＝[焦点距離(px), 左右の向き, 上下の向き, かたむき, x, y, z] */
 var KINDS = ["白御影石", "黒御影石", "白河石", "大谷石", "コンクリート"];
@@ -741,6 +741,34 @@ function kisoList() {
     return { n: a[0] === "all" ? "敷地全体" : "腰石の下だけ", a: a[1] / 1e6, c: a[1] * S.kc / 1e9, s: a[1] * S.ks / 1e9 };
   });
 }
+/* 更地にするための土（m³）：全部を取り除いて、まわりの地面の高さ（F.G）で平らにするとき。
+   穴＝まわりの地面から下に残る穴、盛り土＝腰石の内側で まわりの地面より高い土（納骨室や石の入っていた所は除く）。差がプラスなら購入。
+   仮：腰石の内側は 砂利（なければ見えている面）のすぐ下まで土、納骨室の中は空どう */
+function tsuchi(ks) {
+  var F = fence(), W = S.W, D = S.D, top = -S.inner, up = 0, I = [F.w2, W - F.w2, F.fd, D - F.w2], M = 1e9, o = { L: [] };
+  function ov(a0, a1, b0, b1) { return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)); }
+  function pl(q, x) { return ov(q[0], q[1], x[0], x[1]) * ov(q[2], q[3], x[2], x[3]); }
+  function add(n, v) { if (v > 1e5) o.L.push([n, v / M]); }
+  var y1 = F.yb, y0 = F.yb - S.kc - S.ks, all = [0, W, 0, D], mid = [Math.min(KSW, W / 2), Math.max(W - KSW, W / 2), Math.min(KSW, D / 2), Math.max(D - KSW, D / 2)];
+  if (ks !== "no") add("基礎と砕石", (W * D - (ks === "ko" ? pl(mid, all) : 0)) * (y1 - y0));
+  var rm = roomOf();
+  if (rm) {
+    var p = roomPos(rm), q = [p.x, p.x + p.w, p.z, p.z + p.d], v = p.w * p.d * ov(p.y - rm.h, p.y, -1e5, F.G); up += pl(q, I) * ov(p.y - rm.h, p.y, F.G, 1e5);
+    if (ks !== "no") v -= (pl(q, all) - (ks === "ko" ? pl(q, mid) : 0)) * ov(p.y - rm.h, p.y, y0, y1); /* 基礎と重なる所は 1 回だけ */
+    add("納骨室（地面から下・中の空どうも）", v);
+  }
+  var bu = 0, nm = S.dan === 2 ? /^腰石1段目/ : /^腰石 /; F.list.forEach(function (x) { if (nm.test(x.n)) bu += x.v / x.h * (F.G - F.yb); }); add("腰石の埋まった分", bu);
+  var st = 0; S.parts.forEach(function (p) {
+    if (!p.on || !p.how) return; var b = baseY(p) - (p.u || 0);
+    [p.x].concat(p.two ? [x2of(p)] : []).forEach(function (x) { var q = [x, x + p.w, p.z, p.z + p.d], a = pl(q, I); st += p.w * p.d * ov(b, b + p.h, -1e5, F.G) - a * ov(b, b + p.h, top, F.G); up += a * ov(b, b + p.h, F.G, top); });
+  }); add("石塔・階段などの土の中の分", st);
+  var ia = (I[1] - I[0]) * (I[3] - I[2]), j = S.jari !== false ? jariArea().a * S.jt : 0;
+  o.mori = (ia * (top - F.G) - j - up) / M;
+  if (o.mori < 0) { add("腰石の内側が地面より低い分", -o.mori * M); o.mori = 0; }
+  o.ana = o.L.reduce(function (t, x) { return t + x[1]; }, 0); o.net = o.ana - o.mori;
+  return o;
+}
+function tsuchiList() { return (S.kso ? [S.kso] : ["all", "ko"]).map(function (id) { var o = tsuchi(id); o.n = { all: "基礎が敷地全体", ko: "基礎が腰石の下だけ", no: "基礎なし" }[id]; o.t = Math.abs(o.net) < .005 ? "ほぼ なし" : (o.net > 0 ? "購入 " : "処分 ") + Math.abs(o.net).toFixed(2) + " m³"; return o; }); }
 function result(k) {
   var L = items(), t = sum(L), all = t.reduce(function (a, b) { return a + b; }, 0), mi = L.filter(function (x) { return x.how === "未"; });
   var od = oddList(); if (od.length) k.push(el("div", { className: "warn", id: "odd", textContent: "この結果は使えません。点の場所が合っていないようです。2 / 5 の黄色い箱から見直してください。　" + od.join("、") }));
@@ -763,6 +791,11 @@ function result(k) {
   roomUI(k);
   S.extra.forEach(function (e) { k.push(el("div", { className: "r" }, [e.n, kindBtn(e, "k")]), el("div", { className: "dim" }, [["h", "高さ"], ["w", "幅"], ["d", "奥行"]].map(function (a) { return el("label", {}, [a[1], num(e[a[0]] || "", function (n) { e[a[0]] = n; })]); }))); });
   (S.room ? [] : ["カロート"]).forEach(function (n) { if (!S.extra.some(function (e) { return e.n === n; })) k.push(el("button", { id: "exK", textContent: "手で寸法を入れる", style: "margin-right:8px", on: { click: function () { S.extra.push({ n: n, w: 0, d: 0, h: 0, k: 3 }); after(); } } })); });
+  var TL = tsuchiList();
+  k.push(el("h3", { textContent: "更地にするための土" }), el("table", { id: "tT" }, [el("tr", {}, ["", "取り除いた穴", "盛ってある土", "土の過不足"].map(function (h) { return el("th", { textContent: h }); }))].concat(TL.map(function (x) { return el("tr", {}, [el("td", { textContent: x.n }), el("td", { textContent: x.ana.toFixed(2) }), el("td", { textContent: x.mori.toFixed(2) }), el("td", {}, [el("b", { textContent: x.t })])]); }))),
+    S.room ? null : el("p", { className: "warn", textContent: "納骨室を選んでいないので、その穴は入っていません。" }),
+    el("p", { textContent: "まわりの地面の高さで平らにするときの量です。土は締まった状態の量で、ほぐれた増え分は入れていません。" }),
+    el("details", { id: "tD" }, [el("summary", { textContent: "穴の内わけ" })].concat(TL.map(function (x) { return el("p", { textContent: x.n + "：" + x.L.map(function (a) { return a[0] + " " + a[1].toFixed(2); }).join("、") }); }))));
   if (S.extra.length) k.push(el("p", { textContent: "手で入れるときは空どうの分も数えるので、石だけの大きさに直して入れてください。" }));
   k.push(el("h3", { textContent: "石ごとの寸法（mm）" }),
     el("table", {}, [el("tr", {}, ["石", "高さ", "幅", "奥行", "m³", "元"].map(function (h) { return el("th", { textContent: h }); }))].concat(L.filter(function (x) { return x.how !== "未"; }).map(function (x) { return el("tr", {}, [x.n, rnd(x.h), rnd(x.w), rnd(x.d), (x.v / 1e9).toFixed(3), x.how].map(function (y, i) { return el("td", { textContent: y, className: i === 5 && x.how !== "写真" ? "kari" : "" }); })); }))),
@@ -775,6 +808,7 @@ function textOut() {
   s += "合計\t" + t.reduce(function (a, b) { return a + b; }, 0).toFixed(2) + " m³\n\n石\t高さ\t幅\t奥行\tm³\t元\n";
   if (S.jari !== false) { var J = jariArea(); s = s.replace("\n\n石\t", "\n砂利の面積\t" + (J.a / 1e6).toFixed(2) + " m²\n" + (S.jt ? "砂利の体積（厚み " + rnd(S.jt) + "）\t" + (J.a * S.jt / 1e9).toFixed(2) + " m³\n" : "") + "\n石\t"); }
   if (S.kso !== "no") s = s.replace("\n\n石\t", "\n" + kisoList().map(function (x) { return "基礎 " + x.n + "\t" + x.a.toFixed(2) + " m²\tコンクリート（厚み " + rnd(S.kc) + "）" + x.c.toFixed(2) + " m³\t砕石（厚み " + rnd(S.ks) + "）" + x.s.toFixed(2) + " m³\n"; }).join("") + "\n石\t");
+  s = s.replace("\n\n石\t", "\n" + tsuchiList().map(function (x) { return "更地にするための土（" + x.n + "）\t" + x.t + "\t穴 " + x.ana.toFixed(2) + "・盛り土 " + x.mori.toFixed(2) + "\n"; }).join("") + "\n石\t");
   L.forEach(function (x) { s += [x.n, rnd(x.h), rnd(x.w), rnd(x.d), (x.v / 1e9).toFixed(3), x.how].join("\t") + "\n"; });
   return s;
 }

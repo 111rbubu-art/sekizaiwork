@@ -65,7 +65,7 @@ td:first-child,th:first-child{text-align:left}
 <input type="file" id="fl" accept="image/*" hidden>
 <script>
 "use strict";
-var APP_VER = "v0.5";
+var APP_VER = "v0.6";
 /* 座標（mm）：x＝左から右、y＝上（腰石の天端が 0、羽目のない お墓も同じ）、z＝手前から奥。
    カメラ C＝[焦点距離(px), 左右の向き, 上下の向き, かたむき, x, y, z] */
 var KINDS = ["白御影石", "黒御影石", "白河石", "大谷石", "コンクリート"];
@@ -248,20 +248,35 @@ function baseY(p, dep) {
   var q = byName(p.base);
   return q && q.on && (dep || 0) < 12 ? baseY(q, (dep || 0) + 1) + q.h : -S.inner;
 }
-function pc(p, x, y, z) { return proj(CAL.C, [p.x + x * p.w, baseY(p) + y * p.h, p.z + z * p.d]); }
-function partPts(p) { return [pc(p, 0, 1, 0), pc(p, 1, 1, 0), pc(p, 0, 0, 0), pc(p, 1, 0, 0), pc(p, 1, 1, 1)]; }
-var PN = ["手前の左上", "手前の右上", "手前の左下", "手前の右下", "奥の右上"];
+/* p.sl＝洋型の竿石など、前の面が斜めの石：下の奥行 d、上の前のかどは p.s だけ奥へ下がる。
+   体積は 斜めを引かず 四角い箱のまま（本人「斜めでも体積は立方体として見ていい」）。点と絵を 合わせるためだけに使う。
+   p.two＝左右に2つ：大きさは同じ、右の石の左はしは p.x2（柱は お墓の まん中から 左右同じ とは限らない） */
+function x2of(p) { return p.x2 == null ? S.W - p.x - p.w : p.x2; }
+function pc(p, x, y, z) { return proj(CAL.C, [p.x + x * p.w, baseY(p) + y * p.h, p.z + (p.sl && y && !z ? Math.min(p.s || 0, p.d) : z * p.d)]); }
+function partPts(p) {
+  var a = [pc(p, 0, 1, 0), pc(p, 1, 1, 0), pc(p, 0, 0, 0), pc(p, 1, 0, 0), pc(p, 1, 1, 1)];
+  if (p.two) a.push(proj(CAL.C, [x2of(p), baseY(p) + p.h, p.z])); else if (p.sl) a.push(pc(p, 1, 0, 1));
+  return a;
+}
+var PN = ["手前の左上", "手前の右上", "手前の左下", "手前の右下", "奥の右上"], PN2 = "右の石の 手前の左上", PNS = "奥の右下";
+function names(p) { return p.two ? PN.concat(PN2) : p.sl ? PN.concat(PNS) : PN; }
+/* 形の印を変えたあと：6 番目の点を 作り直す */
+function shape(p) { if (p.two) p.sl = false; if (p.sl && !p.s) p.s = p.d * .3; if (act > 4) act = 0; if (p.pts) { p.pts = p.pts.slice(0, 5); if (p.two || p.sl) p.pts.push(partPts(p)[5]); if (p.how === "写真") fitPart(p); } }
 function fitPart(p) {
-  var y0 = baseY(p), C = CAL.C, R = rot(C), P = p.pts;
+  var y0 = baseY(p), C = CAL.C, R = rot(C), P = p.pts, six = !!P[5] && (p.two || p.sl);
   function f(v) {
-    var X = [[v[0], y0 + v[2], v[3]], [v[0] + v[1], y0 + v[2], v[3]], [v[0], y0, v[3]], [v[0] + v[1], y0, v[3]]], o = [];
-    X.forEach(function (x, i) { var u = proj(C, x, R); o.push(u[0] - P[i][0], u[1] - P[i][1]); });
-    if (!p.hid) { var u = proj(C, [v[0] + v[1], y0 + v[2], v[3] + v[4]], R); o.push(u[0] - P[4][0], u[1] - P[4][1]); }
-    else o.push((v[4] - v[1]) * .1);
+    var s = p.sl ? v[5] : 0, X = [[v[0], y0 + v[2], v[3] + s], [v[0] + v[1], y0 + v[2], v[3] + s], [v[0], y0, v[3]], [v[0] + v[1], y0, v[3]]], o = [];
+    function add(x, q) { var u = proj(C, x, R); o.push(u[0] - q[0], u[1] - q[1]); }
+    X.forEach(function (x, i) { add(x, P[i]); });
+    if (!p.hid) add([v[0] + v[1], y0 + v[2], v[3] + v[4]], P[4]);
+    else o.push((v[4] - v[1] * (p.sl ? .4 : 1)) * .1);
+    if (six) add(p.two ? [v[5], y0 + v[2], v[3]] : [v[0] + v[1], y0, v[3] + v[4]], P[5]);
     return o;
   }
-  var r = lm(f, [p.x, p.w, p.h, p.z, p.d], [300, 300, 300, 500, 300], 25), v = r.v;
-  if (v[1] > 5 && v[2] > 3 && v[4] > 3) { p.x = v[0]; p.w = v[1]; p.h = v[2]; p.z = v[3]; p.d = v[4]; }
+  var v0 = [p.x, p.w, p.h, p.z, p.d], sc = [300, 300, 300, 500, 300];
+  if (six) { v0.push(p.two ? x2of(p) : p.s || 0); sc.push(300); }
+  var r = lm(f, v0, sc, 25), v = r.v;
+  if (v[1] > 5 && v[2] > 3 && v[4] > 3) { p.x = v[0]; p.w = v[1]; p.h = v[2]; p.z = v[3]; p.d = v[4]; if (six && p.two) p.x2 = v[5]; if (six && p.sl) p.s = Math.min(p.d, Math.max(0, v[5])); }
 }
 function refitAll() { S.parts.forEach(function (p) { if (p.on && p.pts && p.how !== "手入力") fitPart(p); }); }
 function partVol(p) { return p.w * p.h * p.d * (p.two ? 2 : 1) * p.rate / 100; }
@@ -290,9 +305,9 @@ function zoomTo(list) {
 }
 function sc(u) { return [u[0] * V.s + V.x, u[1] * V.s + V.y]; }
 function ln(a, b, col, w) { a = sc(a); b = sc(b); cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); cx.strokeStyle = col; cx.lineWidth = w || 2; cx.stroke(); }
-function box(x0, x1, y0, y1, z0, z1, col, w) {
+function box(x0, x1, y0, y1, z0, z1, col, w, fs) { /* fs＝上の前のかどを 奥へ下げる */
   var P = [], R = rot(CAL.C), i, b;
-  for (i = 0; i < 8; i++) P.push(proj(CAL.C, [i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0], R));
+  for (i = 0; i < 8; i++) P.push(proj(CAL.C, [i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0 + (i & 2 ? fs || 0 : 0)], R));
   for (i = 0; i < 8; i++) for (b = 1; b < 8; b *= 2) if (!(i & b)) ln(P[i], P[i | b], col, w);
 }
 function draw() {
@@ -310,16 +325,16 @@ function scene() {
     if (S.step === 1) { box(i, W - i, S.hame ? 0 : -CAL.H, S.hame ? CAL.H : 0, i, D, "#ffe11a"); }
     if (S.step >= 2) {
       var F = fence(), y = "#ffe11a", o = "#ff8a1a", c = "#1ad0ff", a = S.step === 3 ? 1 : 2;
-      if (S.hame) { box(i, i + F.ha, 0, F.H, i, D, o, a); box(W - i - F.ha, W - i, 0, F.H, i, D, o, a); }
+      if (S.hame) { box(i, i + F.ha, 0, F.H, i, D, o, a); box(W - i - F.ha, W - i, 0, F.H, i, D, o, a); if (S.ushiro) box(i + F.ha, W - i - F.ha, 0, F.H, D - F.ha, D, o, a); }
       if (S.iri) { box(0, F.il, F.y2, 0, 0, F.fd, y, a); box(F.ir, W, F.y2, 0, 0, F.fd, y, a); } else box(0, W, F.y2, 0, 0, F.fd, y, a);
-      box(0, F.w2, F.y2, 0, F.fd, D, y, a); box(W - F.w2, W, F.y2, 0, F.fd, D, y, a);
-      if (S.dan === 2) { if (S.iri) { box(15, F.il, F.G, F.y2, 10, F.fd - 30, c, a); box(F.ir, W - 15, F.G, F.y2, 10, F.fd - 30, c, a); } else box(15, W - 15, F.G, F.y2, 10, F.fd - 30, c, a); }
+      box(0, F.w2, F.y2, 0, F.fd, D, y, a); box(W - F.w2, W, F.y2, 0, F.fd, D, y, a); box(F.w2, W - F.w2, F.y2, 0, D - F.w2, D, y, a); /* 計算に入れた石は すべて描く */
+      if (S.dan === 2) { if (S.iri) { box(15, F.il, F.G, F.y2, 10, F.fd - 30, c, a); box(F.ir, W - 15, F.G, F.y2, 10, F.fd - 30, c, a); } else box(15, W - 15, F.G, F.y2, 10, F.fd - 30, c, a); box(15, 15 + F.w1, F.G, F.y2, F.fd - 30, D - 15, c, a); box(W - 15 - F.w1, W - 15, F.G, F.y2, F.fd - 30, D - 15, c, a); box(15 + F.w1, W - 15 - F.w1, F.G, F.y2, D - 15 - F.w1, D - 15, c, a); }
     }
     if (S.step === 3) S.parts.forEach(function (p, k) {
       if (!p.on || (!p.how && k !== S.cur)) return;
       var b = baseY(p), cur = k === S.cur;
-      box(p.x, p.x + p.w, b, b + p.h, p.z, p.z + p.d, cur ? "#ff3cdc" : "#4dff88", cur ? 3 : 1.5);
-      if (p.two) box(W - p.x - p.w, W - p.x, b, b + p.h, p.z, p.z + p.d, cur ? "#ff3cdc" : "#4dff88", 1.5);
+      box(p.x, p.x + p.w, b, b + p.h, p.z, p.z + p.d, cur ? "#ff3cdc" : "#4dff88", cur ? 3 : 1.5, p.sl ? p.s : 0);
+      if (p.two) box(x2of(p), x2of(p) + p.w, b, b + p.h, p.z, p.z + p.d, cur ? "#ff3cdc" : "#4dff88", 1.5);
     });
   }
   pts().forEach(function (p, i) {
@@ -399,7 +414,7 @@ function live() { var e = $("live"); if (e) e.textContent = liveText(); }
 function liveText() {
   if (S.step === 1) return CAL ? (S.hame ? "羽目の高さ " : "見えている高さ ") + rnd(CAL.H) + " mm　ずれ " + CAL.err.toFixed(1) + "%" : "形が合いません。点の場所を見直してください。";
   if (S.step === 2) { var F = fence(); return (S.hame ? "羽目 厚み " + rnd(F.ha) + "・高さ " + rnd(F.H) + "　" : "") + (S.dan === 2 ? "腰石2段目 幅 " + rnd(F.w2) + "・高さ " + rnd(F.h2) + "　1段目 幅 " + rnd(F.w1) + "・高さ " + rnd(F.h1) : "腰石 幅 " + rnd(F.w2) + "・高さ " + rnd(F.h2)); }
-  if (S.step === 3 && S.cur >= 0) { var p = S.parts[S.cur]; ["w", "h", "d"].forEach(function (k) { var e = $("d_" + k); if (e && document.activeElement !== e) e.value = rnd(p[k]); }); return "体積 " + (partVol(p) / 1e9).toFixed(3) + " m³" + (p.two ? "（2つ分）" : ""); }
+  if (S.step === 3 && S.cur >= 0) { var p = S.parts[S.cur]; ["w", "h", "d", "s"].forEach(function (k) { var e = $("d_" + k); if (e && document.activeElement !== e) e.value = rnd(p[k]); }); return "体積 " + (partVol(p) / 1e9).toFixed(3) + " m³" + (p.two ? "（2つ分）" : ""); }
   return "";
 }
 function panel() {
@@ -445,9 +460,9 @@ function panel() {
   if (S.step === 3 && S.cur >= 0) {
     var p = S.parts[S.cur], bs = el("select", { on: { change: function () { var v = this.value; p.base = /^[012]$/.test(v) ? +v : v; if (p.how) fitPart(p); else p.pts = partPts(p); after(); } } });
     [[0, "地面"], [1, "石塔の下の地面"], [2, "腰石の天端"]].concat(S.parts.slice(0).filter(function (q) { return q !== p && q.on; }).map(function (q) { return [q.n, q.n]; })).forEach(function (o) { bs.append(el("option", { value: o[0], textContent: o[1], selected: String(p.base) === String(o[0]) })); });
-    k.push(el("h2", { textContent: p.n + "：赤い点を「" + PN[act] + "」へ" }), ptBtns(PN, [0, 0, 0, 0, p.hid]), row("奥のかどが見えない（奥行＝幅とする）", chk(!!p.hid, function (v) { p.hid = v; if (act === 4) act = 0; if (p.how) fitPart(p); })),
+    k.push(el("h2", { textContent: p.n + "：赤い点を「" + names(p)[act] + "」へ" }), ptBtns(names(p), [0, 0, 0, 0, p.hid]), row(p.sl ? "奥の右上が見えない（奥行＝幅の4割とする）" : "奥のかどが見えない（奥行＝幅とする）", chk(!!p.hid, function (v) { p.hid = v; if (act === 4) act = 0; if (p.how) fitPart(p); })),
       el("div", { className: "dim" }, [["h", "高さ"], ["w", "幅"], ["d", "奥行"]].map(function (a) { return el("label", {}, [a[1], num(p[a[0]], function (n) { if (n > 0) { p[a[0]] = n; p.how = "手入力"; p.pts = partPts(p); } }, "d_" + a[0])]); })),
-      el("p", { id: "live", textContent: liveText() }), row("下にある物", bs), row("左右に2つある", chk(p.two, function (v) { p.two = v; })), row("四角い箱に対する割合（％）", num(p.rate, function (n) { p.rate = Math.min(100, n); })), row("石の種類", kindBtn(p, "k")));
+      el("p", { id: "live", textContent: liveText() }), row("下にある物", bs), row("左右に2つある", chk(p.two, function (v) { p.two = v; shape(p); })), p.two ? null : row("前の面が斜め（洋型の竿石など）", chk(!!p.sl, function (v) { p.sl = v; shape(p); }, "sl")), p.sl ? row("上の前のかどが奥へ下がる寸法（mm）", num(p.s || 0, function (n) { p.s = Math.min(n, p.d); p.how = "手入力"; p.pts = partPts(p); }, "d_s")) : null, row("四角い箱に対する割合（％）", num(p.rate, function (n) { p.rate = Math.min(100, n); })), row("石の種類", kindBtn(p, "k")));
   }
   if (S.step === 4) { result(k); aiBox(k); }
   P.replaceChildren.apply(P, k.filter(Boolean)); if (fo && $(fo)) $(fo).focus(); P.scrollTop = top;
@@ -474,10 +489,10 @@ function spList(k) {
   else if (!SP.list) k.push(el("p", { textContent: "読み込み中…" }));
   if (SP.list) k.push(SP.list.length ? el("div", { className: "gr" }, SP.list.map(function (f) { return el("button", { on: { click: function () { spPick(f); } } }, [f.thumb ? el("img", { src: f.thumb, alt: "" }) : el("i", { textContent: "（絵なし）" }), el("small", { textContent: f.name })]); })) : el("p", { textContent: "「" + SP.cat + "」に写真はありません。" }));
 }
-function open(i) { S.cur = i; act = 0; var p = S.parts[i]; if (!p.how) { var q = byName(p.base); if (q && q.how && q.on) { p.x = q.x + q.w / 2 - p.w / 2; } p.pts = partPts(p); } $("pn").scrollTop = 0; panel(); draw(); zoomTo(pts()); draw(); }
+function open(i) { S.cur = i; act = 0; var p = S.parts[i]; if (!p.how) { var q = byName(p.base); if (q && q.how && q.on) { p.x = q.x + q.w / 2 - p.w / 2; } p.pts = partPts(p); } else if ((p.two || p.sl) && p.pts && !p.pts[5]) p.pts.push(partPts(p)[5]); $("pn").scrollTop = 0; panel(); draw(); zoomTo(pts()); draw(); }
 function items() {
   var L = fence().list.slice();
-  S.parts.forEach(function (p) { if (p.on) L.push({ n: p.n + (p.two ? "×2" : ""), h: p.h, w: p.w, d: p.d, v: partVol(p), k: p.k, how: !p.how ? "未" : p.how === "写真" && p.hid ? "仮" : p.how }); });
+  S.parts.forEach(function (p) { if (p.on) L.push({ n: p.n + (p.two ? "×2" : p.sl ? "（前が斜め）" : ""), h: p.h, w: p.w, d: p.d, v: partVol(p), k: p.k, how: !p.how ? "未" : p.how === "写真" && p.hid ? "仮" : p.how }); });
   S.extra.forEach(function (e) { if (e.w * e.d * e.h > 0) L.push({ n: e.n, h: e.h, w: e.w, d: e.d, v: e.w * e.d * e.h, k: e.k, how: "手入力" }); });
   return L;
 }
@@ -528,9 +543,12 @@ function aiPrompt(w, h) {
   a.push("", "【sec】外わくの石の点。seen は、写真でその点が見えるなら true、隠れて見えないなら false");
   secDefs().forEach(function (d) { a.push(d[0] + "：" + d[1]); });
   a.push("左右どちらにもある点は、左がわを答えます。", "", "【stones】写真にある石だけを、1つずつ答えます。ない石は書きません。名前は次から選びます：" + aiNames().join("、"),
-    "石塔は下から、芝台、中台、上台、竿石（縦長の、字を彫った石）の順に積んであります。拝石は石塔の手前の平らな石、香炉は線香を置く石、水鉢・花立は石塔のすぐ前の石です。親柱と塔婆柱は左のものを答えます。",
+    "石塔は下から、芝台、中台、上台、竿石（縦長の、字を彫った石）の順に積んであります。拝石は石塔の手前の平らな石、香炉は線香を置く石、水鉢・花立は石塔のすぐ前の石です。親柱と塔婆柱は、p1〜p5 に左のもの、p6 に右のものを答えます。",
     "石を四角い箱と見て、p1〜p5 を答えます：p1 " + PN[0] + "、p2 " + PN[1] + "、p3 " + PN[2] + "、p4 " + PN[3] + "、p5 " + PN[4] + "（どれも上の面か下の面のかど。p5 は上の面）",
-    "backSeen は、p5 が写真で見えるなら true。kind は石の種類の見た目で、次から選びます：" + KINDS.join("、"),
+    "p6 は、親柱と塔婆柱では「右のものの、手前の左上」、ほかの石では「" + PNS + "」（下の面のかど。隠れていれば推測）。two は、親柱や塔婆柱が左右に2本あれば true、ほかの石は false。",
+    "slant は、前の面が斜めで、上へいくほど奥へ下がる石（洋型の竿石など）なら true。そのとき p1・p2 は斜めの面の上のはし、p3・p4 は石のいちばん下の手前のかどです。横に長い洋型の墓石も「竿石」と答えます。",
+    "backSeen は、p5 が写真で見えるなら true。kind は石の種類で、次から選びます：" + KINDS.join("、"),
+    "kind は石ごとに、その石だけを見て決めます。竿石が黒でも、芝台や拝石は白いことがよくあります。白御影石は、白から灰色の地に、ごま塩のような粒が見える石です。ぬれや汚れで暗く見えても、地が灰色なら白御影石です。黒御影石は、地がほぼ黒い石だけです。",
     "", "【fenceKind】外わくの石の種類（同じ中から選ぶ）");
   return a.join("\n");
 }
@@ -539,7 +557,7 @@ function aiSchema() {
   var P = ob({ x: { type: "number" }, y: { type: "number" } }), cal = {}, sec = {}, k = { type: "string", "enum": KINDS };
   for (var i = 1; i < 7; i++) cal["c" + i] = P;
   secDefs().forEach(function (d) { sec[d[0]] = ob({ x: { type: "number" }, y: { type: "number" }, seen: { type: "boolean" } }); });
-  return ob({ cal: ob(cal), sec: ob(sec), stones: { type: "array", items: ob({ name: { type: "string", "enum": aiNames() }, p1: P, p2: P, p3: P, p4: P, p5: P, backSeen: { type: "boolean" }, kind: k }) }, fenceKind: k });
+  return ob({ cal: ob(cal), sec: ob(sec), stones: { type: "array", items: ob({ name: { type: "string", "enum": aiNames() }, p1: P, p2: P, p3: P, p4: P, p5: P, p6: P, two: { type: "boolean" }, slant: { type: "boolean" }, backSeen: { type: "boolean" }, kind: k }) }, fenceKind: k });
 }
 function aiPhoto(edge, area) {
   var k = Math.min(1, edge / Math.max(img.width, img.height), Math.sqrt(area / (img.width * img.height))), c = document.createElement("canvas");
@@ -627,13 +645,17 @@ function aiBuild(a) {
     S.parts.forEach(function (p) {
       var g = got[p.n]; p.on = !!g; if (!g) return;
       p.pts = [g.p1, g.p2, g.p3, g.p4, g.p5].map(pt); p.hid = g.backSeen === false; p.how = "写真";
-      if (!(KINDS.indexOf(sp.kTower) >= 0 && /台|竿|拝石|水鉢|香炉/.test(p.n)) && KINDS.indexOf(g.kind) >= 0) p.k = KINDS.indexOf(g.kind);
+      p.two = /柱$/.test(p.n) && g.two !== false; p.sl = p.n === "竿石" && !!g.slant;
+      if (p.sl) { p.d = p.w * .5; p.s = p.d * .3; }
+      if (p.two || p.sl) p.pts.push(pt(g.p6));
+      /* 工事仕様の 石塔の石種は 竿石だけに使う。芝台や拝石は 別の石の ことが 多いので 写真で決める */
+      if (!(KINDS.indexOf(sp.kTower) >= 0 && p.n === "竿石") && KINDS.indexOf(g.kind) >= 0) p.k = KINDS.indexOf(g.kind);
       while (typeof p.base === "string" && !got[p.base]) p.base = by[p.base].base; /* 下の石がないときは その下 */
     });
     refitAll();
     /* 目の高さに近い石は、奥のかどが少しずれるだけで奥行が何倍にもなる。
        石塔の石は ほぼ正方形なので、かけ離れたら 奥行＝幅（仮）にする */
-    S.parts.forEach(function (p) { if (p.on && !p.hid && /^(芝台|中台|上台|竿石)$/.test(p.n) && (p.d > p.w * 1.5 || p.d < p.w * .6)) { p.hid = true; p.d = p.w; refitAll(); } });
+    S.parts.forEach(function (p) { if (p.on && !p.hid && /^(芝台|中台|上台|竿石)$/.test(p.n) && !p.sl && (p.d > p.w * 1.5 || p.d < p.w * (p.n === "竿石" ? .2 : .6))) { p.hid = true; p.d = p.w; refitAll(); } });
     return { st: snap() };
   });
 }
@@ -677,7 +699,7 @@ function aiDiff(st) {
   st.cal.forEach(function (p, i) { add(p, S.cal[i]); });
   secDefs().forEach(function (x) { var k = x[0]; if (st.sec[k] && S.sec && S.sec[k] && !st.secOff[k] && !S.secOff[k]) add(st.sec[k], S.sec[k]); });
   a = {}; b = {}; st.parts.forEach(function (p) { if (p.on && p.how) a[p.n] = p; }); S.parts.forEach(function (p) { if (p.on && p.how) b[p.n] = p; });
-  Object.keys(b).forEach(function (n) { if (a[n] && a[n].pts && b[n].pts) b[n].pts.forEach(function (p, i) { if (i < 4 || !(a[n].hid || b[n].hid)) add(p, a[n].pts[i]); }); });
+  Object.keys(b).forEach(function (n) { if (a[n] && a[n].pts && b[n].pts) b[n].pts.forEach(function (p, i) { if (a[n].pts[i] && (i !== 4 || !(a[n].hid || b[n].hid)) && (i !== 5 || (!!a[n].two === !!b[n].two && !!a[n].sl === !!b[n].sl))) add(p, a[n].pts[i]); }); });
   return { avg: d.reduce(function (s, x) { return s + x; }, 0) / d.length / Math.max(img.width, img.height) * 100,
     no: Object.keys(b).filter(function (n) { return !a[n]; }), ex: Object.keys(a).filter(function (n) { return !b[n]; }) };
 }

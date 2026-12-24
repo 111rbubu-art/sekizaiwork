@@ -65,7 +65,7 @@ td:first-child,th:first-child{text-align:left}
 <input type="file" id="fl" accept="image/*" hidden>
 <script>
 "use strict";
-var APP_VER = "v0.4";
+var APP_VER = "v0.5";
 /* 座標（mm）：x＝左から右、y＝上（腰石の天端が 0、羽目のない お墓も同じ）、z＝手前から奥。
    カメラ C＝[焦点距離(px), 左右の向き, 上下の向き, かたむき, x, y, z] */
 var KINDS = ["白御影石", "黒御影石", "白河石", "大谷石", "コンクリート"];
@@ -484,6 +484,7 @@ function items() {
 function sum(L) { var t = KINDS.map(function () { return 0; }); L.forEach(function (x) { if (x.how !== "未") t[x.k] += x.v / 1e9; }); return t; }
 function result(k) {
   var L = items(), t = sum(L), all = t.reduce(function (a, b) { return a + b; }, 0), mi = L.filter(function (x) { return x.how === "未"; });
+  var od = oddList(); if (od.length) k.push(el("div", { className: "warn", id: "odd", textContent: "この結果は使えません。点の場所が合っていないようです。2 / 5 の黄色い箱から見直してください。　" + od.join("、") }));
   k.push(el("h2", { textContent: "石の種類ごとの体積" }), el("table", { id: "tk" }, [el("tr", {}, ["種類", "m³", "才"].map(function (h) { return el("th", { textContent: h }); }))].concat(t.map(function (v, i) { return v > 0 ? el("tr", {}, [KINDS[i], v.toFixed(2), (v / SAI).toFixed(1)].map(function (x) { return el("td", { textContent: x }); })) : null; }), [el("tr", { className: "tot" }, ["合計", all.toFixed(2), (all / SAI).toFixed(1)].map(function (x) { return el("td", { textContent: x }); }))])));
   if (mi.length) k.push(el("div", { className: "warn", textContent: "まだ合わせていない石は入っていません：" + mi.map(function (x) { return x.n; }).join("、") }));
   k.push(el("h3", { textContent: "写真に写らない物（あれば手で入れる・mm）" }));
@@ -550,7 +551,7 @@ function aiCfg() { try { return JSON.parse(lsGet("ai_cfg_v1") || "{}") || {}; } 
 function httpErr(r, who) {
   return r.text().then(function (t) {
     var m = ""; try { var j = JSON.parse(t).error; m = (j && j.message) || j || ""; } catch (e) { m = t; }
-    throw new Error(r.status === 401 && who === "opus" ? "Opus の API キーが違います。業務アプリの 設定 → AI で入れ直してください。" : AI[who].n + " から " + r.status + "：" + String(m).slice(0, 160));
+    throw new Error(r.status === 401 && who === "opus" ? "Opus の API キーが違います。業務アプリの 設定 →「☁️ Claude（撤去・設計だけで使う）」で入れ直してください。" : AI[who].n + " から " + r.status + "：" + String(m).slice(0, 160));
   });
 }
 /* 業務アプリの AI チャットと同じ 接続先・同じ 順番で頼む（前後に付いた引用符や末尾の / を落とす） */
@@ -588,7 +589,7 @@ function askLocal(sig) {
 }
 function askOpus(sig) {
   var key = lsGet("ai_apikey_claude"), ph = aiPhoto(2000, 3600000);
-  if (!key) return Promise.reject(new Error("Opus の API キーが、この端末に入っていません。業務アプリの 設定 → AI で Claude を選んで入れてください。"));
+  if (!key) return Promise.reject(new Error("Opus の API キーが、この端末に入っていません。業務アプリの 設定 →「☁️ Claude（撤去・設計だけで使う）」で入れてください。"));
   return fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: sig,
     headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
     body: JSON.stringify({ model: AI.opus.model, max_tokens: 32000, stream: true, output_config: { effort: "high", format: { type: "json_schema", schema: aiSchema() } },
@@ -660,7 +661,15 @@ function aiUse(r) {
   var st = JSON.parse(JSON.stringify(r.st)); SHAPE.forEach(function (k) { S[k] = st[k]; });
   S.cur = -1; calibrate();
 }
+function aiOdd(st) { return withState(st, function () { return CAL && S.sec && S.parts ? oddList().length > 0 : false; }); }
 function aiVol(st) { return withState(st, function () { if (!CAL || !S.sec || !S.parts) return null; return sum(items()); }); }
+/* ありえない大きさ：お墓からはみ出す石・厚みのない腰石。点が合っていない しるし */
+function oddList() {
+  var a = [];
+  items().forEach(function (x) { if (x.how !== "未" && x.how !== "手入力" && (x.w > S.W * 1.1 || x.d > S.D * 1.1 || x.h > 2500)) a.push(x.n + "がお墓より大きい（" + [x.h, x.w, x.d].map(rnd).join("×") + "）"); });
+  var F = fence(); if (F.w2 < 40) a.push("腰石の厚みがほとんどない（" + rnd(F.w2) + "）");
+  return a;
+}
 /* いまの点との差：同じ点どうしの 離れの平均（写真の長い辺に対する ％）と 石の あり・なし */
 function aiDiff(st) {
   var d = [], a, b, add = function (p, q) { d.push(Math.hypot(p[0] - q[0], p[1] - q[1])); };
@@ -687,7 +696,7 @@ function aiBox(k) {
   var cur = S.cal && S.parts ? aiVol(snap()) : null;
   k.push(el("table", { id: "aiR" }, [el("tr", {}, ["点を置いた人", "体積", "いまの点との差", "時間", ""].map(function (h) { return el("th", { textContent: h }); }))].concat(R.map(function (r) {
     var d = aiDiff(r.st), t = d ? "点 " + d.avg.toFixed(1) + "%" + (d.no.length ? "・ない石 " + d.no.join("、") : "") + (d.ex.length ? "・多い石 " + d.ex.join("、") : "") : "－";
-    return el("tr", {}, [el("td", { textContent: r.who === "hand" ? "手" : AI[r.who].n }), el("td", { textContent: r.bad ? "形が合わない" : tot(aiVol(r.st)) }), el("td", { textContent: t }), el("td", { textContent: r.who === "hand" ? "－" : r.sec + " 秒" + (r.yen ? "・約 " + Math.max(1, Math.round(r.yen)) + " 円" : "") }),
+    return el("tr", {}, [el("td", { textContent: r.who === "hand" ? "手" : AI[r.who].n }), el("td", { textContent: r.bad ? "形が合わない" : tot(aiVol(r.st)) + (aiOdd(r.st) ? "（使えません）" : "") }), el("td", { textContent: t }), el("td", { textContent: r.who === "hand" ? "－" : r.sec + " 秒" + (r.yen ? "・約 " + Math.max(1, Math.round(r.yen)) + " 円" : "") }),
       el("td", {}, [el("button", { textContent: "この点を使う", on: { click: function () { aiUse(r); aiMsg = ""; after(); } } })])]);
   }).concat(cur ? [el("tr", {}, [el("td", { textContent: "いまの点" }), el("td", { textContent: tot(cur) }), el("td"), el("td"), el("td")])] : []))),
     el("p", { textContent: "差の％は、写真の長い辺に対する点の離れの平均です。点を手で直したあとに見ると、AI がどれだけ合っていたかが分かります。" }));

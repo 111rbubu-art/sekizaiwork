@@ -2842,10 +2842,13 @@ function aiPingCheck() {
 function getAICfg() {
   var s = null;
   try { s = JSON.parse(localStorage.getItem('ai_cfg_v1')); } catch(e) {}
-  if (!s) s = { provider:'claude', model:'claude-sonnet-4-6' };
+  if (!s) s = {};
   // APIキーはプロバイダーごとの個別ストレージから取得（旧形式の apiKey をフォールバックに使い移行）
   var key = _getProviderApiKey(s.provider);
   if (!key && s.apiKey) { _setProviderApiKey(s.provider, s.apiKey); key = s.apiKey; }
+  // v1.9.776：ここで返すのは 社内の AI だけ。前に「Claude API」を 選んで いた 端末・共有の 設定も Ollama に 読み替える
+  if (!s.provider || s.provider === 'claude') { s.provider = 'openai'; s.endpoint = ''; key = _getProviderApiKey('openai'); }
+  if (s.provider === 'openai' && (!s.model || /^claude/i.test(s.model))) s.model = 'gemma4:12b';
   s.apiKey = key;
   // エンドポイントもプロバイダーごとの個別ストレージから取得（旧形式の endpoint をフォールバックに移行）
   var ep = _getProviderEndpoint(s.provider);
@@ -2880,24 +2883,23 @@ function _aiToggleEndpoint() {
   var modelEl = document.getElementById('ai-model');
   var keyLabel = document.getElementById('ai-apikey-label');
   var keyInput = document.getElementById('ai-apikey');
-  var v = prov ? prov.value : 'claude';
+  var v = prov ? prov.value : 'openai';
   var isOllama  = v === 'openai';
   var isAnyLLM  = v === 'anythingllm';
-  var isClaude  = v === 'claude';
   var isDify    = v === 'dify';
   if(epRow)   epRow.style.display   = (isOllama || isAnyLLM || isDify) ? 'flex' : 'none';
-  if(keyRow)  keyRow.style.display  = (isClaude || isAnyLLM || isDify) ? 'flex' : 'none';
+  if(keyRow)  keyRow.style.display  = (isAnyLLM || isDify) ? 'flex' : 'none';
   // Difyはモデル不要。Ollamaは設定不要（モデルはチャット画面のドロップダウンで切替）
   if(modelRow) modelRow.style.display = (isDify || isOllama) ? 'none' : 'flex';
   if(modelEl && !modelEl.value) {
     modelEl.placeholder = isOllama ? 'llama3.1'
                        : isAnyLLM ? 'workspace-slug または モデル名'
-                       : 'claude-sonnet-4-6';
+                       : '';
   }
   if(keyInput) {
     keyInput.placeholder = isDify    ? 'app-xxxxxxxxxxxxxxxxxxxx'
                          : isAnyLLM  ? 'AnythingLLM の API Key'
-                         : 'sk-ant-...';
+                         : '';
     // プロバイダー切り替え時にそのプロバイダーのAPIキーをロード
     keyInput.value = _getProviderApiKey(v);
   }
@@ -2922,8 +2924,7 @@ function _aiToggleEndpoint() {
     hint.innerHTML =
       isOllama ? '🟢 <b>現在の主構成。</b>別PCのOllamaを利用します。チャットで<b>顧客検索・石材価格検索（吸水率・単価など）・石目画像表示</b>が使えます。モデルは<b>チャット画面のドロップダウン</b>で切り替えます。'
     : isAnyLLM ? '📚 社内AnythingLLMのRAGを利用します。利用前に<b>下の「価格表/石材価格表 → AnythingLLM 同期」</b>でデータ登録が必要です。'
-    : isDify   ? '🧩 社内Difyアプリと連携します。モデル・プロンプト・ナレッジはDify側で設定します。'
-    :            '☁️ AnthropicのClaudeをクラウドで直接利用します。<b>顧客・価格のローカル検索ツールは使えません</b>（一般的な会話のみ）。';
+    :            '🧩 社内Difyアプリと連携します。モデル・プロンプト・ナレッジはDify側で設定します。';
   }
   // 価格表/石材価格表 同期セクションはAnythingLLM選択時のみ表示
   var syncP = document.getElementById('price-sync-section');
@@ -5555,7 +5556,7 @@ function testAIConnection() {
   var btn    = document.getElementById('ai-test-btn');
   var result = document.getElementById('ai-test-result');
   var prov   = document.getElementById('ai-provider');
-  var provVal = prov ? prov.value : 'claude';
+  var provVal = prov ? prov.value : 'openai';
   var isLocal = provVal === 'openai';
   var isAnyLLM = provVal === 'anythingllm';
   var isDify   = provVal === 'dify';
@@ -5638,45 +5639,49 @@ function testAIConnection() {
           });
       })
       .finally(function(){ if(btn){ btn.disabled=false; btn.textContent='🔌 接続テスト'; } });
-  } else {
-    // Claude API: 最小限の呼び出し
-    var apiKey = (document.getElementById('ai-apikey') || {}).value || '';
-    var model  = (document.getElementById('ai-model')  || {}).value || 'claude-haiku-4-5-20251001';
-    if (!apiKey) {
-      if (result) { result.style.color='#c00'; result.textContent = '❌ APIキーが未入力です'; }
-      if (btn) { btn.disabled=false; btn.textContent='🔌 接続テスト'; }
-      return;
-    }
-    fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true'
-      },
-      body: JSON.stringify({ model: model, max_tokens: 10, messages: [{ role:'user', content:'hi' }] })
-    })
-    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j}; }); })
-    .then(function(res) {
-      if (res.ok) {
-        if (result) { result.style.color='#1a7a3a'; result.textContent = '✅ Claude API 接続成功\nモデル: ' + (res.j.model || model); }
-      } else {
-        if (result) { result.style.color='#c00'; result.textContent = '❌ API エラー ' + (res.j.error && res.j.error.message ? res.j.error.message : JSON.stringify(res.j)); }
-      }
-    })
-    .catch(function(err) {
-      if (result) { result.style.color='#c00'; result.textContent = '❌ 接続失敗\n' + (err.message || err); }
-    })
-    .finally(function(){ if(btn){ btn.disabled=false; btn.textContent='🔌 接続テスト'; } });
   }
+}
+
+/* ===== Claude のキー（v1.9.776）=====
+   本人「LLM と Claude 2 つ 登録できる ように、Claude は 撤去と 設計のみ」。
+   社内の AI（ai_cfg_v1）とは 別に、この端末の ai_apikey_claude だけに 置く。読むのは taiseki.html の［Opus］。
+   業務アプリの AI の 口（callAI・getAICfg）からは Claude を 呼べない。 */
+function claudeKeyPaint() {
+  var has = !!_getProviderApiKey('claude'), st = document.getElementById('claude-key-st'), inp = document.getElementById('claude-key'), del = document.getElementById('claude-del-btn');
+  if (st) { st.textContent = has ? '✅ 登録済み' : '未登録'; st.style.color = has ? '#1a7a3a' : '#888'; }
+  if (inp) { inp.value = ''; inp.placeholder = has ? '登録済み（変えるときだけ入れる）' : 'sk-ant-...'; }
+  if (del) del.style.display = has ? '' : 'none';
+}
+function _claudeMsg(t, c) { var e = document.getElementById('claude-msg'); if (e) { e.style.display = t ? '' : 'none'; e.style.color = c || '#555'; e.textContent = t; } }
+function saveClaudeKey() {
+  var v = _stripWrap((document.getElementById('claude-key') || {}).value);
+  if (!v) { _claudeMsg('キーを貼ってから押してください。', '#c00'); return; }
+  if (v.indexOf('sk-ant-') !== 0) { _claudeMsg('Claude の API キーは「sk-ant-」で始まります。貼った文字を確かめてください。', '#c00'); return; }
+  _setProviderApiKey('claude', v); claudeKeyPaint(); _claudeMsg('✅ この端末に保存しました。', '#1a7a3a');
+}
+function delClaudeKey() {
+  if (!confirm('この端末の Claude の API キーを消しますか？')) return;
+  _setProviderApiKey('claude', ''); claudeKeyPaint(); _claudeMsg('消しました。', '#555');
+}
+function testClaudeKey() {
+  var key = _stripWrap((document.getElementById('claude-key') || {}).value) || _getProviderApiKey('claude'), btn = document.getElementById('claude-test-btn');
+  if (!key) { _claudeMsg('❌ API キーが入っていません。', '#c00'); return; }
+  if (btn) btn.disabled = true;
+  _claudeMsg('接続確認中…', '#888');
+  fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model: 'claude-opus-5-6', max_tokens: 16, messages: [{ role: 'user', content: 'hi' }] })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, st: r.status, j: j }; }); }).then(function (x) {
+    if (x.ok) _claudeMsg('✅ つながりました。' + (_getProviderApiKey('claude') === key ? '' : '［💾 キーを保存］を押してください。'), '#1a7a3a');
+    else _claudeMsg('❌ ' + (x.st === 401 ? 'キーが違います。' : 'エラー ' + x.st + '：' + ((x.j.error && x.j.error.message) || '')), '#c00');
+  }).catch(function (e) { _claudeMsg('❌ 接続失敗：' + (e.message || e), '#c00'); }).then(function () { if (btn) btn.disabled = false; });
 }
 
 // ===== AI APIレイヤー =====
 function callAI(system, user, onChunk, onDone, images) {
   var cfg = getAICfg();
-  if (cfg.provider === 'claude') callClaudeAPI(cfg, system, user, onChunk, onDone, images);
-  else if (cfg.provider === 'anythingllm') callAnythingLLMAPI(cfg, system, user, onChunk, onDone, images);
+  if (cfg.provider === 'anythingllm') callAnythingLLMAPI(cfg, system, user, onChunk, onDone, images);
   else if (cfg.provider === 'dify') callDifyAPI(cfg, system, user, onChunk, onDone, images);
   else callOpenAICompatAPI(cfg, system, user, onChunk, onDone, images);
 }
@@ -5801,57 +5806,6 @@ function callDifyAPI(cfg, system, user, onChunk, onDone, images) {
             } else if (obj.event === 'error') {
               onDone(new Error(obj.message || 'Dify エラー'));
             }
-          } catch(e) {}
-        });
-        pump();
-      }).catch(function(e){ onDone(e); });
-    }
-    pump();
-  }).catch(function(e){ onDone(e); });
-}
-
-function callClaudeAPI(cfg, system, user, onChunk, onDone, images) {
-  var userContent = user;
-  if (images && images.length > 0) {
-    userContent = images.map(function(img) {
-      var mt = img.indexOf('data:image/png') === 0 ? 'image/png' : 'image/jpeg';
-      return { type:'image', source:{ type:'base64', media_type:mt, data:img.split(',')[1] } };
-    });
-    if (user) userContent.push({ type:'text', text:user });
-  }
-  fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': cfg.apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true'
-    },
-    body: JSON.stringify({
-      model: cfg.model || 'claude-sonnet-4-6',
-      max_tokens: 2000,
-      stream: true,
-      system: system,
-      messages: [{ role:'user', content:userContent }]
-    })
-  }).then(function(r) {
-    if (!r.ok) { r.text().then(function(t){ onDone(new Error('Claude API ' + r.status + ': ' + t)); }); return; }
-    var reader = r.body.getReader();
-    var decoder = new TextDecoder();
-    var buf = '';
-    function pump() {
-      reader.read().then(function(res) {
-        if (res.done) { onDone(null); return; }
-        buf += decoder.decode(res.value, {stream:true});
-        var lines = buf.split('\n');
-        buf = lines.pop();
-        lines.forEach(function(line) {
-          if (!line.startsWith('data:')) return;
-          var data = line.slice(5).trim();
-          if (data === '[DONE]') return;
-          try {
-            var obj = JSON.parse(data);
-            if (obj.type === 'content_block_delta' && obj.delta && obj.delta.text) onChunk(obj.delta.text);
           } catch(e) {}
         });
         pump();
@@ -6799,7 +6753,7 @@ function runAIDataAgent(baseSystem, user, onChunk, onDone, images) {
 function _setAiModel(model) {
   var s = null;
   try { s = JSON.parse(localStorage.getItem('ai_cfg_v1')); } catch(e) {}
-  if (!s) s = { provider: 'claude', model: 'claude-sonnet-4-6' };
+  if (!s) s = { provider: 'openai' };
   s.model = model;
   localStorage.setItem('ai_cfg_v1', JSON.stringify(s));
   var el = document.getElementById('ai-model');
@@ -7991,10 +7945,6 @@ function generateKanrouDoc() {
   if (_kanrouStreaming) return;
   if (!_kanrouItem) return;
   var cfg = getAICfg();
-  if (!cfg.apiKey && cfg.provider === 'claude') {
-    document.getElementById('kanrou-text').value = '⚠️ Claude APIキーが設定されていません。\n設定画面でAPIキーを登録してください。';
-    return;
-  }
   var docLabel = _kanrouDocType === '完成通知文' ? '完成通知文' : _kanrouDocType;
   var prompt = buildKanrouPrompt(_kanrouItem, docLabel === '完成通知文' ? '完成通知文' : _kanrouDocType);
   var ta = document.getElementById('kanrou-text');
@@ -8202,11 +8152,12 @@ function openSettingsPage() {
   // AI設定を画面に反映
   var aiCfg = getAICfg();
   var el;
-  el = document.getElementById('ai-provider'); if(el){ el.value = aiCfg.provider || 'claude'; }
+  el = document.getElementById('ai-provider'); if(el){ el.value = aiCfg.provider; }
   el = document.getElementById('ai-apikey');   if(el) el.value = aiCfg.apiKey   || '';
   el = document.getElementById('ai-model');    if(el) el.value = aiCfg.model    || '';
   el = document.getElementById('ai-endpoint'); if(el) el.value = aiCfg.endpoint || 'http://localhost:11434';
   _aiToggleEndpoint();
+  claudeKeyPaint(); _claudeMsg('');
   el = document.getElementById('ai-test-result'); if(el) el.style.display = 'none';
   _aiTblCloseForm();
   _aiTblMsg('');
@@ -8769,7 +8720,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.775';
+var APP_VERSION = 'v1.9.776';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -10314,7 +10265,6 @@ function niAiPrompt(src, today, from) {
 /* AI に 聞く。社内の Ollama なら JSON で（format:"json"・思考なし・ゆらぎ 0）。だめなら いつもの callAI */
 function niAiAsk(sys, user) {
   var cfg = getAICfg();
-  if (cfg.provider === 'claude' && !cfg.apiKey) return Promise.reject(new Error('AI の 設定が ありません（設定 → AI）'));
   function viaCallAI() {
     return new Promise(function (res, rej) {
       var out = '';
@@ -10594,7 +10544,6 @@ function niAiDrop(e) {
 /* 画像を 1 枚 AI に 見せて 文字に 起こす */
 function niAiAskImage(sys, user, dataUrl) {
   var cfg = getAICfg();
-  if (cfg.provider === 'claude' && !cfg.apiKey) return Promise.reject(new Error('AI の 設定が ありません（設定 → AI）'));
   function viaCallAI() {
     return new Promise(function (res, rej) {
       var out = '';
@@ -20281,8 +20230,8 @@ function renderHakaSpecAITab(d, spec) {
   }).join('');
 
   var cfg = getAICfg();
-  var modelInfo = cfg.apiKey
-    ? '<span style="color:#666">' + (cfg.provider==='claude' ? 'Claude' : 'ローカルLLM') + ' / ' + (cfg.model || 'claude-sonnet-4-6') + '</span>'
+  var modelInfo = cfg.apiKey || cfg.provider === 'openai'
+    ? '<span style="color:#666">' + 'ローカルLLM / ' + (cfg.model || '') + '</span>'
     : '<span style="color:#c00">⚠️ APIキー未設定</span> <button onclick="openSettingsForAI()" style="margin-left:6px;padding:2px 10px;background:#4a2a7a;color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:11px;font-family:inherit">設定を開く</button>';
 
   var disabled = _hakaSpecAIGenerating ? ' disabled style="opacity:.5;cursor:not-allowed"' : '';
@@ -20405,10 +20354,6 @@ function generateHakaSpecAI(forceRegen) {
   if (_hakaSpecAIGenerating) return;
   if (!currentItem) return;
   var cfg = getAICfg();
-  if (!cfg.apiKey && cfg.provider === 'claude') {
-    showSaveToast(false, 'APIキーが未設定です。設定画面から登録してください');
-    return;
-  }
   var d = currentItem;
   var spec = _hakaSpecData || {};
   var type = _hakaSpecAIType;
@@ -34151,7 +34096,7 @@ function loadSettingsFromSP(){
       var local = {};
       try { local = JSON.parse(localStorage.getItem('ai_cfg_v1') || '{}') || {}; } catch(e){}
       var merged = {
-        provider: shared.provider || local.provider || 'claude',
+        provider: shared.provider || local.provider || 'openai',
         model:    shared.model    || local.model    || '',
         endpoint: shared.endpoint || local.endpoint || '',
         apiKey:   local.apiKey    || ''
@@ -34190,7 +34135,7 @@ function saveSettingsToSP(){
       if(aiRaw){
         var aiCfg = JSON.parse(aiRaw) || {};
         data['ai_cfg_shared_v1'] = {
-          provider: aiCfg.provider || 'claude',
+          provider: aiCfg.provider || 'openai',
           model:    aiCfg.model    || '',
           endpoint: aiCfg.endpoint || ''
         };
@@ -41374,7 +41319,7 @@ function openImageViewer(imgs, startIdx) {
 
     <!-- AI設定 -->
     <div style="background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,0.07);margin-bottom:14px">
-      <div style="font-size:13px;font-weight:700;color:#4a2a7a;margin-bottom:10px">🤖 AI設定</div>
+      <div style="font-size:13px;font-weight:700;color:#4a2a7a;margin-bottom:10px">🤖 AI設定（社内の AI）</div>
       <div style="background:#eef5ff;border:1px solid #b8d4f5;border-radius:6px;padding:7px 10px;font-size:11px;color:#1a3a6a;line-height:1.6;margin-bottom:10px">
         ℹ️ <b>保存先について:</b><br>
         ・<b>プロバイダー / モデル / エンドポイント</b> → SharePoint共有（全社員に自動配布）<br>
@@ -41385,7 +41330,6 @@ function openImageViewer(imgs, startIdx) {
           <label style="font-size:12px;color:#555;min-width:80px">プロバイダー</label>
           <select id="ai-provider" onchange="_aiToggleEndpoint()" style="font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
             <option value="openai">ローカルLLM（Ollama・別PC/GPU）</option>
-            <option value="claude">Claude API（クラウド・要APIキー）</option>
             <option value="anythingllm">AnythingLLM（社内RAG・同期型）</option>
             <option value="dify">Dify（社内アプリ連携）</option>
           </select>
@@ -41393,11 +41337,11 @@ function openImageViewer(imgs, startIdx) {
         <div id="ai-prov-hint" style="background:#f3eefb;border:1px solid #d6c5ef;border-radius:6px;padding:7px 10px;font-size:11px;color:#4a2a7a;line-height:1.6"></div>
         <div id="ai-apikey-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <label style="font-size:12px;color:#555;min-width:80px">APIキー <span style="font-size:10px;color:#888;font-weight:normal">(端末のみ)</span></label>
-          <input id="ai-apikey" type="password" placeholder="sk-ant-..." style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
+          <input id="ai-apikey" type="password" placeholder="" style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
         </div>
         <div id="ai-model-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <label style="font-size:12px;color:#555;min-width:80px">モデル</label>
-          <input id="ai-model" list="ai-model-list" placeholder="claude-sonnet-4-6" style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
+          <input id="ai-model" list="ai-model-list" placeholder="gemma4:12b" style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
           <datalist id="ai-model-list"></datalist>
         </div>
         <div id="ai-endpoint-row" style="display:none;flex-direction:column;gap:6px">
@@ -41432,6 +41376,27 @@ function openImageViewer(imgs, startIdx) {
         </div>
         <pre id="ai-test-result" style="display:none;font-size:12px;font-family:inherit;background:#f5f5f5;border-radius:6px;padding:8px 12px;margin:0;white-space:pre-wrap;word-break:break-all"></pre>
       </div>
+    </div>
+
+    <!-- Claude（v1.9.776：撤去と設計だけ。社内の AI の設定とは別に登録する） -->
+    <div style="background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,0.07);margin-bottom:14px">
+      <div style="font-size:13px;font-weight:700;color:#4a2a7a;margin-bottom:10px">☁️ Claude（撤去・設計だけで使う）</div>
+      <div style="background:#eef5ff;border:1px solid #b8d4f5;border-radius:6px;padding:7px 10px;font-size:11px;color:#1a3a6a;line-height:1.6;margin-bottom:10px">
+        ・使うのは <b>撤去の体積（🧪 テスト）の［Opus］</b>だけです。設計の AI も、できたらここのキーを使います。<br>
+        ・AIチャット・メールや FAX の読み取り・文章作りでは使いません（上の社内の AI のまま）。<br>
+        ・キーは<b>この端末だけ</b>に保存します。ほかの人には配られません。
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <label style="font-size:12px;color:#555;min-width:80px">APIキー</label>
+        <input id="claude-key" type="password" autocomplete="off" placeholder="sk-ant-..." style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
+        <span id="claude-key-st" style="font-size:12px"></span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button onclick="saveClaudeKey()" style="padding:8px 18px;background:#4a2a7a;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit">💾 キーを保存</button>
+        <button id="claude-test-btn" onclick="testClaudeKey()" style="padding:8px 18px;background:#1a5a7a;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit">🔌 接続テスト</button>
+        <button id="claude-del-btn" onclick="delClaudeKey()" style="padding:8px 14px;background:#f0f0f0;color:#555;border:none;border-radius:8px;cursor:pointer;font-size:12px;font-family:inherit">キーを消す</button>
+      </div>
+      <pre id="claude-msg" style="display:none;font-size:12px;font-family:inherit;background:#f5f5f5;border-radius:6px;padding:8px 12px;margin:8px 0 0;white-space:pre-wrap;word-break:break-all"></pre>
     </div>
 
     <!-- 声の言葉帳（v1.9.460） -->

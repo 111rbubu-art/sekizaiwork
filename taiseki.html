@@ -65,7 +65,7 @@ td:first-child,th:first-child{text-align:left}
 <input type="file" id="fl" accept="image/*" hidden>
 <script>
 "use strict";
-var APP_VER = "v0.3";
+var APP_VER = "v0.4";
 /* 座標（mm）：x＝左から右、y＝上（腰石の天端が 0、羽目のない お墓も同じ）、z＝手前から奥。
    カメラ C＝[焦点距離(px), 左右の向き, 上下の向き, かたむき, x, y, z] */
 var KINDS = ["白御影石", "黒御影石", "白河石", "大谷石", "コンクリート"];
@@ -553,16 +553,38 @@ function httpErr(r, who) {
     throw new Error(r.status === 401 && who === "opus" ? "Opus の API キーが違います。業務アプリの 設定 → AI で入れ直してください。" : AI[who].n + " から " + r.status + "：" + String(m).slice(0, 160));
   });
 }
+/* 業務アプリの AI チャットと同じ 接続先・同じ 順番で頼む（前後に付いた引用符や末尾の / を落とす） */
+function localBase() {
+  var c = aiCfg(), u = lsGet("ai_endpoint_openai") || (c.provider === "openai" && c.endpoint) || "http://localhost:11434";
+  return String(u).replace(/^[\s"'“”‘’「『<＜]+/, "").replace(/[\s"'“”‘’」』>＞]+$/, "").replace(/\/+$/, "");
+}
 function askLocal(sig) {
-  var c = aiCfg(), base = (lsGet("ai_endpoint_openai") || "http://localhost:11434").replace(/\/+$/, ""), m = c.provider === "openai" && c.model || "gemma4:12b", ph = aiPhoto(1280, 1280 * 1280);
-  return fetch(base + "/api/tags", { signal: sig }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (j) {
+  var c = aiCfg(), base = localBase(), m = c.provider === "openai" && c.model || "gemma4:12b", ph = aiPhoto(1280, 1280 * 1280), log = [];
+  if (!/^https?:\/\//i.test(base)) return Promise.reject(new Error("社内の AI の接続先の書き方が違います：" + base));
+  function post(mode) {
+    var body = mode === "compat" ? { model: m, stream: false, temperature: 0, reasoning_effort: "none", response_format: { type: "json_schema", json_schema: { name: "ten", strict: true, schema: aiSchema() } },
+      messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "data:image/jpeg;base64," + ph.b64 } }, { type: "text", text: aiPrompt() }] }] }
+      : { model: m, stream: false, format: aiSchema(), options: { temperature: 0, num_ctx: 16384 }, messages: [{ role: "user", content: aiPrompt(), images: [ph.b64] }] };
+    if (mode === "think") body.think = false;
+    return fetch(base + (mode === "compat" ? "/v1/chat/completions" : "/api/chat"), { method: "POST", signal: sig, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = null; try { j = JSON.parse(t); } catch (e) {}
+        var x = j && (mode === "compat" ? j.choices && j.choices[0] && j.choices[0].message : j.message);
+        if (r.ok && x && x.content) return x.content;
+        var e = j && j.error; log.push((mode === "compat" ? "/v1/chat/completions" : "/api/chat") + " → " + r.status + (e ? " " + String(e.message || e).slice(0, 120) : j ? "" : "（AI ではない画面が返りました）"));
+        return null;
+      });
+    });
+  }
+  return fetch(base + "/api/tags", { signal: sig }).then(function (r) { return r.ok ? r.json().catch(function () { return {}; }) : {}; }).then(function (j) {
     /* 業務アプリと同じ：12b は GPU 版があれば そちら */
     if (m === "gemma4:12b") (j.models || []).some(function (x) { var n = x.name || x.model || ""; if (/^gemma4-gpu(:|$)/.test(n)) { m = n; return true; } return false; });
-    return fetch(base + "/api/chat", { method: "POST", signal: sig, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: m, stream: false, think: false, format: aiSchema(), options: { temperature: 0, num_ctx: 16384 }, messages: [{ role: "user", content: aiPrompt(), images: [ph.b64] }] }) });
-  }).then(function (r) { return r.ok ? r.json() : httpErr(r, "local"); }).then(function (j) {
-    return { text: (j.message && j.message.content) || "", kx: img.width / 1000, ky: img.height / 1000, model: m, yen: 0 };
-  });
+    var o = ["think", "native", "compat"], f = lsGet("ai_ollama_mode"); if (o.indexOf(f) > 0) o = [f].concat(o.filter(function (x) { return x !== f; }));
+    return (function next(i) {
+      if (i >= o.length) throw new Error("社内の AI が答えませんでした。接続先 " + base + "　モデル " + m + "　" + log.filter(function (x, k) { return log.indexOf(x) === k; }).join("　"));
+      return post(o[i]).then(function (t) { return t == null ? next(i + 1) : t; });
+    })(0);
+  }).then(function (t) { return { text: t, kx: img.width / 1000, ky: img.height / 1000, model: m, yen: 0 }; });
 }
 function askOpus(sig) {
   var key = lsGet("ai_apikey_claude"), ph = aiPhoto(2000, 3600000);
@@ -608,6 +630,9 @@ function aiBuild(a) {
       while (typeof p.base === "string" && !got[p.base]) p.base = by[p.base].base; /* 下の石がないときは その下 */
     });
     refitAll();
+    /* 目の高さに近い石は、奥のかどが少しずれるだけで奥行が何倍にもなる。
+       石塔の石は ほぼ正方形なので、かけ離れたら 奥行＝幅（仮）にする */
+    S.parts.forEach(function (p) { if (p.on && !p.hid && /^(芝台|中台|上台|竿石)$/.test(p.n) && (p.d > p.w * 1.5 || p.d < p.w * .6)) { p.hid = true; p.d = p.w; refitAll(); } });
     return { st: snap() };
   });
 }

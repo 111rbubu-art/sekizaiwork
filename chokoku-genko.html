@@ -2937,7 +2937,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v59.4";
+var APP_VER = "v59.5";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -19311,7 +19311,7 @@ function rubShiFix(L, chs, isNum, hit, ch){
     if (at(i) !== "士") continue;
     var it = L.items[i];
     if (!it) continue;
-    if (it.pick || (it.anch && it.anch.hand)) continue;     /* 人が決めた読みは そのまま */
+    if (it.pick || (it.anch && (it.anch.hand || it.anch.cld))) continue;     /* 人が決めた読み・Claude の読み（v59.5。「明信士」の 明 を 年号と みて 十 に して いた）は そのまま */
     var why = "";
     for (d = 1; d <= 2 && !why; d++)                        /* ① 年号の 1〜2 字下 */
       if (isEra(at(i - d))) why = at(i - d) + "（年号）の " + d + " 字下";
@@ -20100,7 +20100,11 @@ async function rubBuApply(plan, inkA, model, arP, opts){
       if (!(ov9 > (q.y2 - q.y1) * 0.5)) return;
       fx = L;
     });
-    if (fx){ used.push(fx); lines.push(fx); nFix++; continue; }
+    if (fx){
+      /* 解析の 前に Claude に頼んだ 列は 墨が まだ 無いので、ここで 入れる（v59.5） */
+      if (!fx.aiUrl){ fx.aiUrl = inkA.url; fx.aiSc = inkA.sc; fx.aiId = inkA.id; fx.inkBy = "whole"; }
+      used.push(fx); lines.push(fx); nFix++; continue;
+    }
     if (!jb.bs.length) continue;
     var bs = jb.bs.map(function(b){ return { x: b.x, y: b.y, w: b.w, h: b.h, score: b.score }; });
     var td = null;
@@ -30030,7 +30034,8 @@ function cldBand(L, q0){
   } else { L = null; q = q0 || rubBandQ(); }
   var ov = (q.x2 - q.x1) * 0.12;
   var a = rubInCrop({ x1: q.x1 - ov, x2: q.x2 + ov, y1: q.y1, y2: q.y2 });
-  return { L: L, S: S, gk: rubGeoKey(), st: "wait", q0: q,
+  /* 列が まだ 分かれて いない 広い 範囲（解析の 前など）は、読んでから 列に 分ける（cldSplit。v59.5） */
+  return { L: L, S: S, gk: rubGeoKey(), st: "wait", q0: q, wide: !L && (q.y2 - q.y1) < (q.x2 - q.x1) * 12,
            q: { x1: Math.max(0, Math.round(a.x1)), x2: Math.min(RUB.W, Math.round(a.x2)),
                 y1: Math.max(0, Math.round(a.y1)), y2: Math.min(RUB.H, Math.round(a.y2)) } };
 }
@@ -30053,26 +30058,27 @@ function cldTargets(){
     if (!has) out.push(cldBand(null, q));
   });
   S.rub.bandL = kL; S.rub.bandR = kR;
+  if (!out.length){ var ar = rubArea(); out.push(cldBand(null, { x1: ar.x1, x2: ar.x2, y1: ar.y1, y2: ar.y2 })); }
   return out.sort(function(a, b){ return a.q0.x1 - b.q0.x1; });
 }
 /* 長い列は 上から 何枚かに 切る。切れ目で 半分に なった字は 読みちがえる（二 と 三）ので、字 1 つぶんより 多く 重ねる */
-function cldCuts(q){
-  var w = q.x2 - q.x1, h = q.y2 - q.y1, seg = Math.min(h, w * 4.5), ov = w * 1.3;
+function cldCuts(q, wide){
+  var w = q.x2 - q.x1, h = q.y2 - q.y1, seg = Math.min(h, w * (wide ? 1.6 : 4.5)), ov = w * (wide ? 0.45 : 1.3);
   var n = h <= seg ? 1 : Math.ceil((h - ov) / (seg - ov)), out = [];
   for (var i = 0; i < n; i++){
     var y = n === 1 ? q.y1 : q.y1 + (h - seg) * i / (n - 1);
-    var c = rubCutCv({ x1: q.x1, x2: q.x2, y1: y, y2: y + seg }, 640, 2500);
+    var c = rubCutCv({ x1: q.x1, x2: q.x2, y1: y, y2: y + seg }, wide ? 1200 : 640, wide ? 1960 : 2500);
     if (c){ c.top = i === 0; c.bot = i === n - 1; out.push(c); }
   }
   return out;
 }
-function cldPrompt(cuts){
-  return "日本の墓石に彫られた文字の拓本です。縦書きの 1 列を、上から順に " + cuts.length + " 枚に切って渡しています" +
+function cldPrompt(cuts, wide){
+  return "日本の墓石に彫られた文字の拓本です。縦書きの" + (wide ? "列が横にいくつか並んだ拓本" : " 1 列") + "を、上から順に " + cuts.length + " 枚に切って渡しています" +
     (cuts.length > 1 ? "（となりの画像どうしは一部が重なっています）" : "") + "。\n" +
     cuts.map(function(c, i){ return "画像 " + (i + 1) + "：横 " + c.cv.width + " × 縦 " + c.cv.height + " ピクセル"; }).join("\n") +
-    "\n\n画像ごとに、まん中の列の文字を上から 1 字ずつ、文字と、その字の墨をちょうど囲む四角を答えてください。\n" +
+    "\n\n画像ごとに、" + (wide ? "すべての列の文字を、右の列から順に、列ごとに上から" : "まん中の列の文字を上から") + " 1 字ずつ、文字と、その字の墨をちょうど囲む四角を答えてください。\n" +
     "・x1,y1 は左上、x2,y2 は右下。その画像の左上を 0,0 としたピクセルの整数。\n" +
-    "・左右の端に少しだけ写っているとなりの列の字、石の傷・汚れ・ふちの線は入れない。\n" +
+    (wide ? "・石の傷・汚れ・ふちの線は入れない。\n" : "・左右の端に少しだけ写っているとなりの列の字、石の傷・汚れ・ふちの線は入れない。\n") +
     "・列が途中で 2 列に分かれているときは、右の列を上から下まで、そのあと左の列の順に、すべて入れる。\n" +
     "・上下の切れ目で切れている字は入れない（となりの画像に全体が写っています）。重なりに写っている字は、両方の画像で答えてよい。\n" +
     "・内容は戒名・俗名・命日・享年・建立者などです。旧字・異体字は、見えている形のまま答える（新字に直さない）。\n" +
@@ -30086,7 +30092,7 @@ function cldSchema(){
     properties: { img: I, ch: { type: "string" }, x1: I, y1: I, x2: I, y2: I,
                   sure: { type: "string", enum: ["high", "mid", "low"] }, alt: { type: "array", items: { type: "string" } } } } } } };
 }
-async function cldAsk(cuts, sig){
+async function cldAsk(cuts, sig, wide){
   var key = ""; try { key = String(localStorage.getItem("ai_apikey_claude") || "").trim(); } catch(e){}
   if (!key) throw new Error("Claude の API キーが、この端末に入っていません。業務アプリの 設定 →「☁️ Claude」で入れてください");
   var ct = [];
@@ -30094,7 +30100,7 @@ async function cldAsk(cuts, sig){
     ct.push({ type: "text", text: "画像 " + (i + 1) });
     ct.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: c.cv.toDataURL("image/jpeg", 0.92).split(",")[1] } });
   });
-  ct.push({ type: "text", text: cldPrompt(cuts) });
+  ct.push({ type: "text", text: cldPrompt(cuts, wide) });
   var r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: sig,
     headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
     body: JSON.stringify({ model: "claude-opus-5-6", max_tokens: 32000, stream: true,
@@ -30180,6 +30186,7 @@ async function cldGo(all){
 }
 /* 頼む（いちどに 3 列まで）。1 列が うまく いかなくても ほかの 列は 続ける */
 async function cldRun(ls){
+  ls = ls.slice();                                  /* 読んで 列に 分けると CLD.list が 増える。増えた分を また 頼まない */
   var ab = CLD.ab = new AbortController(), at = 0;
   CLD.busy = true; CLD.t = Date.now();
   ls.forEach(function(R){ R.st = "wait"; R.err = ""; });
@@ -30190,7 +30197,7 @@ async function cldRun(ls){
       var R = ls[at++]; R.st = "run"; cldTabs();
       try { await cldOne(R, ab.signal); R.st = "ok"; }
       catch(e){ R.st = "err"; R.err = (e && e.message) || "Claude に つながりませんでした"; }
-      if (!ab.signal.aborted){ if (R === CLD.res) cldDraw(); else { cldTabs(); cldInfo(); } }
+      if (!ab.signal.aborted){ if (R === CLD.res || CLD.list.indexOf(R) < 0) cldDraw(); else { cldTabs(); cldInfo(); } }
     }
   }
   await Promise.all([work(), work(), work()]);
@@ -30202,12 +30209,54 @@ async function cldRun(ls){
   } else cldDraw();
   rubPanel();
 }
+/* 広い 範囲で 読んだ 字を 列に 分ける（v59.5。本人の 画像：4 列を 1 列として 出し、読みが 重なって 見えなかった）。
+   上から 順に、すぐ上の 字と 横の まん中が そろう 列へ つなぐ。そろう 列が 無い／その 列の 同じ 高さに もう 字が ある ときは 新しい 列。
+   上が 1 列（戒名）・下が 2 列（命日・俗名）の ときは 3 本に なる（解析の 列の 分け方と 同じ） */
+function cldSplit(cs){
+  var cols = [], sz = _med(cs.map(function(c){ return Math.max(c.w, c.h); }));
+  cs.forEach(function(c){
+    var cx = c.x + c.w / 2, best = null, bd = 1e9;
+    cols.forEach(function(k){
+      var p = k[k.length - 1], ps = k.slice(-3);
+      if (Math.min(p.y + p.h, c.y + c.h) - Math.max(p.y, c.y) > 0.4 * Math.min(p.h, c.h)) return;
+      var mx = ps.reduce(function(a, t){ return a + t.x + t.w / 2; }, 0) / ps.length;
+      /* 近くの 字の 大きさを ものさしに（一・日 のような 平たい 字・細い 字で 狂わない ように 近くの 3 字と くらべる） */
+      var u = Math.max.apply(null, [c.w, c.h].concat(k.slice(-2).map(function(t){ return Math.min(Math.max(t.w, t.h), 1.3 * Math.max(c.w, c.h, sz * 0.6)); })));
+      var d = Math.abs(cx - mx);
+      if (d < u * 0.45 && d < bd){ bd = d; best = k; }
+    });
+    if (best) best.push(c); else cols.push([c]);
+  });
+  return cols;
+}
+/* 1 つの 範囲の 答えを 列ごとの 答えに。帯は 列の 字の はばで、上下は その列の 字の ある 所 */
+function cldSplitR(R){
+  var cols = cldSplit(R.chars); if (cols.length < 2) return [R];
+  return cols.map(function(k){
+    var x1 = 1e9, x2 = -1e9, y1 = 1e9, y2 = -1e9, h = _med(k.map(function(c){ return c.h; }));
+    k.forEach(function(c){ x1 = Math.min(x1, c.x); x2 = Math.max(x2, c.x + c.w); y1 = Math.min(y1, c.y); y2 = Math.max(y2, c.y + c.h); });
+    var n = cldBand(null, { x1: x1, x2: x2, y1: Math.max(0, y1 - h * 0.3), y2: Math.min(RUB.H, y2 + h * 0.3) });
+    n.wide = false; n.st = "ok"; n.chars = k; n.sec = R.sec; n.yen = num(R.yen, 0) / cols.length;
+    return n;
+  }).sort(function(a, b){ return a.q0.x1 - b.q0.x1; });
+}
 async function cldOne(R, sig){
-  var t0 = Date.now(), cuts = cldCuts(R.q);
+  var t0 = Date.now(), cuts = cldCuts(R.q, R.wide);
   if (!cuts.length) throw new Error("切り抜けませんでした（列の範囲が小さすぎます）");
-  var a = await cldAsk(cuts, sig), cs = cldMerge(a.chars, cuts);
+  var a = await cldAsk(cuts, sig, R.wide), cs = cldMerge(a.chars, cuts);
   R.yen = a.yen;
   if (!cs.length) throw new Error("Claude は字を 1 つも見つけられませんでした");
+  R.chars = cs; R.sec = Math.round((Date.now() - t0) / 1000);
+  var ps = R.wide ? cldSplitR(R) : [R];
+  for (var i = 0; i < ps.length; i++) await cldTidy(ps[i]);
+  if (ps.length > 1){
+    var at = CLD.list.indexOf(R); if (at < 0) return;
+    CLD.list.splice.apply(CLD.list, [at, 1].concat(ps));
+    if (CLD.res === R) CLD.res = ps[0];
+  }
+}
+async function cldTidy(R){
+  var cs = R.chars;
   /* 端は 目分量なので、社内AI の枠と 同じやり方で 墨に 合わせて 締め直す（墨が 無ければ そのまま） */
   var td = null;
   try { td = await rubBoxTidy(cs.map(function(c){ return { x: c.x, y: c.y, w: c.w, h: c.h, score: 1 }; }), R.q, R.q0); } catch(e){}
@@ -30215,7 +30264,6 @@ async function cldOne(R, sig){
     if (j < 0) return;
     var b = td.boxes[j]; cs[i].x = b.x; cs[i].y = b.y; cs[i].w = b.w; cs[i].h = b.h;
   });
-  R.chars = cs; R.sec = Math.round((Date.now() - t0) / 1000);
 }
 function cldChOf(it){ return (it && (it.pick || (it.anch && it.anch.ch))) || ""; }
 /* くらべる：k … "same" 同じ字／"diff" ちがう字／"new" Claude だけ */
@@ -30229,12 +30277,13 @@ function cldComp(R){
   });
   return { its: its, pr: pr, k: k, miss: its.map(function(_, j){ return !used[j]; }) };
 }
-function cldDiff(R){ var c = cldComp(R); return c.k.filter(function(t){ return t !== "same"; }).length + c.miss.filter(Boolean).length; }
+/* いまの 枠が 1 つも 無い 列は くらべる 相手が 無いので 0 */
+function cldDiff(R){ var c = cldComp(R); if (!c.its.length) return 0; return c.k.filter(function(t){ return t !== "same"; }).length + c.miss.filter(Boolean).length; }
 function cldInfo(){
   var e = $("cldInfo"), R = CLD.res; if (!e || !R) return;
   var y = CLD.list.reduce(function(a, r){ return a + num(r.yen, 0); }, 0);
   e.innerHTML = (R.chars ? "社内AI <b>" + cldComp(R).its.length + "</b> 字　Claude <b>" + R.chars.length + "</b> 字　" +
-      '<b style="color:#FFB020;">ちがう所 ' + cldDiff(R) + "</b>"
+      (cldComp(R).its.length ? '<b style="color:#FFB020;">ちがう所 ' + cldDiff(R) + "</b>" : "")
     : R.st === "err" ? '<b style="color:#FF8A80;">' + esc(R.err) + "</b>" : "Claude が読んでいます…") +
     (CLD.busy ? "　" + Math.round((Date.now() - CLD.t) / 1000) + " 秒" : "") + (y ? "　約 " + Math.max(1, Math.round(y)) + " 円" : "");
 }
@@ -30243,7 +30292,7 @@ function cldTabs(){
   var e = $("cldTabs"); if (!e) return;
   e.style.display = CLD.list.length > 1 ? "flex" : "none";
   e.innerHTML = CLD.list.map(function(R, i){
-    var t = { wait: "…", run: "読み中…", err: "✕", used: "✓ 入れた" }[R.st] || ("ちがう " + cldDiff(R));
+    var t = { wait: "…", run: "読み中…", err: "✕", used: "✓ 入れた" }[R.st] || (cldComp(R).its.length ? "ちがう " + cldDiff(R) : R.chars.length + " 字");
     return '<button class="mini" data-i="' + i + '" style="' + (R === CLD.res ? "background:#FFD400;border-color:#FFD400;color:#111;font-weight:bold;" :
       R.st === "used" ? "background:#1d3a28;color:#9BE0AE;border-color:#2FA84F;" : "") + '">' + (i + 1) + " 列　" + t + "</button>";
   }).join("");
@@ -30269,14 +30318,23 @@ function cldDraw(){
   var c = R.chars && R.st !== "used" ? cldComp(R) : null;
   function strip(ox, bs){
     g.drawImage(rubSrcCv(), q.x1, q.y1, qw, qh, ox, 0, SW, CH);
+    /* 途中で 2 列に 分かれる 所は、読みも 左から 順に ずらして 並べる（重ねない） */
+    var ks = cldSplit(bs.slice().sort(function(a, b){ return (a.y + a.h / 2) - (b.y + b.h / 2); })).map(function(k){
+      return { k: k, x: _med(k.map(function(t){ return t.x + t.w / 2; })), y1: k[0].y, y2: k[k.length - 1].y + k[k.length - 1].h }; });
+    ks.forEach(function(a){
+      var n = ks.filter(function(b){ return b !== a && b.x < a.x && Math.min(a.y2, b.y2) > Math.max(a.y1, b.y1); }).length;
+      a.k.forEach(function(t){ t.ln = n; });
+    });
+    var many = ks.some(function(a){ return a.k[0].ln > 0; });
     bs.forEach(function(b){
+      var ln = b.ln || 0;
       var x = ox + (b.x - q.x1) * sc, y = (b.y - q.y1) * sc;
       g.strokeStyle = b.c; g.lineWidth = b.hot ? 3 : 2; g.strokeRect(x, y, b.w * sc, b.h * sc);
-      var fs = Math.max(13, Math.min(34, b.h * sc * 0.75)), ty = y + b.h * sc / 2;
-      if (b.hot){ g.fillStyle = "rgba(255,176,32,.28)"; g.fillRect(ox + SW, y, LW, b.h * sc); }
+      var fs = Math.max(13, Math.min(many ? 24 : 34, b.h * sc * 0.75)), lx = ox + SW + 8 + ln * 28, ty = y + b.h * sc / 2;
+      if (b.hot){ g.fillStyle = "rgba(255,176,32,.28)"; g.fillRect(lx - 4, y, fs + 8, b.h * sc); }
       g.font = fs + 'px "Yu Mincho","Hiragino Mincho ProN","Noto Serif CJK JP",serif'; g.textAlign = "left"; g.textBaseline = "middle";
-      g.fillStyle = b.hot ? "#FFD27A" : "#e8eef5"; g.fillText(b.t || "□", ox + SW + 8, ty);
-      if (b.s){ g.font = "11px sans-serif"; g.fillStyle = "#9fb0c3"; g.fillText(b.s, ox + SW + 12 + fs, ty); }
+      g.fillStyle = b.hot ? "#FFD27A" : "#e8eef5"; g.fillText(b.t || "□", lx, ty);
+      if (b.s){ g.font = "11px sans-serif"; g.fillStyle = "#9fb0c3"; g.fillText(b.s, lx + fs + 4, ty); }
     });
   }
   var its = c ? c.its : ((R.L && R.L.items) || []).filter(function(it){ return it && it.px; }), hotI = {};
@@ -30285,7 +30343,7 @@ function cldDraw(){
     return { x: it.px.x, y: it.px.y, w: it.px.w, h: it.px.h, t: cldChOf(it), c: it.byHand ? "#00B7C3" : "#8A2BE2", hot: c && (hotI[j] || c.miss[j]) };
   }));
   strip(SW + LW + GAP, (R.chars || []).map(function(b, i){
-    return { x: b.x, y: b.y, w: b.w, h: b.h, t: b.ch, c: "#2FA84F", hot: c && c.k[i] !== "same",
+    return { x: b.x, y: b.y, w: b.w, h: b.h, t: b.ch, c: "#2FA84F", hot: c && its.length && c.k[i] !== "same",
              s: b.sure === "high" ? "" : "？" + b.alt.slice(0, 2).join("") };
   }));
 }

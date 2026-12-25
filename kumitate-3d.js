@@ -1,7 +1,7 @@
 // 組み立て（kumitate.html）の 3D 表示（Three.js r160・同梱）。位置と 大きさは kumitate-engine.js の 答え（boxes）を 使う
 import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
-import { partGroup, featureEdges, fusionMouse, useOcc, occOn } from './zumen-3d.js?v=0.9.229';
+import { partGroup, featureEdges, fusionMouse, useOcc, occOn } from './zumen-3d.js?v=0.9.234';
 
 export function create(box, onPick, onDbl, onCtx, onBox){
   var renderer = new THREE.WebGLRenderer({ antialias:true, preserveDrawingBuffer:true });
@@ -87,6 +87,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   var meshes = [], wakuMeshes = [], wakuTags = [], areaRects = [], ancMeshes = [], alive = true, fitted = false, last = null, viewName = '3d';
   var badMat = new THREE.MeshBasicMaterial({ color:0xd92020, transparent:true, opacity:0.32, depthWrite:false, side:THREE.DoubleSide }), badLine = new THREE.LineBasicMaterial({ color:0xb42020 });
   var jmMat = new THREE.MeshBasicMaterial({ color:0x06b6d4, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide }), jmLine = new THREE.LineBasicMaterial({ color:0x0e7490 }), jmWMat = new THREE.MeshBasicMaterial({ color:0xf59e0b, transparent:true, opacity:0.4, depthWrite:false, side:THREE.DoubleSide }), jmWLine = new THREE.LineBasicMaterial({ color:0xb45309 });
+  var ghostLine = new THREE.LineBasicMaterial({ color:0x334155, transparent:true, opacity:0.28, depthWrite:false });
   var lineMat = new THREE.LineBasicMaterial({ color:0x1a1a1a }), darkLine = new THREE.LineBasicMaterial({ color:0x9aa0a8 }), selMat = new THREE.LineBasicMaterial({ color:0xe07a1f }), selDash = new THREE.LineDashedMaterial({ color:0xe07a1f, dashSize:14, gapSize:10 }), hitMat = new THREE.LineBasicMaterial({ color:0xd92020 }), kidMat = new THREE.LineBasicMaterial({ color:0xf0a050 });   // 子（親と 一緒に 動く）＝薄い 橙 v0.8.272
 
   function size(){ var w = box.clientWidth || 300, h = box.clientHeight || 300; renderer.setSize(w, h, false); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px'; cam.aspect = w / h; cam.updateProjectionMatrix(); dirty = true; }
@@ -100,7 +101,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   var MBIN = [];
   function matBin(m){ if (!m) return; [].concat(m).forEach(function(x){ if (x && MBIN.indexOf(x) < 0) MBIN.push(x); }); if (MBIN.length > 3000) MBIN.splice(0, MBIN.length - 3000).forEach(function(x){ x.dispose(); }); }
   function matFlush(){ if (!MBIN.length) return; var L = MBIN; MBIN = []; L.forEach(function(x){ x.dispose(); }); }
-  function clear(){ wtMap = new WeakMap(); var keep = [edgeMat, lineMat, darkLine, selMat, selDash, hitMat, kidMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) matBin(c.material); }); } meshes = []; wakuMeshes = []; wakuTags = []; jMeshes = []; ancMeshes = []; }
+  function clear(){ wtMap = new WeakMap(); var keep = [ghostLine, edgeMat, lineMat, darkLine, selMat, selDash, hitMat, kidMat, badMat, badLine, jmMat, jmLine, jmWMat, jmWLine]; while (group.children.length) { group.children.pop().traverse(function(c){ if (c.geometry && !c.geometry.userData.cached) c.geometry.dispose(); if (c.material && keep.indexOf(c.material) < 0) matBin(c.material); }); } meshes = []; wakuMeshes = []; wakuTags = []; jMeshes = []; ancMeshes = []; }
 
   // 形の ある 部材の 立体（CSG・面の ならし・かどの 線）は 重いので、形が 同じ 間は 作り直さない。
   // 選ぶ・敷地を 打つ などで update が 来ても、形の 中身（JSON）が 同じなら 前に 作った 形を 写して 色と 線だけ 付け直す
@@ -301,10 +302,11 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         : new THREE.MeshStandardMaterial({ color:c0, roughness:src ? 0.32 : 0.4, metalness:0.05, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1, side:THREE.DoubleSide });
       if (src) triMat(sm, src, k, false);
       if (MODE === 'real') reflHook(sm, rlvOf(b.y1));   // 天端に 石どうしの 映り込み（書き出す ときだけ 効く）
+      var gh = !!r.ghost && !hl; if (gh) { sm.transparent = true; sm.opacity = 0.16; sm.depthWrite = false; }   // 一覧で 選んだ 所の ほかは 薄く（v0.8.312）
       if (MODE === 'line') { sm.colorWrite = false; sm.depthWrite = false; }   // 面は 描かない（奥の 線も 見える）。押す ための 面は 残す
       var on = sel && typeof sel === 'object' ? !!sel[k] : k === sel; // sel＝1 つの 鍵 か、{鍵:1}（外柵 ぜんぶ など）
       var kd = !on && r.kid && r.kid[k] && !hl && !bad; if (kd) { sm.color.lerp(new THREE.Color(0xf0a050), src ? 0.45 : 0.4); if (sm.emissive) sm.emissive = new THREE.Color(0x3a1a00); }   // 選んだ 親の 子・孫（親と 一緒に 動く）＝薄い 橙（v0.8.272）
-      var lm = on ? selMat : kd ? kidMat : hit[k] || bad ? hitMat : MODE === 'line' ? colLine(c0) : dark ? darkLine : lineMat;   // 線のみ＝ソリッドと 同じ 色の 線（v0.8.88）
+      var lm = gh ? ghostLine : on ? selMat : kd ? kidMat : hit[k] || bad ? hitMat : MODE === 'line' ? colLine(c0) : dark ? darkLine : lineMat;   // 線のみ＝ソリッドと 同じ 色の 線（v0.8.88）
       var rot = +(r.parts[k].rot || 0) * Math.PI / 180;   // 足した 部材の 回転（箱＝回した 形を 囲む 箱）
       if (rot) { g.dispose(); g = new THREE.BoxGeometry(r.parts[k].ow || r.parts[k].w, h, r.parts[k].od || r.parts[k].d); }
       var m = new THREE.Mesh(g, sm);
@@ -394,7 +396,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
         tp.rotation.x = -Math.PI / 2; tp.position.set((tz.x0 + tz.x1) / 2, ty, tz.z0 + td / 2); tp.renderOrder = 6; group.add(tp); }
       var tpts = [[tz.x0, tz.z0], [tz.x1, tz.z0], [tz.x1, tz.z1], [tz.x0, tz.z1], [tz.x0, tz.z0]].map(function(q){ return new THREE.Vector3(q[0], ty, q[1]); });
       var tl = new THREE.Line(new THREE.BufferGeometry().setFromPoints(tpts), new THREE.LineDashedMaterial({ color:0x16a34a, dashSize:30, gapSize:20, depthTest:false })); tl.computeLineDistances(); tl.renderOrder = 7; group.add(tl);
-      var tlb = textSprite(tz.on ? '塔婆設置位置' : '塔婆設置位置（なし）', '#f0fdf4', '#15803d', pxSc(13)); tlb.center.set(0.5, 0.5); tlb.position.set((tz.x0 + tz.x1) / 2, ty + 10, tz.z0 + td / 2); tlb.renderOrder = 8; if (tlb.material) tlb.material.depthTest = false; group.add(tlb); }
+      var tlb = textSprite(tz.on || tz.plan ? '塔婆エリア' : '塔婆エリア（なし）', '#f0fdf4', '#15803d', pxSc(13)); tlb.center.set(0.5, 0.5); tlb.position.set((tz.x0 + tz.x1) / 2, ty + 10, tz.z0 + td / 2); tlb.renderOrder = 8; if (tlb.material) tlb.material.depthTest = false; group.add(tlb); }
     // 合わない 所（拝石が 中仕切に かかる 長さ・開口部 など）：赤い 半透明の 箱と 文字（v0.8.23）
     (MODE === 'real' ? [] : r.zones || []).forEach(function(z){   // 写実は 合わない 所の 赤い 箱を 出さない（部材の 赤い 色も 付けない）
       var w = Math.max(2, z.x1 - z.x0), h = Math.max(2, z.y1 - z.y0), d = Math.max(2, z.z1 - z.z0), g = new THREE.BoxGeometry(w, h, d);
@@ -416,6 +418,8 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     var c = all.getCenter(new THREE.Vector3()), R = all.getSize(new THREE.Vector3()).length() * 0.6 + 200, sc = dl.shadow.camera;
     sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 10; sc.far = 8000; sc.updateProjectionMatrix(); dl.target.position.copy(c); dl.target.updateMatrixWorld(); placeLight(); }
   function bounds(){ var bb = new THREE.Box3(); meshes.forEach(function(m){ bb.expandByObject(m); }); if (bb.isEmpty()) bb.set(new THREE.Vector3(-800, 0, -800), new THREE.Vector3(800, 1000, 800)); return bb; }
+  // 視点の 向き・遠さは その まま、点 p を 画面の 真ん中へ（v0.8.312）
+  function look(p){ var d = new THREE.Vector3(p.x, p.y, p.z).sub(controls.target); controls.target.add(d); cam.position.add(d); controls.update(); clip(); dirty = true; scene.updateMatrixWorld(true); cam.updateMatrixWorld(true); }
   function fit(name, pad){   // pad＝まわりの 余白（mm・既定 250。基点の 窓は 部材 1 つを 大きく 出す ので 小さく）
     if (name) viewName = name;
     var bb = bounds(), c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3()), R = Math.max(s.x, s.y, s.z) * 0.7 + (pad != null ? pad : 250);
@@ -766,5 +770,5 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     ground.visible = mode !== 'off' && MODE !== 'real';
     gm.transparent = mode === 'half'; gm.opacity = mode === 'half' ? 0.35 : 1; gm.depthWrite = mode !== 'half'; gm.needsUpdate = true; dirty = true;
   }
-  return { update:update, setMode:setMode, setGloss:setGloss, setRealEdge:setRealEdge, mode:function(){ return MODE; }, fit:fit, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ var off = MODE === 'real' ? reflRender() : null; renderer.render(scene, cam); var u = renderer.domElement.toDataURL('image/png'); if (off) { off(); renderer.render(scene, cam); } return u; }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
+  return { update:update, setMode:setMode, setGloss:setGloss, setRealEdge:setRealEdge, mode:function(){ return MODE; }, fit:fit, look:look, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ var off = MODE === 'real' ? reflRender() : null; renderer.render(scene, cam); var u = renderer.domElement.toDataURL('image/png'); if (off) { off(); renderer.render(scene, cam); } return u; }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
 }

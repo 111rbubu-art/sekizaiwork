@@ -384,7 +384,7 @@ var BZ = (function(){
     ppSplit(vv.ops).forEach(function(op){ if (!op || op.off || op.bad || !op.pl || (op.t !== 'pp' && op.t !== 'ext') || op.d === 'thru') return;
       try { var n = op.pl.n, ax = -1; for (var i = 0; i < 3; i++) if (Math.abs(n[i]) > 0.999) ax = i; if (ax < 0) return;
         var o = op.pl.o.map(num), d = num(op.d); if (!(d > 0) || o.some(function(q){ return !isFinite(q); })) return;
-        var e = o[ax] + n[ax] * d; if (n[ax] > 0) hi[ax] = Math.max(hi[ax], e); else lo[ax] = Math.min(lo[ax], e); } catch (e) {} });
+        var sn = op.t === 'ext' && op.rev ? -n[ax] : n[ax], e = o[ax] + sn * d; if (sn > 0) hi[ax] = Math.max(hi[ax], e); else lo[ax] = Math.min(lo[ax], e); } catch (e) {} });
     var r = function(v){ return Math.max(0, Math.round(v * 10) / 10); };
     var g = { x0:r(-W / 2 - lo[0]), x1:r(hi[0] - W / 2), d0:r(-lo[1]), d1:r(hi[1] - D), h0:r(-lo[2]), h1:r(hi[2] - H) };
     return g.x0 || g.x1 || g.d0 || g.d1 || g.h0 || g.h1 ? g : null; }

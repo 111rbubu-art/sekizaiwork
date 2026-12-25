@@ -1248,7 +1248,7 @@ body.locked #sub .grow{cursor:default;}
 /* 校正・拓本のバーのうち、中身が変わるもの。
    ゴムシートの［✥ 文字の位置］と確認資料の位置調整は、ここに入れないこと */
 body.locked #bGap,body.locked #bRubHome,body.locked #bUndo,body.locked #rbFlip,
-body.locked #rbRot{opacity:.45;pointer-events:none;}
+body.locked #rbRot,body.locked #rbAutoRot,body.locked #rbAutoBack{opacity:.45;pointer-events:none;}
 /* トリミングは彫る内容を変えないので、ロック中も通す（v14.6） */
 .lockrow{display:flex;align-items:center;gap:6px;}
 /* 文字の大きさの 出どころ（v56.1） */
@@ -1640,6 +1640,9 @@ body.locked #rbRot{opacity:.45;pointer-events:none;}
                向きを傾き補正とし、ロックする仕上げが離れているので、傾き補正に完了ボタンを入れた方が分かりやすい」） -->
           <span class="bgrp"><b>傾き補正</b>
             <button class="mini" id="rbFlip">↻ 180° 反転</button>
+            <!-- 自動（v59.8。本人「拓本の傾き調整はできないですか」）。字の列が いちばん まっすぐ立つ角度を 計算で さがす。ためし -->
+            <button class="mini" id="rbAutoRot">⟂ 自動で合わせる（ためし）</button>
+            <button class="mini" id="rbAutoBack" hidden>↶ 自動の前に戻す</button>
             <button class="mini" id="rbRot">◎ 回して合わせる</button>
             <button class="mini primary" id="rbEnd">✓ 完了</button>
           </span>
@@ -2970,7 +2973,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v59.7";
+var APP_VER = "v59.8";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -11161,9 +11164,13 @@ function rubBar(){
   set("rbFlip", !!(S.rub && S.rub.flip180), loaded);
   set("rbRot",  !!rotMode, loaded);
   var dl = loaded && rubDirLocked();
-  ["rbFlip", "rbRot"].forEach(function(id){
+  set("rbAutoRot", null, loaded);
+  set("rbAutoBack", null, loaded && !!rubAutoRotHas());
+  var rt = { rbAutoRot: "字の列が いちばん まっすぐ立つ角度を 計算で さがして 回します（±8° まで）。緑の範囲・トリミングがあれば その中の字だけで 測ります",
+             rbAutoBack: "自動で 回す前の 角度に 戻します（消えた AI の墨・枠も 戻ります）" };
+  ["rbFlip", "rbRot", "rbAutoRot", "rbAutoBack"].forEach(function(id){
     var b = $(id); if (!b) return;
-    b.disabled = dl; b.title = dl ? "傾き補正は 完了しています。［🔒 解除］で使えます" : "";
+    b.disabled = dl; b.title = dl ? "傾き補正は 完了しています。［🔒 解除］で使えます" : (rt[id] || "");
   });
   set("rbCrop", !!cropMode, loaded);
   var cl = loaded && rubCropLocked(), rc = $("rbCrop");
@@ -26101,44 +26108,169 @@ function autoFrame(){
   return true;
 }
 
-/* 列の縦線がいちばんくっきりする角度を探す（±3°） */
-function autoDeskew(){
-  if (!RUB.img){ return; }
-  var S0 = smallGray(420, 1500);
-  if (!S0){ return; }
-  var g = S0.g, w = S0.w, h = S0.h, sc = S0.sc;
-  var q = clampRange(), t = thr(), inv = S.rub.invert;
-  var x1 = Math.max(1, Math.round(q.x1*sc)), x2 = Math.min(w-1, Math.round(q.x2*sc));
-  var y1 = Math.max(1, Math.round(q.y1*sc)), y2 = Math.min(h-1, Math.round(q.y2*sc));
-  /* 帯が狭すぎると判断できないので、少し広げて見る */
-  var ex = Math.round((x2-x1) * 0.6);
-  x1 = Math.max(1, x1-ex); x2 = Math.min(w-1, x2+ex);
-  if (x2-x1 < 8 || y2-y1 < 20){ msg("範囲が狭すぎます。", true); return; }
-  var cxp = (x1+x2)/2, cyp = (y1+y2)/2, n = x2-x1;
-  var best = 0, bestS = -1;
-  for (var a = -3; a <= 3.0001; a += 0.1){
-    var rad = a*Math.PI/180, cs = Math.cos(rad), sn = Math.sin(rad);
-    var prof = new Float32Array(n);
-    for (var y = y1; y < y2; y += 2){
-      var dy = y - cyp;
-      for (var x = x1; x < x2; x++){
-        var dx = x - cxp;
-        var sx = (cxp + dx*cs + dy*sn) | 0, sy = (cyp - dx*sn + dy*cs) | 0;
-        if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
-        var l = g[sy*w + sx];
-        if (inv ? (l > t) : (l < t)) prof[x-x1]++;
-      }
-    }
-    /* 傾きが取れているほど、インクが狭い範囲に集まって山が高くなる。
-       総量はほぼ一定なので、二乗和が最大になる角度が正しい。 */
-    var s = 0;
-    for (var k = 0; k < n; k++) s += prof[k] * prof[k];
-    if (s > bestS){ bestS = s; best = a; }
+/* ---- 傾きを 自動で 合わせる（v59.8・ためし。本人「拓本の傾き調整はできないですか」）----
+   前の autoDeskew（±3°・しきい値の白黒・どこからも 呼ばれて いなかった）の 作り直し。
+   まわりとの 明るさの差だけを 見るので、白黒の向き・下地の むらに よらない。
+   字を 縦に つなげて 列の かたまりに し、列ごとに 字の 左右の はしの 真ん中を たどって 傾きを 測る。
+   （濃さを 縦に 足して 山が いちばん 立つ 角度を さがす 前の やり方は、戒名の下に 命日と 俗名が
+     左右に 並ぶ 拓本で 0.7° ほど 片寄ったので やめた）
+   返り { deg:いまの向きから 足す角度, n:測れた列の数, spread:列どうしの ばらつき } か null。 */
+function rubTiltFind(){
+  if (!RUB.canvas) return null;
+  var b = S.rub.allBox, c = S.rub.crop, x1, y1, x2, y2;
+  if (b && b.w > 8 && b.h > 8){ x1 = b.x; y1 = b.y; x2 = b.x + b.w; y2 = b.y + b.h; }
+  else if (c){ x1 = Math.min(c.x1, c.x2); x2 = Math.max(c.x1, c.x2); y1 = Math.min(c.y1, c.y2); y2 = Math.max(c.y1, c.y2); }
+  else {
+    x1 = num(S.rub.frameL, 0); x2 = num(S.rub.frameR, RUB.W);
+    y1 = Math.min(num(S.rub.calTop, 0), num(S.rub.calBot, RUB.H)); y2 = Math.max(num(S.rub.calTop, 0), num(S.rub.calBot, RUB.H));
+    if (x2 - x1 < RUB.W * 0.05){ x1 = 0; x2 = RUB.W; }
+    if (y2 - y1 < RUB.H * 0.05){ y1 = 0; y2 = RUB.H; }
   }
-  setRot(best);
-  rebuildRub(); A = null; RUB.mask = null; rubPanel(); rubRender(); persist();
-  msg("傾きを " + S.rub.rot.toFixed(2) + "° に合わせました。");
-  renderStage();
+  x1 = Math.max(0, x1); y1 = Math.max(0, y1); x2 = Math.min(RUB.W, x2); y2 = Math.min(RUB.H, y2);
+  var bw = x2 - x1, bh = y2 - y1;
+  if (bw < 20 || bh < 40) return null;
+  var sc = Math.min(1, 700 / bw, 1600 / bh), w = Math.round(bw * sc), h = Math.round(bh * sc);
+  if (w < 16 || h < 32) return null;
+  var cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  var cx = cv.getContext("2d", { willReadFrequently:true }), d;
+  cx.imageSmoothingQuality = "high";
+  try { cx.drawImage(RUB.canvas, x1, y1, bw, bh, 0, 0, w, h); d = cx.getImageData(0, 0, w, h).data; } catch(e){ return null; }
+  /* まわり（字 1 つぶんくらい）の 平均との 差。積分の表で 速く */
+  var W1 = w + 1, I = new Float64Array(W1 * (h + 1)), g = new Float32Array(w * h), x, y, i;
+  for (y = 0; y < h; y++) for (x = 0, i = 0; x < w; x++){
+    var p = (y * w + x) * 4, v = d[p] * 0.299 + d[p+1] * 0.587 + d[p+2] * 0.114;
+    g[y * w + x] = v; i += v; I[(y+1) * W1 + x + 1] = I[y * W1 + x + 1] + i;
+  }
+  var R = Math.max(4, Math.round(Math.min(w, h) * 0.04)), sum = 0, sq = 0;
+  var df = new Float32Array(w * h), fr = num(S.rub.rot, 0) ? rubFrameSt() : null;
+  for (y = 0; y < h; y++) for (x = 0; x < w; x++){
+    var a1 = Math.max(0, x - R), a2 = Math.min(w, x + R + 1), b1 = Math.max(0, y - R), b2 = Math.min(h, y + R + 1);
+    var m = (I[b2*W1+a2] - I[b1*W1+a2] - I[b2*W1+a1] + I[b1*W1+a1]) / ((a2-a1) * (b2-b1));
+    v = Math.abs(g[y*w+x] - m);
+    if (fr){                        /* 回して 空いた 隅（塗りつぶし）の ふちは 字では ない */
+      var o = rubPtToSrc(x1 + x / sc, y1 + y / sc, fr), mg = R / sc;
+      if (o.x < mg || o.y < mg || o.x > RUB.W - mg || o.y > RUB.H - mg) v = 0;
+    }
+    df[y*w+x] = v; sum += v; sq += v * v;
+  }
+  var mean = sum / (w*h), sd = Math.sqrt(Math.max(0, sq / (w*h) - mean * mean));
+  if (sd < 2) return null;
+  /* 小さな ごみを ならしてから 白黒に */
+  var J = new Float64Array(W1 * (h + 1)), bin = new Uint8Array(w * h);
+  for (y = 0; y < h; y++) for (x = 0, i = 0; x < w; x++){ i += df[y*w+x]; J[(y+1)*W1+x+1] = J[y*W1+x+1] + i; }
+  var q = Math.max(1, Math.round(Math.min(w, h) * 0.004)), cut = mean + sd * 0.7;
+  for (y = q; y < h - q; y++) for (x = q; x < w - q; x++){
+    v = (J[(y+q+1)*W1+x+q+1] - J[(y-q)*W1+x+q+1] - J[(y+q+1)*W1+x-q] + J[(y-q)*W1+x-q]) / ((2*q+1) * (2*q+1));
+    if (v > cut) bin[y*w+x] = 1;
+  }
+  var L = [];                       /* {deg, wt} */
+  [0.012, 0.025, 0.045].forEach(function(k){ rubTiltCols(bin, w, h, Math.max(3, Math.round(h * k)), L); });
+  if (!L.length) return null;
+  /* 重みつきの 真ん中。そこから 離れた 列（汚れ・石の ふち）は 使わない */
+  function wmed(a){
+    a = a.slice().sort(function(m, n){ return m.v - n.v; });
+    var t = 0, u = 0, z; a.forEach(function(e){ t += e.wt; });
+    for (z = 0; z < a.length; z++){ u += a[z].wt; if (u >= t / 2) return a[z].v; }
+    return 0;
+  }
+  var md = wmed(L.map(function(e){ return { v: e.deg, wt: e.wt }; }));
+  var spread = wmed(L.map(function(e){ return { v: Math.abs(e.deg - md), wt: e.wt }; }));
+  var us = L.filter(function(e){ return Math.abs(e.deg - md) <= Math.max(0.6, spread * 2); }), t = 0, u = 0;
+  us.forEach(function(e){ t += e.wt; u += e.wt * e.deg; });
+  return { deg: u / t, n: us.length, spread: spread };
+}
+/* 縦に len だけ つなげて かたまりに 分け、細長い ものだけ 傾きを 測って out に 足す */
+function rubTiltCols(bin, w, h, len, out){
+  var sm = new Uint8Array(w * h), lab = new Int32Array(w * h), x, y, k, last;
+  for (x = 0; x < w; x++){
+    last = -1e9;
+    for (y = 0; y < h; y++) if (bin[y*w+x]){
+      if (y - last <= len) for (k = last + 1; k < y; k++) sm[k*w+x] = 1;
+      sm[y*w+x] = 1; last = y;
+    }
+  }
+  var st = [], id = 0;
+  for (k = 0; k < w * h; k++){
+    if (!sm[k] || lab[k]) continue;
+    id++; lab[k] = id; st.push(k);
+    var y1 = h, y2 = 0, x1 = w, x2 = 0, rows = {};
+    while (st.length){
+      var p = st.pop(), px = p % w, py = (p - px) / w;
+      if (py < y1) y1 = py; if (py > y2) y2 = py; if (px < x1) x1 = px; if (px > x2) x2 = px;
+      if (bin[p]) (rows[py] = rows[py] || []).push(px);
+      if (px > 0 && sm[p-1] && !lab[p-1]){ lab[p-1] = id; st.push(p-1); }
+      if (px < w-1 && sm[p+1] && !lab[p+1]){ lab[p+1] = id; st.push(p+1); }
+      if (py > 0 && sm[p-w] && !lab[p-w]){ lab[p-w] = id; st.push(p-w); }
+      if (py < h-1 && sm[p+w] && !lab[p+w]){ lab[p+w] = id; st.push(p+w); }
+    }
+    var ht = y2 - y1 + 1;
+    if (ht < h * 0.08 || x2 - x1 < 5) continue;
+    /* 行ごとの 幅の 代表 → 窓の 高さ（だいたい 1 字ぶん） */
+    var ws = []; for (y = y1; y <= y2; y++) if (rows[y]){ var mn = w, mx = 0; rows[y].forEach(function(a){ if (a < mn) mn = a; if (a > mx) mx = a; }); ws.push(mx - mn); }
+    ws.sort(function(a, b){ return a - b; });
+    var cw = Math.max(6, ws[Math.floor(ws.length * 0.8)] || 0);
+    if (ht < cw * 2.6) continue;
+    var pts = [], hw = Math.round(cw * 0.65);
+    for (y = y1 + hw; y <= y2 - hw; y += Math.max(1, Math.round(hw / 4))){
+      var a = [], z; for (z = y - hw; z <= y + hw; z++) if (rows[z]) a = a.concat(rows[z]);
+      if (a.length < cw) continue;
+      a.sort(function(m, n){ return m - n; });
+      pts.push({ y: y, x: (a[Math.floor(a.length * 0.03)] + a[Math.floor(a.length * 0.97)]) / 2 });
+    }
+    if (pts.length < 6) continue;
+    /* 直線を 当て、外れた 所の 重みを 下げて くり返す */
+    var A = 0, B = 0, it, res = 0;
+    for (it = 0; it < 5; it++){
+      var sw = 0, sx = 0, sy = 0, syy = 0, sxy = 0;
+      pts.forEach(function(e){
+        var g = it ? 1 / (1 + Math.pow((e.x - A - B * e.y) / (cw * 0.08), 2)) : 1;
+        sw += g; sx += g * e.x; sy += g * e.y; syy += g * e.y * e.y; sxy += g * e.x * e.y;
+      });
+      var dn = sw * syy - sy * sy; if (Math.abs(dn) < 1e-9) break;
+      B = (sw * sxy - sx * sy) / dn; A = (sx - B * sy) / sw;
+    }
+    res = _med(pts.map(function(e){ return Math.abs(e.x - A - B * e.y); }));
+    var dg = Math.atan(B) * 180 / Math.PI;
+    if (Math.abs(dg) > 9 || res > cw * 0.15) continue;
+    out.push({ deg: dg, wt: Math.pow(ht / h, 2) });
+  }
+}
+/* 自動で 回す前の 控え（端末の 中だけ・画面を 開いて いる 間）。拓本を かえたら 使えない */
+var ROTAUTO = null;
+function rubAutoRotHas(){ return !!(ROTAUTO && ROTAUTO.img === RUB.img && ROTAUTO.rub === S.rub && ROTAUTO.geo2 === rubGeoKey()); }
+function rubAutoRotGo(deg){
+  rotMode = null; cropMode = false;
+  setRot(deg); rebuildRub(); A = null; RUB.mask = null;
+  rubPanel(); rubRender(); renderStage(); persist();
+}
+function rubAutoRot(){
+  if (!RUB.img){ msg("先に拓本を取り込んでください。", true); return; }
+  if (locked()){ lockNo(); return; }
+  if (rubDirLocked()){ rubDirLockNo(); return; }
+  var t = rubTiltFind(), was = num(S.rub.rot, 0);
+  if (!t || t.spread > 0.8 || Math.abs(t.deg) > 8){ msg("字の列の 向きが はっきり しないので、回しませんでした。範囲を 字の所だけに するか、［回して合わせる］で 直してください。", true); return; }
+  var to = +(was + t.deg).toFixed(2);
+  if (Math.abs(to - was) < 0.05){ msg("傾きは ありません（いま " + was.toFixed(2) + "°）。"); return; }
+  if (Math.abs(to) > 15){ msg("傾きが 大きすぎます（" + to.toFixed(1) + "°）。［回して合わせる］で 直してください。", true); return; }
+  var ls = (S.rub.lines || []).filter(rubIsBoxLine).filter(function(x){ return !x.stale; }).length;
+  if ((ls || RUB.aiBand) && !confirm("拓本を " + (to - was).toFixed(2) + "° 回すと、いまの AI の墨・枠は 使えなくなり、解析を やり直すことに なります。回しますか？")) return;
+  var o = { img: RUB.img, rub: S.rub, rot: was, off: rotOff(), aiBand: RUB.aiBand,
+            fresh: (S.rub.lines || []).filter(function(x){ return !x.stale; }), geo1: rubGeoKey() };
+  rubAutoRotGo(to);
+  o.geo2 = rubGeoKey(); ROTAUTO = o; rubPanel();
+  msg("傾きを " + was.toFixed(2) + "° → " + to.toFixed(2) + "° に しました。ずれて いれば［回して合わせる］で 直すか、［↶ 自動の前に戻す］。");
+}
+function rubAutoRotBack(){
+  if (!rubAutoRotHas()) return;
+  if (locked()){ lockNo(); return; }
+  if (rubDirLocked()){ rubDirLockNo(); return; }
+  var o = ROTAUTO, f0 = rubFrameSt(); ROTAUTO = null;
+  S.rub.rot = o.rot; S.rub.off = o.off; rubPaintRemap(f0, rubFrameSt());
+  RUB.aiBand = o.aiBand;
+  o.fresh.forEach(function(x){ if ((S.rub.lines || []).indexOf(x) >= 0) delete x.stale; });
+  rotMode = null; rebuildRub(); A = null; RUB.mask = null;
+  rubPanel(); rubRender(); renderStage(); persist();
+  msg("自動で 回す前の " + o.rot.toFixed(2) + "° に 戻しました。");
 }
 
 /* 拓本上のセンターラインの間隔を、シートの列の中心に写す。
@@ -27134,6 +27266,8 @@ function bindRub(){
   /* 拓本の画面の帯（v9.1） */
   var bb;
   bb = $("rbFlip");    if (bb) bb.onclick = rubFlip180;
+  bb = $("rbAutoRot");  if (bb) bb.onclick = rubAutoRot;       /* v59.8 */
+  bb = $("rbAutoBack"); if (bb) bb.onclick = rubAutoRotBack;
   bb = $("rbRot");     if (bb) bb.onclick = function(){ rotMode ? endRot() : startSpin(); };
   bb = $("rbCrop");    if (bb) bb.onclick = function(){ if (!cropMode) startCrop(); };   /* トリミング中は 押せない（v49.8） */
   bb = $("rbCropEnd"); if (bb) bb.onclick = rubCropLockToggle;   /* v47.0：［全体に戻す］の代わり */

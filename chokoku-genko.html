@@ -3010,7 +3010,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v59.9";
+var APP_VER = "v60.0";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -11203,7 +11203,7 @@ function rubBar(){
   var dl = loaded && rubDirLocked();
   set("rbAutoRot", null, loaded);
   set("rbAutoBack", null, loaded && !!rubAutoRotHas());
-  var rt = { rbAutoRot: "字の列が いちばん まっすぐ立つ角度を 計算で さがして 回します（±8° まで）。緑の範囲・トリミングがあれば その中の字だけで 測ります",
+  var rt = { rbAutoRot: "字の列が まっすぐ立つように 回します（±8° まで）。Claude に 拓本を 1 枚 送って 測ります（数円）。キーが 無い 端末では 計算だけで 測ります",
              rbAutoBack: "自動で 回す前の 角度に 戻します（消えた AI の墨・枠も 戻ります）" };
   ["rbFlip", "rbRot", "rbAutoRot", "rbAutoBack"].forEach(function(id){
     var b = $(id); if (!b) return;
@@ -26203,6 +26203,10 @@ function rubTiltFind(){
   var L = [];                       /* {deg, wt} */
   [0.012, 0.025, 0.045].forEach(function(k){ rubTiltCols(bin, w, h, Math.max(3, Math.round(h * k)), L); });
   if (!L.length) return null;
+  return rubTiltMid(L);
+}
+/* 列ごとの 傾き {deg, wt} を 1 つに まとめる */
+function rubTiltMid(L){
   /* 重みつきの 真ん中。そこから 離れた 列（汚れ・石の ふち）は 使わない */
   function wmed(a){
     a = a.slice().sort(function(m, n){ return m.v - n.v; });
@@ -26215,6 +26219,40 @@ function rubTiltFind(){
   var us = L.filter(function(e){ return Math.abs(e.deg - md) <= Math.max(0.6, spread * 2); }), t = 0, u = 0;
   us.forEach(function(e){ t += e.wt; u += e.wt * e.deg; });
   return { deg: u / t, n: us.length, spread: spread };
+}
+/* 傾きを Claude に 見て もらう（v60.0。本人の 本物の 拓本は 地が ざらざらで、上の 計算では 測れなかった）。
+   字の まん中の 位置だけを 答えて もらい、角度は こちらで 計算する。1 枚・1 回 */
+async function rubTiltAi(sig){
+  var q = rubCropRect() || { x1: 0, y1: 0, x2: RUB.W, y2: RUB.H }, c = rubCutCv(q, 1960, 1960);
+  if (!c) throw new Error("拓本を 切り抜けませんでした");
+  var I = { type: "integer" }, O = function(p){ return { type: "object", additionalProperties: false, required: Object.keys(p), properties: p }; };
+  var a = await cldSend([{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: c.cv.toDataURL("image/jpeg", 0.9).split(",")[1] } },
+    { type: "text", text: "日本の墓石に彫られた、縦書きの文字の拓本です（横 " + c.cv.width + " × 縦 " + c.cv.height + " ピクセル）。黒くざらついた石の地に、文字が白く抜けていることがあります。\n" +
+      "拓本の傾きを測ります。縦の列ごとに、上から順に、1 字ずつの字のまん中の位置 x,y を、左上を 0,0 としたピクセルの整数で答えてください。\n" +
+      "・x は、その字の左端と右端のちょうど中間。見えているとおりに測り、まっすぐに並ぶはずだと決めて数をそろえない。\n" +
+      "・戒名の下で命日と俗名が 2 列に分かれているときは、別々の列にする。\n・文字でないもの（石の傷・汚れ・紙や拓本のふち・引いた線）は入れない。文字が見えなければ空の配列。" }],
+    O({ cols: { type: "array", items: O({ chars: { type: "array", items: O({ x: I, y: I }) } }) } }), sig, "拓本", "medium");
+  var L = [];
+  (a.js.cols || []).forEach(function(k){
+    var d = rubTiltLine((k.chars || []).map(function(t){ return { x: num(t.x, 0) / c.sc, y: num(t.y, 0) / c.sc }; }));
+    if (d) L.push(d);
+  });
+  return { t: L.length ? rubTiltMid(L) : null, yen: a.yen };
+}
+/* 1 列の 字の まん中 → 傾き。1 字ずつの 字形の かたよりが あるので、外れた 字の 重みを 下げて 直線を 当てる */
+function rubTiltLine(ps){
+  if (ps.length < 3) return null;
+  var ys = ps.map(function(e){ return e.y; }), span = Math.max.apply(null, ys) - Math.min.apply(null, ys), u = span / (ps.length - 1) * 0.06, A = 0, B = 0;
+  if (!(span > RUB.H * 0.05)) return null;
+  for (var it = 0; it < 6; it++){
+    var sw = 0, sx = 0, sy = 0, syy = 0, sxy = 0;
+    ps.forEach(function(e){
+      var g = it ? 1 / (1 + Math.pow((e.x - A - B * e.y) / u, 2)) : 1;
+      sw += g; sx += g * e.x; sy += g * e.y; syy += g * e.y * e.y; sxy += g * e.x * e.y; });
+    var dn = sw * syy - sy * sy; if (Math.abs(dn) < 1e-9) return null;
+    B = (sw * sxy - sx * sy) / dn; A = (sx - B * sy) / sw;
+  }
+  return { deg: Math.atan(B) * 180 / Math.PI, wt: Math.pow(span / RUB.H, 2) * ps.length };
 }
 /* 縦に len だけ つなげて かたまりに 分け、細長い ものだけ 傾きを 測って out に 足す */
 function rubTiltCols(bin, w, h, len, out){
@@ -26280,11 +26318,12 @@ function rubAutoRotGo(deg){
   setRot(deg); rebuildRub(); A = null; RUB.mask = null;
   rubPanel(); rubRender(); renderStage(); persist();
 }
-function rubAutoRot(){
+/* got … もう 測った 傾き（［AIで作る］で Claude に 見て もらった とき） */
+function rubAutoRot(got){
   if (!RUB.img){ msg("先に拓本を取り込んでください。", true); return; }
   if (locked()){ lockNo(); return; }
   if (rubDirLocked()){ rubDirLockNo(); return; }
-  var t = rubTiltFind(), was = num(S.rub.rot, 0);
+  var t = got && got.spread != null ? got : rubTiltFind(), was = num(S.rub.rot, 0);
   if (!t || t.spread > 0.8 || Math.abs(t.deg) > 8){ msg("字の列の 向きが はっきり しないので、回しませんでした。範囲を 字の所だけに するか、［回して合わせる］で 直してください。", true); return; }
   var to = +(was + t.deg).toFixed(2);
   if (Math.abs(to - was) < 0.05){ msg("傾きは ありません（いま " + was.toFixed(2) + "°）。"); return { none: 1 }; }
@@ -26297,6 +26336,19 @@ function rubAutoRot(){
   o.geo2 = rubGeoKey(); ROTAUTO = o; rubPanel();
   msg("傾きを " + was.toFixed(2) + "° → " + to.toFixed(2) + "° に しました。ずれて いれば［回して合わせる］で 直すか、［↶ 自動の前に戻す］。");
   return { was: was, to: to };
+}
+/* 帯の［⟂ 自動で合わせる］：Claude の キーが あれば Claude に 見て もらう（ざらついた 拓本では 計算だけだと 外れる。v60.0）。無ければ 計算で */
+var ROTAI = false;
+async function rubAutoRotBtn(){
+  if (ROTAI) return;
+  if (!RUB.img || locked() || rubDirLocked() || !awKey()){ rubAutoRot(); return; }
+  var S0 = S, im = RUB.img, gk = rubGeoKey(), a; ROTAI = true;
+  msg("字の列の向きを Claude に 見て もらっています…", false, true);
+  try { a = await rubTiltAi(new AbortController().signal); }
+  catch(e){ msg("傾きを 測れませんでした（" + esc((e && e.message) || "") + "）。［回して合わせる］で 直してください。", true); return; }
+  finally { ROTAI = false; }
+  if (S !== S0 || RUB.img !== im || rubGeoKey() !== gk){ msg("測っている あいだに 拓本が 変わったので、回しませんでした。", true); return; }
+  rubAutoRot(a.t || { spread: 9, deg: 0 });
 }
 function rubAutoRotBack(){
   if (!rubAutoRotHas()) return;
@@ -27306,7 +27358,7 @@ function bindRub(){
   /* 拓本の画面の帯（v9.1） */
   var bb;
   bb = $("rbFlip");    if (bb) bb.onclick = rubFlip180;
-  bb = $("rbAutoRot");  if (bb) bb.onclick = rubAutoRot;       /* v59.8 */
+  bb = $("rbAutoRot");  if (bb) bb.onclick = rubAutoRotBtn;       /* v59.8 */
   bb = $("rbAutoBack"); if (bb) bb.onclick = rubAutoRotBack;
   bb = $("rbRot");     if (bb) bb.onclick = function(){ rotMode ? endRot() : startSpin(); };
   bb = $("rbCrop");    if (bb) bb.onclick = function(){ if (!cropMode) startCrop(); };   /* トリミング中は 押せない（v49.8） */
@@ -30318,13 +30370,13 @@ function cldSchema(){
                   sure: { type: "string", enum: ["high", "mid", "low"] }, alt: { type: "array", items: { type: "string" } } } } } } };
 }
 /* Claude に 1 回 聞く（絵と 文 → 決めた 形の 答え）。拓本の 枠・読み（cldAsk）と 資料の 下書き（cdgRead）で 使う */
-async function cldSend(ct, schema, sig, what){
+async function cldSend(ct, schema, sig, what, effort){
   var key = ""; try { key = String(localStorage.getItem("ai_apikey_claude") || "").trim(); } catch(e){}
   if (!key) throw new Error("Claude の API キーが、この端末に入っていません。業務アプリの 設定 →「☁️ Claude」で入れてください");
   var r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: sig,
     headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
     body: JSON.stringify({ model: "claude-opus-5-6", max_tokens: 32000, stream: true,
-      output_config: { effort: "high", format: { type: "json_schema", schema: schema } },
+      output_config: { effort: effort || "high", format: { type: "json_schema", schema: schema } },
       messages: [{ role: "user", content: ct }] }) });
   if (!r.ok){
     var em = ""; try { em = (await r.json()).error.message; } catch(e){}
@@ -31065,9 +31117,11 @@ function awGo(){
 }
 async function awTilt(){
   var C = AW; awDocRead();                              /* 資料は 先に 読んで おく（待ち時間を 減らす） */
-  awRun("字の列の向きを測っています"); await uiTick();
-  if (C !== AW) return;
-  var r = null; try { r = rubAutoRot(); } catch(e){}
+  awRun("字の列の向きを 見ています（Claude）"); await uiTick();
+  var r = null, t = null, ab = C.ab = new AbortController();
+  try { var a = await rubTiltAi(ab.signal); t = a.t || { spread: 9, deg: 0 }; C.yen += a.yen; } catch(e){}   /* 見て もらって 分からなければ 計算でも 回さない。つながらない ときだけ 計算で */
+  if (C !== AW || C.S !== S || ab.signal.aborted) return;
+  try { r = rubAutoRot(t); } catch(e){}
   C.rot = !r ? "自動では 直せませんでした。傾いていれば 上の［◎ 回して合わせる］で 直してください"
     : r.none ? "傾きは ありませんでした" : r.was.toFixed(2) + "° → " + r.to.toFixed(2) + "° に 直しました";
   awRun(""); awStep(2);
@@ -31098,25 +31152,55 @@ async function awAna(only){
       awRun("墨を出しています（社内の拓本AI）"); await rubAnalyzeBU();
       if (dead()) return;
       if (AIPROG_STOP || C.stop) throw new Error("解析を 止めました");
-      if (!awLines().length) throw new Error("拓本AI解析で 字を 見つけられませんでした");
+      C.why = awLines().length ? "" : $("msg").textContent;       /* 解析が 止まった わけ（知らせの 文） */
     }
-    awRun("枠と読みを 確かめています（Claude）");
-    var ls = cldTargets();
+    /* 社内AI が 字を ほとんど 見つけられなかった ときは、列に たよらず 拓本ぜんたいを Claude に 読ませる（v60.0） */
+    var nC = awLines().reduce(function(a, L){ return a + L.items.length; }, 0), whole = nC < 6;
+    if (whole) S.rub.lines = (S.rub.lines || []).filter(function(L){ return L && L.boxFix; });
+    awRun(whole ? "社内AI が 字を 見つけられなかったので、拓本ぜんたいを 読んでいます（Claude）" : "枠と読みを 確かめています（Claude）");
+    var ls = whole ? [awWhole()] : cldTargets();
     CLD.list = ls; CLD.res = ls[0]; CLD.fresh = true; $("cldWin").hidden = true;
     await cldRun(ls);
     if (dead()) return;
     if (C.stop) throw new Error("Claude に頼むのを 止めました");
     C.yen += CLD.list.reduce(function(a, R){ return a + num(R.yen, 0); }, 0);
     var bad = ls.filter(function(R){ return R.st === "err"; }), all = bad.length === ls.length, er = bad.length ? bad[0].err : "";
+    if (whole && !all){ awRun("字の大きさが 分かったので、墨を 出し直しています（社内の拓本AI）"); await awInk(CLD.list, C); if (dead()) return; if (C.stop) throw new Error("墨を 出すのを 止めました"); }
     if (!all) cldUseAll();
     CLD.list = []; CLD.res = null; $("cldWin").hidden = true;
-    if (all) throw new Error(er);
+    if (all) throw new Error(er + (C.why ? "／社内AI：" + C.why : ""));
     awRun(""); awStep(4);
     if (bad.length) C.err = bad.length + " 列は Claude が 読めなかったので、社内AI の ままです（" + er + "）";
+    if (whole) C.err = "社内AI は 字を 見つけられず、Claude の 枠と読みだけです。" + (C.inkErr ? "墨は 出せませんでした（" + C.inkErr + "）。" : "") + (C.why ? "社内AI の わけ：" + C.why : "");
     awDraw();
   } catch(e){ if (!dead()){ C.err = (e && e.message) || "つまずきました"; awRun(""); } }
 }
-function awStop(){ AW.stop = true; AIPROG_STOP = true; if (CLD.busy) cldClose(); }
+function awStop(){ AW.stop = true; if (AW.ab) AW.ab.abort(); AIPROG_STOP = true; if (CLD.busy) cldClose(); }
+/* 拓本ぜんたい（トリミング・緑の範囲が あれば その中。上下は 頭・脚の 少し 外まで） */
+function awWhole(){
+  var b = S.rub.allBox, c = rubCropRect(), m = RUB.H * 0.03;
+  var q = b && b.w > 8 && b.h > 8 ? { x1: b.x, x2: b.x + b.w, y1: b.y, y2: b.y + b.h } : c ||
+    { x1: 0, x2: RUB.W, y1: Math.max(0, num(S.rub.calTop, 0) - m), y2: Math.min(RUB.H, num(S.rub.calBot, RUB.H) + m) };
+  var R = cldBand(null, { x1: q.x1, x2: q.x2, y1: q.y1, y2: q.y2 }); R.wide = true; return R;
+}
+/* Claude の 枠から 字の 大きさを 決めて、社内の 拓本AI に 墨を 出し直して もらい、枠を 墨に 合わせる */
+async function awInk(Rs, C){
+  C.inkErr = "";
+  try {
+    var hs = []; Rs.forEach(function(R){ (R.chars || []).forEach(function(c){ hs.push(Math.max(c.w, c.h)); }); });
+    hs.sort(function(a, b){ return a - b; });
+    var side = hs[Math.floor(hs.length * 0.75)]; if (!(side > 8)) return;
+    var x1 = 1e9, x2 = 0, y1 = 1e9, y2 = 0;
+    Rs.forEach(function(R){ (R.chars || []).forEach(function(c){ x1 = Math.min(x1, c.x); x2 = Math.max(x2, c.x + c.w); y1 = Math.min(y1, c.y); y2 = Math.max(y2, c.y + c.h); }); });
+    var m = side * 0.4, ik = await rubInkWhole(side, { ar: { x1: Math.max(0, Math.round(x1 - m)), x2: Math.min(RUB.W, Math.round(x2 + m)), y1: Math.max(0, Math.round(y1 - m)), y2: Math.min(RUB.H, Math.round(y2 + m)) },
+      quarter: true, stop: function(){ return !!C.stop; } });
+    if (C.stop || C !== AW || C.S !== S) return;
+    var gk = rubGeoKey(); RUB.aiBand = ik.A;
+    RUB.inks = (Array.isArray(RUB.inks) ? RUB.inks : []).filter(function(k){ return k && k.geo !== gk; });
+    rubInkPut({ L: ik.A.box.L, R: ik.A.box.R, T: ik.A.box.T, B: ik.A.box.B }, ik.A);
+    for (var i = 0; i < Rs.length; i++) if (Rs[i].chars) await cldTidy(Rs[i]);
+  } catch(e){ C.inkErr = (e && e.message) || "つながりません"; }
+}
 /* ⑤ 人が 確かめた 列を 学習データに */
 async function awReg(){
   if (AW.run) return;
@@ -31173,7 +31257,7 @@ function awDraw(){
     var b = "";
     if (i === 1 && ok && AW.rot) b = '<small>' + esc(AW.rot) + '</small>';
     if (i === 5 && ok && AW.reg) b = '<small>' + esc(AW.reg) + '</small>';
-    if (now && AW.run) b = '<div class="awRun"><span class="sp9"></span>' + esc(AW.run) + ' <span id="awSec"></span></div>' + (i === 3 ? B("awStop()", "止める") : "");
+    if (now && AW.run) b = '<div class="awRun"><span class="sp9"></span>' + esc(AW.run) + ' <span id="awSec"></span></div>' + (i === 3 ? B("awStop()", "止める") : i === 1 ? B("awStop();awRun(\'\');AW.rot=\'測るのを やめました\';awStep(2)", "測らずに進む") : "");
     else if (now){
       if (AW.err) b += '<div class="awE">' + esc(AW.err) + '</div>';
       if (i === 2) b += '<p>傾きを見て、赤い［頭］［脚］の線を 測った所に合わせ、その間の長さを入れます。</p><label>文字丈 <input type="number" id="awLen" step="0.1" value="' + (S.rub.realLen || "") + '"> mm</label>' +

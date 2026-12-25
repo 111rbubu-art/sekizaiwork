@@ -121,7 +121,7 @@ details{border:1px solid #d5dbe6;border-radius:10px;padding:0 12px;margin:10px 0
 <input type="file" id="fl" accept="image/*" hidden>
 <script>
 "use strict";
-var APP_VER = "v2.23";
+var APP_VER = "v2.24";
 /* 座標（mm）：x＝左から右、y＝上（腰石の天端が 0、羽目のない お墓も同じ）、z＝手前から奥。
    カメラ C＝[焦点距離(px), 左右の向き, 上下の向き, かたむき, x, y, z] */
 var KINDS = ["白御影石", "黒御影石", "白河石", "大谷石", "コンクリート"];
@@ -841,8 +841,8 @@ function panel() {
     var A = [], M = [], C3 = [], B = [];
     A.push(el("h2", { textContent: "① 間口・奥行と、写真" }), el("div", { className: "dim", style: "grid-template-columns:1fr 1fr" }, [el("label", {}, ["間口（mm）", num(S.W || "", function (n) { S.W = n; aiAgain(); }, "iW")]), el("label", {}, ["奥行（mm）", num(S.D || "", function (n) { S.D = n; aiAgain(); }, "iD")])]),
       FROM.title ? el("p", { id: "sw", textContent: FROM.spec && FROM.spec.W ? "工事仕様（" + FROM.spec.from + "）の " + FROM.spec.W + " × " + (FROM.spec.D || "－") + " から入れました。" : "工事仕様に間口と奥行が入っていません。ここで入れてください。" }) : null);
-    if (FROM.folderPass) A.push(el("button", { id: "spb", className: img ? "" : "on", textContent: "☁ 案件の写真から選ぶ", style: "width:100%", on: { click: function () { spOpen("現場写真"); } } }));
-    A.push(el("div", { id: "pick", on: { click: function () { $("fl").click(); } } }, [img ? el("img", { src: img.src }) : FROM.folderPass ? "📷 撮る・この端末から選ぶ" : "写真を選ぶ・撮る"]),
+    if (hasSp()) A.push(el("button", { id: "spb", className: img ? "" : "on", textContent: "☁ 案件の写真から選ぶ", style: "width:100%", on: { click: function () { spOpen(); } } }));
+    A.push(el("div", { id: "pick", on: { click: function () { $("fl").click(); } } }, [img ? el("img", { src: img.src }) : hasSp() ? "📷 撮る・この端末から選ぶ" : "写真を選ぶ・撮る"]),
       img ? null : el("p", { textContent: "手前の上から、石塔の上と地面まで入るように撮ります。" }));
     M.push(el("h2", { textContent: "② 写真に写らない所（手で選ぶ）" })); underUI(M); aiTop(C3); readUI(B);
     k.push(el("div", { className: "pg" }, [el("div", { className: "bar", textContent: "入力" }), el("div", { className: "in3" }, [el("div", {}, A), el("div", {}, M), el("div", {}, C3)]), el("div", { className: "gc" }, B)]));
@@ -890,27 +890,45 @@ function panel() {
   if (S.step === 4) { result(k); var ab = []; aiBox(ab); if (ab.length) k.push(el("div", { className: "rp np" }, ab)); }
   P.replaceChildren.apply(P, k.filter(Boolean)); if (fo && $(fo)) $(fo).focus(); P.scrollTop = top;
 }
-/* 案件の写真（SharePoint）。読むのは業務アプリの窓に頼む */
+/* 案件の写真（SharePoint のフォルダーと、SPリストの添付ファイル）。読むのは業務アプリの窓に頼む */
+function hasSp() { var a = FROM.att || {}; return !!(FROM.folderPass || a.item || a.cus); }
 function spOpen(cat) {
-  var h = host(), me = SP = { cat: cat, list: null, msg: "" };
+  var h = host(), all = spCats(h), me = SP = { cat: cat || (FROM.folderPass ? all[0] : all[5] || all[0]), list: null, msg: "" }; cat = me.cat;
   $("pn").scrollTop = 0;
   if (!h) { SP.msg = "業務アプリの窓とつながっていません。業務アプリの案件から［🧪 テスト］を押して開き直してください。"; panel(); return; }
   panel();
-  h.taisekiPhotoList(FROM.folderPass, cat).then(function (l) { me.list = l; }, function (e) { me.msg = "写真の一覧を読めませんでした（" + ((e && e.message) || e) + "）"; }).then(function () { if (SP === me) panel(); });
+  h.taisekiPhotoList(FROM.folderPass, cat, FROM.att).then(function (l) { me.list = l; spThumbs(h, me); }, function (e) { me.msg = "写真の一覧を読めませんでした（" + ((e && e.message) || e) + "）"; }).then(function () { if (SP === me) panel(); });
 }
+function spCats(h) { return h && h.taisekiPhotoCats ? h.taisekiPhotoCats(FROM.att) : ["現場写真"]; }
+/* 添付ファイルには SP の小さい絵が無いので、中身を 3 枚ずつ読んで作る（読んだ中身は 選んだときにも使う） */
+function spThumbs(h, me) {
+  var L = me.list.filter(function (f) { return f.rel && !/\.hei[cf]$/i.test(f.name); }), n = 0;
+  function next() {
+    var f = L[n++]; if (!f || SP !== me) return;
+    f.get = h.taisekiPhotoGet(f); f.get.then(function (b) {
+      return new Promise(function (ok) {
+        var u = URL.createObjectURL(b), i = new Image(); i.onerror = function () { URL.revokeObjectURL(u); ok(); };
+        i.onload = function () { var k = Math.min(1, 360 / Math.max(i.width, i.height)), c = document.createElement("canvas"); c.width = Math.max(1, i.width * k); c.height = Math.max(1, i.height * k); c.getContext("2d").drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); f.thumb = c.toDataURL("image/jpeg", .8); ok(); };
+        i.src = u;
+      });
+    }).then(function () { if (!f.thumb) f.ng = 1; }, function () { f.ng = 1; f.get = null; }).then(function () { if (SP === me) { var e = $("sp" + me.list.indexOf(f)); if (e) e.replaceWith(spImg(f, me)); } next(); });
+  }
+  next(); next(); next();
+}
+function spImg(f, me) { var id = "sp" + (me.list || []).indexOf(f); return f.thumb ? el("img", { id: id, src: f.thumb, alt: "" }) : el("i", { id: id, textContent: f.rel && !f.ng && !/\.hei[cf]$/i.test(f.name) ? "読み込み中…" : "（絵なし）" }); }
 function spPick(f) {
   var h = host(), me = SP; if (!h || me.busy) return;
   me.busy = f.id; me.msg = "「" + f.name + "」を読み込んでいます…"; panel();
   var bad = function (e) { me.busy = ""; me.msg = "「" + f.name + "」を読めませんでした（" + ((e && e.message) || e) + "）"; if (SP === me) panel(); };
-  h.taisekiPhotoGet(f).then(function (b) { if (SP !== me) return; loadImg(b, function () { if (SP !== me) return; SP = null; newPhoto(); panel(); save(); }, bad); }, bad);
+  (f.get || h.taisekiPhotoGet(f)).then(function (b) { if (SP !== me) return; loadImg(b, function () { if (SP !== me) return; SP = null; newPhoto(); panel(); save(); }, bad); }, bad);
 }
 function spList(k) {
-  var h = host(), cats = h && h.taisekiPhotoCats ? h.taisekiPhotoCats() : [SP.cat];
+  var h = host(), cats = h ? spCats(h) : [SP.cat];
   $("nx").disabled = true; $("bk").style.visibility = ""; $("bk").textContent = "もどる";
   k.push(el("h2", { textContent: "案件の写真から選ぶ" }), el("div", { className: "pts" }, cats.map(function (c) { return el("button", { className: c === SP.cat ? "on" : "", textContent: c, on: { click: function () { spOpen(c); } } }); })));
   if (SP.msg) k.push(el("div", { className: "warn", id: "spm", textContent: SP.msg }));
   else if (!SP.list) k.push(el("p", { textContent: "読み込み中…" }));
-  if (SP.list) k.push(SP.list.length ? el("div", { className: "gr" }, SP.list.map(function (f) { return el("button", { on: { click: function () { spPick(f); } } }, [f.thumb ? el("img", { src: f.thumb, alt: "" }) : el("i", { textContent: "（絵なし）" }), el("small", { textContent: f.name })]); })) : el("p", { textContent: "「" + SP.cat + "」に写真はありません。" }));
+  if (SP.list) k.push(SP.list.length ? el("div", { className: "gr" }, SP.list.map(function (f) { return el("button", { on: { click: function () { spPick(f); } } }, [spImg(f, SP), el("small", { textContent: f.name })]); })) : el("p", { textContent: "「" + SP.cat + "」に写真はありません。" }));
 }
 function open(i) { S.cur = i; act = 0; var p = S.parts[i]; if (!p.how) { var q = byName(p.base); if (q && q.how && q.on) { p.x = q.x + q.w / 2 - p.w / 2; } p.pts = partPts(p); } else if ((p.two || p.sl || can6(p)) && p.pts && !p.pts[5]) p.pts.push(partPts(p)[5]); $("pn").scrollTop = 0; panel(); draw(); zoomTo(pts()); draw(); }
 function howOf(p) {

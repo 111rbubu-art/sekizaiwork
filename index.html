@@ -8720,7 +8720,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.781';
+var APP_VERSION = 'v1.9.782';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -9514,13 +9514,31 @@ function _taisekiSpec(d) {
   r.kFence = t['外柵_石種'] || ''; r.kTower = t['石塔1_石種'] || '';
   return r;
 }
+// SPリストの添付ファイル（v1.9.782。本人「写真を選ぶ際に、SPリストの添付ファイルも読める様にして」）：この案件の番号と、つながっている顧客の番号
+var TS_ATT = { item: 'この工事SP添付', cus: '顧客リスト添付ファイル' };
+function _taisekiAtt(d) {
+  var n = function(v) { v = String(v == null ? '' : v).trim(); return /^\d+$/.test(v) ? v : ''; };
+  return { list: _chokokuIsKouji(d) ? '工事関連' : '納骨・戒切', item: n(d['id'] || d['ID']), cus: n(d['Cus_ID']) };
+}
+function _taisekiSpTok() {   // 画面を移る再ログインはしない（開いている案件を失わないため）
+  return msalApp.acquireTokenSilent({ scopes: ['https://shojisekizai.sharepoint.com/AllSites.Read'], account: msalApp.getActiveAccount() }).then(function(r) { return r.accessToken; });
+}
+function _taisekiAttList(list, id) {
+  return _taisekiSpTok().then(function(t) {
+    return fetch("https://shojisekizai.sharepoint.com/sites/stoneworks/_api/web/lists/getbytitle('" + encodeURIComponent(list) + "')/items(" + id + ")/AttachmentFiles?$select=FileName,ServerRelativeUrl",
+      { headers: { Authorization: 'Bearer ' + t, Accept: 'application/json;odata=verbose' } });
+  }).then(function(r) { if (!r.ok) throw new Error('SP ' + r.status); return r.json(); }).then(function(j) {
+    return ((j.d && j.d.results) || []).filter(function(f) { return /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i.test(f.FileName) && f.FileName.indexOf(KOUJI_THUMB_PREFIX) !== 0; })
+      .map(function(f) { return { id: f.ServerRelativeUrl, name: f.FileName, rel: f.ServerRelativeUrl, thumb: '' }; });
+  });
+}
 function openTaiseki(d) {
   d = d || currentItem;
   var id = d && (d['id'] || d['ID']) ? String(d['id'] || d['ID']).replace(/[^A-Za-z0-9_-]/g, '') : '';
   var name = 'ts_' + (id || 'free'), w0 = _tsWins[name];
   if (w0 && !w0.closed) { try { w0.focus(); } catch (e) {} return; }
   var haka = d ? String(d['HakaName'] || d['Customers'] || '').trim() : '';
-  var data = d ? { key: id, title: [haka && !/家$/.test(haka) ? haka + '家' : haka, d['Temples'] || ''].filter(Boolean).join('　'), folderPass: _getItemFolderPath(d), spec: _taisekiSpec(d) } : {};
+  var data = d ? { key: id, title: [haka && !/家$/.test(haka) ? haka + '家' : haka, d['Temples'] || ''].filter(Boolean).join('　'), folderPass: _getItemFolderPath(d), att: _taisekiAtt(d), spec: _taisekiSpec(d) } : {};
   try { sessionStorage.setItem('taisekiFrom', JSON.stringify(data)); } catch (e) {}
   var w = window.open('taiseki.html', name, 'width=1240,height=900,scrollbars=yes,resizable=yes');
   try { sessionStorage.removeItem('taisekiFrom'); } catch (e) {}
@@ -9529,8 +9547,10 @@ function openTaiseki(d) {
   try { w.focus(); } catch (e) {}
 }
 // taiseki.html から呼び出される（v1.9.775）：写真の分類・一覧・中身（読むだけ）
-function taisekiPhotoCats() { return ['現場写真', '参考画像', '彫刻資料', '完成イメージ', '提出資料']; }
-function taisekiPhotoList(folderPass, cat) {
+function taisekiPhotoCats(att) { return ['現場写真', '参考画像', '彫刻資料', '完成イメージ', '提出資料'].concat(att && att.item ? [TS_ATT.item] : [], att && att.cus ? [TS_ATT.cus] : []); }
+function taisekiPhotoList(folderPass, cat, att) {
+  if (cat === TS_ATT.item) return _taisekiAttList(att.list, att.item);
+  if (cat === TS_ATT.cus) return _taisekiAttList('顧客リスト', att.cus);
   if (!folderPass) return Promise.reject(new Error('この案件のフォルダーがまだありません'));
   var path = folderPass.replace(/\/+$/, '') + '/' + _hakaSpecCatSubPath(cat);
   return getToken().then(function(resp) {
@@ -9548,6 +9568,10 @@ function taisekiPhotoList(folderPass, cat) {
   });
 }
 function taisekiPhotoGet(f) {
+  if (f.rel) {
+    if (/\.(heic|heif)$/i.test(f.name)) return Promise.reject(new Error('添付の HEIC は画面で読めません。JPEG で添付してください'));
+    return _taisekiSpTok().then(function(t) { return _gaichuFetchBlob({ relUrl: f.rel }, '', t); });
+  }
   return getToken().then(function(resp) {
     var H = { Authorization: 'Bearer ' + resp.accessToken }, item = 'https://graph.microsoft.com/v1.0/drives/' + DRIVE_ID + '/items/' + f.id;
     if (!/\.(heic|heif)$/i.test(f.name)) return fetch(item + '/content', { headers: H });

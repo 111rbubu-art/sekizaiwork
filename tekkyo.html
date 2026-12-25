@@ -99,6 +99,17 @@ table.items{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
 table.items th,table.items td{border:1px solid #d4d9e0;padding:4px 6px;text-align:left}
 table.items th{background:#f0f3f8;font-weight:600;color:#1a2535;text-align:center;font-size:11px}
 table.items td.num{text-align:right}
+/* 写真の体積（v4.7） */
+#tai_tbl{max-width:860px}
+#tai_tbl td{padding:6px 8px}
+#tai_tbl td.r{text-align:right;font-variant-numeric:tabular-nums}
+#tai_tbl td.ph{background:#eef5ff}
+#tai_tbl td small{display:block;color:#5b6878;font-size:11px}
+#tai_tbl .off{color:#8a94a2}
+#tai_tbl tr.t td{background:#fff4b8;font-weight:600}
+.tai-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:#5b6878}
+.tai-h button{padding:4px 10px;border:1px solid #9aa8ba;border-radius:4px;background:#fff;cursor:pointer;font-size:12px}
+.tai-w{color:#b03a2e;font-size:12px;margin-top:6px}
 table.items td.ctr{text-align:center}
 table.items input,table.items select{width:100%;padding:3px 5px;border:1px solid #ccd2db;border-radius:2px;font-size:12px}
 table.items input[type=number]{text-align:right}
@@ -317,7 +328,7 @@ table.master td input[readonly]{background:#f2f7ff;color:#345;border:1px dashed 
 
 <div class="topbar">
   <h1>撤去工事 見積システム</h1>
-  <span class="ver">v4.6</span>
+  <span class="ver">v4.7</span>
   <div class="topbar-btns">
     <div class="row">
       <button class="btn btn-mode" onclick="loadDraft()" title="案件の フォルダーに 保存した 見積を 一覧から 選んで 開く">📂 読込</button>
@@ -432,6 +443,9 @@ table.master td input[readonly]{background:#f2f7ff;color:#345;border:1px dashed 
       </div>
     </div>
   </div>
+
+  <!-- 写真の体積（ためし・v4.7）。業務アプリの［🧪 テスト］の［見積へ渡す］が あるときだけ 出る -->
+  <div class="panel" id="tai_panel" hidden></div>
 
   <!-- 撤去品目 -->
   <div class="panel">
@@ -1453,6 +1467,8 @@ function renderItems(){
       <td class="auto subtot" id="row_Q_${idx}">¥0</td>
     </tr>`;
   });
+  /* 砕石・砂利：写真の体積を 使うときだけ 出る 行（v4.7） */
+  html += `<tr id="tj_row" hidden><td class="ctr">＋</td><td style="text-align:center;font-weight:600;color:#1a2535">砕石・砂利</td><td colspan="6" id="tj_vol" style="color:#5b6878"></td>${'KLMNOP'.split('').map(k => `<td class="auto" id="row_${k}_10"></td>`).join('')}<td class="auto subtot" id="row_Q_10"></td></tr>`;
   body.innerHTML = html;
 }
 function selectHtml(idx, key, val, opts){
@@ -1532,6 +1548,233 @@ function updateExtra(el){
   recalc();
 }
 
+/* ============ 写真の体積（ためし・v4.7） ============
+   業務アプリの［🧪 テスト］（taiseki.html）の［見積へ渡す］が 案件の フォルダーに 置いた taiseki_mitsumori.json を 読む。
+   単価・係数・人工の 表は 変えず、体積だけ 品目ごとに 入れかえる。納骨室は 表の まま */
+const TAI_FILE = 'taiseki_mitsumori.json';
+const TAI_KEYS = ['seki','gai','con','tsuchi','jari'];
+let TAI = null;        /* {data:渡された体積, use:{seki:1,…}}。見積と 一緒に 保存する */
+let TAI_NEW = null;    /* 保存した 見積より 新しい 測定が あるとき */
+function taiSum(g, fn){ return Object.keys(g||{}).reduce((t, k) => t + (fn ? fn(k, g[k]) : g[k]), 0); }
+/* その 品目に 写真の 数字が あるか（石塔だけの 測定には 外柵などが 無い） */
+function taiHas(k, sekiOnly){
+  const d = TAI && TAI.data; if(!d) return false;
+  if(k === 'seki') return taiSum(d.seki) > 0;
+  if(sekiOnly || d.han === 'ishi') return false;
+  if(k === 'gai') return taiSum(d.gai) > 0;
+  if(k === 'jari') return (d.sai||0) + (d.jari||0) > 0;
+  return true;
+}
+function taiOn(k, sekiOnly){ return !!(TAI && TAI.use && TAI.use[k]) && taiHas(k, sekiOnly); }
+function taiVols(V0){
+  const d = TAI && TAI.data; if(!d) return V0;
+  return {seki:d.seki||{}, gai:d.gai||{}, volK:taiSum(d.gai), con:1, volL:d.con||0, volM:d.tsuchi||0, jari:(d.sai||0)+(d.jari||0)};
+}
+function taiPut(V, VP, k){
+  if(k === 'seki') V.seki = VP.seki;
+  if(k === 'gai'){ V.gai = VP.gai; V.volK = VP.volK; }
+  if(k === 'con'){ V.con = 1; V.volL = VP.volL; }
+  if(k === 'tsuchi') V.volM = VP.volM;
+  if(k === 'jari') V.jari = VP.jari;
+}
+/* 石塔の 写真の体積を 入れる 行（石塔①、①が 0 個なら ②） */
+function taiSekiRow(){ return (ITEMS[0].qty||0) <= 0 && (ITEMS[1].qty||0) > 0 ? 1 : 0; }
+/* 石塔の 処分費・運搬費を 写真の体積で。式と 係数は 石塔の表と 同じ。表に 無い 石種（白河石など）は 外柵と 同じ 単価 */
+function sekiPhotoCost(r, it, g){
+  const kOf = cat => {
+    if(r && r.cat === cat) return r.k;
+    const nm = cat === 'kuro' ? '黒御影石' : '白御影石';
+    const x = sekiLookup(nm, it.size) || sekiTable().find(q => q.cat === cat);
+    return x ? x.k : 0;
+  };
+  const L = taiSum(g, (k, v) => k === '白御影石' ? kOf('shiro') * v * sekiDumpUnit('shiro')
+                             : k === '黒御影石' ? kOf('kuro') * v * sekiDumpUnit('kuro')
+                             : gaitDumpUnit(k) * v * profitMul());
+  return {L: Math.ceil(L / 1000) * 1000,
+          N: Math.ceil((r ? sekiUk(r) : 1) * taiSum(g) / dumpCap() * unpanPerTrip() / 1000) * 1000};
+}
+/* 人工・カニクレーン・発電機を その 体積の ときの 値に した 行（手で 直した 値は そのまま） */
+function taiItem(idx, V){
+  const it = Object.assign({}, ITEMS[idx]);
+  if((it.qty||0) <= 0 && idx !== 1) it.qty = 1;
+  if(idx === 3 || idx === 4) ['nin','juki','nen'].forEach(f => {
+    if(!it[f+'_manual']) it[f] = volToRef(idx === 3 ? MASTER.gaitetsu_ref : MASTER.kiso_ref, idx === 3 ? V.volK : V.volL, f);
+  });
+  return it;
+}
+function taiSoil(v){ return (v < 0 ? '処分 ' : '購入 ') + Math.abs(v).toFixed(2); }
+function taiRender(V0, VP, sekiOnly){
+  const p = $('tai_panel'); if(!p) return;
+  p.hidden = !(TAI && TAI.data); if(p.hidden){ p.innerHTML = ''; return; }
+  const d = TAI.data, sai1 = i => { const r = sekiLookup(ITEMS[i].stone, ITEMS[i].size); return r ? r.sai * 0.027 * (ITEMS[i].qty||0) : 0; };
+  const kin = g => { const k = Object.keys(g||{}); return k.length > 1 ? k.map(x => x + ' ' + g[x].toFixed(2)).join('・') : (k[0] || ''); };
+  const now = i => rowCalc(Object.assign(taiItem(i, V0), {qty: ITEMS[i].qty}), i, V0, sekiOnly).Q;
+  const pho = i => rowCalc(taiItem(i, VP), i, VP, sekiOnly).Q;
+  const R = [
+    {k:'seki',  n:'石塔',             a:(sai1(0)+sai1(1)).toFixed(2), b:taiSum(d.seki).toFixed(2), s:kin(d.seki), x:now(0)+now(1), y:pho(0)+((ITEMS[1].qty||0) > 0 ? pho(1) : 0)},
+    {k:'gai',   n:'外柵',             a:V0.volK.toFixed(2), b:VP.volK.toFixed(2), s:kin(d.gai), x:now(3), y:pho(3)},
+    {k:'con',   n:'基礎コンクリート', a:V0.volL.toFixed(2), b:VP.volL.toFixed(2), x:now(4), y:pho(4)},
+    {k:'tsuchi',n:'整地（土）',       a:taiSoil(V0.volM), b:taiSoil(VP.volM), x:now(5), y:pho(5)},
+    {k:'jari',  n:'砕石・砂利',       a:'—', b:VP.jari.toFixed(2), s:`砕石 ${(d.sai||0).toFixed(2)}・砂利 ${(d.jari||0).toFixed(2)}`, x:0, y:jariCalc(VP.jari).Q, no:'入れない'},
+  ].filter(r => r.k === 'seki' || !sekiOnly);
+  let sx = 0, su = 0;
+  const rows = R.map(r => {
+    const has = taiHas(r.k, sekiOnly), on = taiOn(r.k, sekiOnly);
+    sx += r.x; su += on ? r.y : r.x;
+    return `<tr><td><b>${r.n}</b></td><td class="r ${on?'off':''}">${r.a}</td><td class="r ph ${on?'':'off'}">${has ? r.b + (r.s ? `<small>${escapeHtml(r.s)}</small>` : '') : '—'}</td>
+      <td class="r ${on?'off':''}">${r.x ? yen(r.x) : '—'}</td><td class="r ph ${on?'':'off'}">${has ? yen(r.y) : '—'}</td>
+      <td>${has ? `<select id="tai_${r.k}" onchange="taiUse('${r.k}',this.value)"><option value="0">${r.no||'今の計算'}</option><option value="1" ${on?'selected':''}>写真</option></select>` : '<span class="off">今の計算</span>'}</td></tr>`;
+  }).join('');
+  const w = [];
+  if(d.han === 'ishi' && !sekiOnly) w.push('石塔だけの測定です。外柵などは今の計算のままです。');
+  if(d.han !== 'ishi' && !sekiOnly && !d.room) w.push('納骨室を選ばずに測っています。土の量に納骨室の穴が入っていません。');
+  if((d.mi||[]).length) w.push('測っていない石：' + d.mi.join('、'));
+  if((d.tei||[]).length) w.push('定額で数える物（体積に入れていません）：' + d.tei.join('、'));
+  p.innerHTML = `<h2>■ 写真の体積（ためし）</h2>
+    <div class="tai-h"><span>${fmtJst(d.at)} 測定　${d.W} × ${d.D} mm</span><button type="button" onclick="taiAll(1)">全部 写真にする</button><button type="button" onclick="taiAll(0)">全部 今の計算に戻す</button>
+    ${TAI_NEW ? `<b style="color:#b03a2e">新しい測定があります（${fmtJst(TAI_NEW.at)}）</b><button type="button" id="tai_new" onclick="taiTakeNew()">新しい測定に入れかえる</button>` : ''}</div>
+    <table class="items" id="tai_tbl"><thead><tr><th>品目</th><th>今 m³</th><th>写真 m³</th><th>今の金額</th><th>写真の金額</th><th style="width:110px">使う数字</th></tr></thead><tbody>${rows}
+    <tr class="t"><td colspan="3">合計（税抜）　左＝今の計算・右＝使う数字</td><td class="r">${yen(sx)}</td><td class="r" id="tai_sum">${yen(su)}</td><td class="r">${su === sx ? '差 なし' : (su > sx ? '＋' : '−') + yen(Math.abs(su - sx))}</td></tr></tbody></table>
+    ${w.map(x => `<div class="tai-w">${escapeHtml(x)}</div>`).join('')}`;
+}
+function fmtJst(s){ const t = new Date(s); return isNaN(t) ? '' : `${t.getMonth()+1}/${t.getDate()} ${t.getHours()}:${String(t.getMinutes()).padStart(2,'0')}`; }
+function taiSet(k, on){
+  TAI.use = TAI.use || {}; TAI.use[k] = on ? 1 : 0;
+  /* 個数 0 の 品目に 写真を 使うなら 1 に する（0 の ままだと 金額が 出ない） */
+  const i = {seki:0, gai:3, con:4, tsuchi:5}[k];
+  if(on && i !== undefined && (ITEMS[i].qty||0) <= 0 && !(k === 'seki' && (ITEMS[1].qty||0) > 0)) ITEMS[i].qty = 1;
+}
+function taiUse(k, v){ taiSet(k, v === '1'); renderItems(); recalc(); markDirty(); }
+function taiAll(on){ const so = $('b_type').value === '石塔のみ'; TAI_KEYS.forEach(k => { if(taiHas(k, so)) taiSet(k, on); }); renderItems(); recalc(); markDirty(); }
+function taiTakeNew(){ TAI = {data:TAI_NEW, use:(TAI && TAI.use) || {}}; TAI_NEW = null; recalc(); markDirty(); }
+/* 案件の フォルダーから 読む。保存した 見積に 入っている 数字は 黙って 変えない（新しければ 知らせる） */
+let TAI_SP = null;
+function taiMerge(){
+  TAI_NEW = null; if(!TAI_SP) return;
+  if(!TAI || !TAI.data) TAI = {data:TAI_SP, use:{}};
+  else if(String(TAI_SP.at) > String(TAI.data.at)) TAI_NEW = TAI_SP;
+}
+async function taiLoad(){
+  if(!isSpAvailable()) return;
+  try {
+    const w = window.opener, fp = FROM_KOUJI.folderPass;
+    const l = await w.listJsonInFolderPassFromTekkyo(fp);
+    if(!(l||[]).some(f => f.name === TAI_FILE)) return;
+    const d = JSON.parse(await w.downloadJsonFromFolderPassFromTekkyo(fp, TAI_FILE));
+    if(!d || d.v !== 1) return;
+    TAI_SP = d; taiMerge(); recalc();
+  } catch(e){
+    console.warn('taiLoad', e);
+    tkToast('写真の体積を 読めませんでした。開き直すと もう一度 読みます', 'err', 6000);
+  }
+}
+
+/* 1 品目の 金額。V＝使う体積（v4.7 で recalc から 分けた。今の計算と 写真の体積を 同じ 式で 出すため） */
+function rowCalc(it, idx, V, sekiOnly){
+  const volK = V.volK, volL = V.volL, volM = V.volM;
+  let K=0, L=0, M=0, N=0, O=0, P=0;
+
+  if(it.spec==='石塔'){
+    const r = sekiLookup(it.stone, it.size);
+    if(r){
+      // F: 撤去 = 入力欄の人工 × 現地工事人件費 × 個数
+      K = laborDay() * (it.nin||0) * (it.qty||0);
+      // G: 処分 = 係数 × m3換算 × ダンプ単価, ROUNDUP千円
+      L = sekiShobunCalc(r) * (it.qty||0);
+      M = r.hasai * (it.qty||0);
+      // 運搬費は工事区分によらず計上する。石を運ぶ費用は「石塔＋外柵」でも発生し、
+      // 同じ扱いの納骨室は以前から工事区分に関係なく計上していたため。
+      N = sekiUnpanCalc(r) * (it.qty||0);
+    }
+    if(V.seki){
+      // 写真の体積：石塔①②を 合わせた 体積なので、1 行目に まとめて 入れる
+      if(!r) K = laborDay() * (it.nin||0) * (it.qty||0);
+      const c = idx === taiSekiRow() ? sekiPhotoCost(r, it, V.seki) : {L:0,N:0};
+      L = c.L; N = c.N;
+    }
+  } else if(it.spec==='納骨室'){
+    if(!sekiOnly){
+      const r = caroLookup(it.stone, it.size);
+      if(r){
+        K = laborDay() * (it.nin||0) * (it.qty||0);
+        const dumpU = caroDumpUnit(r.cat);
+        L = Math.ceil((r.h/1000)*(r.w/1000)*(r.d/1000)*r.k * dumpU / 1000) * 1000 * (it.qty||0);
+        M = r.hasai * (it.qty||0);
+        N = r.unpan * (it.qty||0);
+      }
+    }
+  } else if(it.spec==='外柵'){
+    if(!sekiOnly){
+      K = laborDay() * (it.nin||0);
+      // L: 石種別ダンプ単価×外柵体積×利益乗数
+      const dumpU = gaitDumpUnit(it.stone);
+      L = dumpU * volK * profitMul() * (it.qty||0);
+      // M: 破砕費 = 破砕実績(時間/m3) × 外柵体積 × 1時間人件費
+      const g = MASTER.gaitetsu[it.stone];
+      if(g){
+        const labH = laborDay()/8;
+        M = g.hasai_h * volK * labH * (it.qty||0);
+      }
+      if(V.gai){   // 写真の体積：石種ごとに 分けて 足す
+        L = taiSum(V.gai, (k, v) => gaitDumpUnit(k) * v * profitMul());
+        M = taiSum(V.gai, (k, v) => ((MASTER.gaitetsu[k]||{}).hasai_h||0) * v * laborDay()/8);
+      }
+      // N: 運搬費 = ROUNDUP(外柵体積÷ダンプ容量×合計運搬費)
+      N = Math.ceil(volK / dumpCap() * unpanPerTrip());
+      O = (MASTER.basic['カニクレーン（円/日）']||5000) * (it.juki||0);
+      P = (MASTER.basic['燃料代（発電機・円/日）']||3000) * (it.nen||0);
+    }
+  } else if(it.spec==='基礎コンクリート'){
+    if(!sekiOnly){
+      K = laborDay() * (it.nin||0);
+      // 処分費（コンクリート） = ダンプ単価 × 体積 × 利益乗数
+      L = gaitDumpUnit('コンクリート') * volL * profitMul();
+      // 破砕費 = 破砕実績(時間/m3) × 体積 × 1時間人件費
+      const g = MASTER.gaitetsu['コンクリート'];
+      if(g){
+        M = g.hasai_h * volL * (laborDay()/8);
+      }
+      // N: 運搬費 = ROUNDUP(コン体積÷ダンプ容量×合計運搬費)
+      N = Math.ceil(volL / dumpCap() * unpanPerTrip());
+      O = (MASTER.basic['カニクレーン（円/日）']||5000) * (it.juki||0);
+      P = (MASTER.basic['燃料代（発電機・円/日）']||3000) * (it.nen||0);
+      if(V.con && !(volL > 0)){ K=0; L=0; M=0; N=0; O=0; P=0; }   // 写真で 基礎なし
+    }
+  } else if(it.spec==='整地'){
+    if(!sekiOnly){
+      K = laborDay() * (it.nin||0);
+      if(volM < 0){
+        // 残土処分: |M| × 残土処分費(円/台) ÷ ダンプ容量 × 利益乗数
+        L = Math.abs(volM) * ((MASTER.gaitetsu['残土']||{shobun:13600}).shobun) / dumpCap('zando') * profitMul();
+      } else {
+        // 黒土購入: M × 黒土単価 × 膨らみ率
+        L = volM * (MASTER.basic['黒土購入単価（円/m3）']||13000) * (MASTER.basic['黒土 膨らみ率']||1.2);
+      }
+    }
+  } else if(it.spec==='墓誌'){
+    if(!sekiOnly) L = (MASTER.kogata['墓誌']||5000) * (it.qty||0);
+  } else if(it.spec==='地蔵'){
+    if(!sekiOnly) L = (MASTER.kogata['地蔵']||5000) * (it.qty||0);
+  } else if(it.spec==='小石塔'){
+    if(!sekiOnly) L = (MASTER.kogata['小石塔']||5000) * (it.qty||0);
+  } else if(it.spec==='お骨出し'){
+    L = (MASTER.kogata['お骨出し']||20000) * (it.qty||0);
+  }
+
+  // 個数 0 ＝ その品目はやらない。行まるごと 0 円にする。
+  // 外柵・基礎コンクリート・整地は「外柵・基礎寸法」から出した体積で金額が決まるため、
+  // この判定が無いと、個数を 0 にしても処分費・破砕費・運搬費が残ってしまう。
+  if((it.qty||0) <= 0){ K=0; L=0; M=0; N=0; O=0; P=0; }
+
+  return {K,L,M,N,O,P,Q:K+L+M+N+O+P};
+}
+/* 砕石・砂利（v4.7。本人「砕石と砂利も金額に入れる」）：コンクリートと 同じ 処分単価と 運搬費。破砕は しない */
+function jariCalc(v){
+  const L = v > 0 ? gaitDumpUnit('コンクリート') * v * profitMul() : 0;
+  const N = v > 0 ? Math.ceil(v / dumpCap() * unpanPerTrip()) : 0;
+  return {K:0,L,M:0,N,O:0,P:0,Q:L+N};
+}
+
 /* ============ メイン計算ロジック（エクセル準拠） ============ */
 function recalc(){
   const W  = parseFloat($('d_w').value) || 0;     // A12 敷地幅
@@ -1546,16 +1789,21 @@ function recalc(){
   { const tn = $('b_type_note'); if(tn) tn.hidden = !sekiOnly; }
 
   // 外柵体積 K34 = (W*D*(HH+TH) - (W-TW*2)*(D-TW*2)*(HH+TH)) / 1e9, ROUNDUP小数2桁
-  const volK = ceilDigits((W*D*(HH+TH) - (W-TW*2)*(D-TW*2)*(HH+TH))/1e9, 2);
+  const volK0 = ceilDigits((W*D*(HH+TH) - (W-TW*2)*(D-TW*2)*(HH+TH))/1e9, 2);
   // 土間コン体積 L34
   const concThick = MASTER.basic['コンクリート厚（mm）']||200;
-  const volL = ceilDigits(((W*D - (W-TW*2)*(D-TW*2)*BT)*concThick)/1e9, 2);
+  const volL0 = ceilDigits(((W*D - (W-TW*2)*(D-TW*2)*BT)*concThick)/1e9, 2);
 
   // 残土/黒土 M34: 掘削体積 - 納骨室占有体積
   const item3 = ITEMS[2]; // 納骨室
   const caroR = caroLookup(item3.stone, item3.size);
   const naoVol = caroR ? ((caroR.h - TH) * caroR.w * caroR.d) / 1e9 * (item3.qty||0) : 0;
-  const volM = ceilDigits(((W*D*(200+TE) - (W-TW*2)*(D-TW*2)*200))/1e9, 2) + naoVol;
+  const volM0 = ceilDigits(((W*D*(200+TE) - (W-TW*2)*(D-TW*2)*200))/1e9, 2) + naoVol;
+  /* V0＝今の計算、VP＝写真の体積、V＝使う方（v4.7。品目ごとに 選ぶ・既定は 今の計算） */
+  const V0 = {seki:null, gai:null, volK:volK0, volL:volL0, volM:volM0, jari:0};
+  const VP = taiVols(V0), V = Object.assign({}, V0);
+  TAI_KEYS.forEach(k => { if(taiOn(k, sekiOnly)) taiPut(V, VP, k); });
+  const volK = V.volK, volL = V.volL, volM = V.volM;
   const kbn = volM < 0 ? '残土処分' : '黒土購入';
   // 黒土 概算費用（残土処分 or 黒土購入）— 整地行の処分費と同式
   let kbnCost;
@@ -1611,90 +1859,7 @@ function recalc(){
   let sumK=0, sumL=0, sumM=0, sumN=0, sumO=0, sumP=0, sumQ=0;
   const rowResults = [];
   ITEMS.forEach((it, idx)=>{
-    let K=0, L=0, M=0, N=0, O=0, P=0;
-
-    if(it.spec==='石塔'){
-      const r = sekiLookup(it.stone, it.size);
-      if(r){
-        // F: 撤去 = 入力欄の人工 × 現地工事人件費 × 個数
-        K = laborDay() * (it.nin||0) * (it.qty||0);
-        // G: 処分 = 係数 × m3換算 × ダンプ単価, ROUNDUP千円
-        L = sekiShobunCalc(r) * (it.qty||0);
-        M = r.hasai * (it.qty||0);
-        // 運搬費は工事区分によらず計上する。石を運ぶ費用は「石塔＋外柵」でも発生し、
-        // 同じ扱いの納骨室は以前から工事区分に関係なく計上していたため。
-        N = sekiUnpanCalc(r) * (it.qty||0);
-      }
-    } else if(it.spec==='納骨室'){
-      if(!sekiOnly){
-        const r = caroLookup(it.stone, it.size);
-        if(r){
-          K = laborDay() * (it.nin||0) * (it.qty||0);
-          const dumpU = caroDumpUnit(r.cat);
-          L = Math.ceil((r.h/1000)*(r.w/1000)*(r.d/1000)*r.k * dumpU / 1000) * 1000 * (it.qty||0);
-          M = r.hasai * (it.qty||0);
-          N = r.unpan * (it.qty||0);
-        }
-      }
-    } else if(it.spec==='外柵'){
-      if(!sekiOnly){
-        K = laborDay() * (it.nin||0);
-        // L: 石種別ダンプ単価×外柵体積×利益乗数
-        const dumpU = gaitDumpUnit(it.stone);
-        L = dumpU * volK * profitMul() * (it.qty||0);
-        // M: 破砕費 = 破砕実績(時間/m3) × 外柵体積 × 1時間人件費
-        const g = MASTER.gaitetsu[it.stone];
-        if(g){
-          const labH = laborDay()/8;
-          M = g.hasai_h * volK * labH * (it.qty||0);
-        }
-        // N: 運搬費 = ROUNDUP(外柵体積÷ダンプ容量×合計運搬費)
-        N = Math.ceil(volK / dumpCap() * unpanPerTrip());
-        O = (MASTER.basic['カニクレーン（円/日）']||5000) * (it.juki||0);
-        P = (MASTER.basic['燃料代（発電機・円/日）']||3000) * (it.nen||0);
-      }
-    } else if(it.spec==='基礎コンクリート'){
-      if(!sekiOnly){
-        K = laborDay() * (it.nin||0);
-        // 処分費（コンクリート） = ダンプ単価 × 体積 × 利益乗数
-        L = gaitDumpUnit('コンクリート') * volL * profitMul();
-        // 破砕費 = 破砕実績(時間/m3) × 体積 × 1時間人件費
-        const g = MASTER.gaitetsu['コンクリート'];
-        if(g){
-          M = g.hasai_h * volL * (laborDay()/8);
-        }
-        // N: 運搬費 = ROUNDUP(コン体積÷ダンプ容量×合計運搬費)
-        N = Math.ceil(volL / dumpCap() * unpanPerTrip());
-        O = (MASTER.basic['カニクレーン（円/日）']||5000) * (it.juki||0);
-        P = (MASTER.basic['燃料代（発電機・円/日）']||3000) * (it.nen||0);
-      }
-    } else if(it.spec==='整地'){
-      if(!sekiOnly){
-        K = laborDay() * (it.nin||0);
-        if(volM < 0){
-          // 残土処分: |M| × 残土処分費(円/台) ÷ ダンプ容量 × 利益乗数
-          L = Math.abs(volM) * ((MASTER.gaitetsu['残土']||{shobun:13600}).shobun) / dumpCap('zando') * profitMul();
-        } else {
-          // 黒土購入: M × 黒土単価 × 膨らみ率
-          L = volM * (MASTER.basic['黒土購入単価（円/m3）']||13000) * (MASTER.basic['黒土 膨らみ率']||1.2);
-        }
-      }
-    } else if(it.spec==='墓誌'){
-      if(!sekiOnly) L = (MASTER.kogata['墓誌']||5000) * (it.qty||0);
-    } else if(it.spec==='地蔵'){
-      if(!sekiOnly) L = (MASTER.kogata['地蔵']||5000) * (it.qty||0);
-    } else if(it.spec==='小石塔'){
-      if(!sekiOnly) L = (MASTER.kogata['小石塔']||5000) * (it.qty||0);
-    } else if(it.spec==='お骨出し'){
-      L = (MASTER.kogata['お骨出し']||20000) * (it.qty||0);
-    }
-
-    // 個数 0 ＝ その品目はやらない。行まるごと 0 円にする。
-    // 外柵・基礎コンクリート・整地は「外柵・基礎寸法」から出した体積で金額が決まるため、
-    // この判定が無いと、個数を 0 にしても処分費・破砕費・運搬費が残ってしまう。
-    if((it.qty||0) <= 0){ K=0; L=0; M=0; N=0; O=0; P=0; }
-
-    const Q = K+L+M+N+O+P;
+    const {K,L,M,N,O,P,Q} = rowCalc(it, idx, V, sekiOnly);
     rowResults.push({K,L,M,N,O,P,Q});
     sumK+=K; sumL+=L; sumM+=M; sumN+=N; sumO+=O; sumP+=P; sumQ+=Q;
 
@@ -1706,6 +1871,15 @@ function recalc(){
     $(`row_P_${idx}`).textContent = P?yen(P):'—';
     $(`row_Q_${idx}`).textContent = yen(Q);
   });
+  { // 砕石・砂利（写真の体積を 使うときだけ。v4.7）
+    const c = jariCalc(V.jari); rowResults.push(c);
+    sumL+=c.L; sumN+=c.N; sumQ+=c.Q;
+    const tr = $('tj_row');
+    if(tr){
+      tr.hidden = !(V.jari > 0); $('tj_vol').textContent = `写真の体積 ${V.jari.toFixed(2)} m³`;
+      'KLMNOPQ'.split('').forEach(k => { $(`row_${k}_10`).textContent = c[k] ? yen(c[k]) : '—'; });
+    }
+  }
   $('t_K').textContent = yen(sumK);
   $('t_L').textContent = yen(sumL);
   $('t_M').textContent = yen(sumM);
@@ -1743,8 +1917,9 @@ function recalc(){
     rowResults, sumK, sumL, sumM, sumN, sumO, sumP, sumQ,
     extras: EXTRAS.map((e,i)=>({...e, amt:(e.price||0)*(e.qty||0)})),
     extraSum, subtotal, discount, afterDisc, tax, finalTotal,
-    volK, volL, volM, kbn, sekiOnly,
+    volK, volL, volM, kbn, sekiOnly, V,
   };
+  taiRender(V0, VP, sekiOnly);
 
   // 見積書プレビュー再描画（プレビュータブ表示中なら）
   renderEstimate();
@@ -2088,7 +2263,8 @@ function buildEstRows(D, C){
     return cr ? (cr.h * cr.w * cr.d) / 1e9 * items[2].qty : 0;
   })() : 0;
   const gaitV = !sekiOnly ? C.volK * (items[3].qty||0) : 0;
-  const totalShobunVol = seki1Vol + seki2Vol + naoV + gaitV;
+  const sekiV = C.V && C.V.seki ? taiSum(C.V.seki) : seki1Vol + seki2Vol;   // 写真の体積を 使うとき（v4.7）
+  const totalShobunVol = sekiV + naoV + gaitV;
   const shobunAmt = Math.round(r[0].L + r[1].L + r[2].L + r[3].L);
   // 体積は石塔・納骨室・外柵の合計。「石塔／外柵（0.53㎥）」と書くと
   // 外柵だけが0.53㎥に見えるため、内訳を括弧に入れて体積は外に出す。
@@ -2109,6 +2285,11 @@ function buildEstRows(D, C){
     const concRate = Math.round(gaitDumpUnit('コンクリート') * profitMul());
     const concDesc = `コンクリート（基礎コン${concVol.toFixed(2)}㎥）`;
     rows.push(estRow('', concDesc, concVol.toFixed(2), '㎥', concRate, Math.round(r[4].L)));
+  }
+
+  // 砕石・砂利（写真の体積を 使うときだけ。v4.7）。行の 印は 別に して、手で 直した ほかの 行を ずらさない
+  if(!sekiOnly && r[10] && r[10].L>0){
+    rows.push(estRow('', `砕石・砂利（${C.V.jari.toFixed(2)}㎥）`, C.V.jari.toFixed(2), '㎥', Math.round(gaitDumpUnit('コンクリート') * profitMul()), Math.round(r[10].L), 'tj'));
   }
 
   // 行⑧ 墓誌・地蔵・小石塔
@@ -2162,8 +2343,8 @@ function buildEstRows(D, C){
   return rows.join('');
 }
 let _estRowIdx = 0;
-function estRow(cat, desc, qty, unit, price, amount){
-  const rk = 'r' + (_estRowIdx++);
+function estRow(cat, desc, qty, unit, price, amount, key){
+  const rk = key || 'r' + (_estRowIdx++);
   const ov = EST_OVERRIDES[rk] || {};
   const c = ov.cat !== undefined ? ov.cat : cat;
   const d = ov.desc !== undefined ? ov.desc : desc;
@@ -2337,6 +2518,7 @@ function initFromKouji(){
     if(!raw) return;
     const data = JSON.parse(raw);
     FROM_KOUJI = data;
+    TAI = null;                           /* 前の案件の 写真の体積を 残さない（v4.7） */
     if(data.cust)  $('b_cust').value  = data.cust;
     if(data.haka && $('b_haka')) $('b_haka').value = data.haka;   /* ○○家墓 */
     if(data.place) $('b_place').value = data.place;
@@ -2445,6 +2627,7 @@ function buildDraftData(){
     extras: EXTRAS,
     adj_total: $('adj_total').value,
     estOverrides: EST_OVERRIDES,
+    taiseki: TAI,   /* 写真の体積と、どの 品目に 使うか（v4.7） */
     /* 読込の 一覧に 出す 合計（v4.3） */
     summary: { total: (CALC && CALC.finalTotal) || 0 },
   };
@@ -2594,6 +2777,7 @@ function applyData(d){
   if(d.extras) EXTRAS = d.extras;
   if(d.adj_total!==undefined) $('adj_total').value = d.adj_total;
   if(d.estOverrides) EST_OVERRIDES = d.estOverrides; else EST_OVERRIDES = {};
+  TAI = d.taiseki && d.taiseki.data ? d.taiseki : null; taiMerge();
   renderItems();
   renderExtras();
   recalc();
@@ -2639,6 +2823,7 @@ window.addEventListener('DOMContentLoaded', ()=>{
   // 単価マスタは SharePoint の共有を使う（v3.7。読み込めたら 差し替えて 計算し直す）
   masterSyncFromSP();
   if(document.body.classList.contains('mk-embed')) switchTab('master');
+  taiLoad();   // 写真の体積（v4.7）
   // 未保存トラッキング開始
   setupDirtyTracking();
 });

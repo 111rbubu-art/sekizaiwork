@@ -8720,7 +8720,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.778';
+var APP_VERSION = 'v1.9.779';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -25440,6 +25440,7 @@ function _smsApiTxt(){
 var SMS_ST = { accepted:'⏳ 受付', dispatching:'⏳ 送信中', dispatched:'⏳ 送信中', delivered:'✅ 届いた', failed:'❌ 届かない', completed:'✅ 届いた' };
 var SMS_ERR = { DeviceUnreachable:'圏外か 電源 OFF', NotReceivableSMSNumber:'SMS を 受けられない 番号', SameNumberLimitExceeded:'同じ 番号へ 続けて 送った', CarrierIssue:'キャリアの 都合', DeliveryTimeout:'時間切れ', SMSUnderMaintenance:'SMS の メンテナンス中', SystemFailure:'システム エラー' };
 function _smsMarkTxt(e){
+  if(e && e.via==='web') return '（手で 記録）';   /* アプリからは 送って いない（v1.9.779） */
   if(!e || e.via!=='api') return '';
   var t=SMS_ST[e.st] || '⏳';
   if(e.st==='failed' && e.errCode) t+='（'+(SMS_ERR[e.errCode]||e.errCode)+'）';
@@ -25575,12 +25576,16 @@ function _smsCheck(){
   var b=document.getElementById('sms-body'), l=document.getElementById('sms-len'), to=document.getElementById('sms-to'), ng=document.getElementById('sms-to-ng');
   if(b && l){ var n=_smsLen(b.value); l.textContent=n+' / '+SMS_MAX+' 字'+(n>SMS_MAX?'（2 通分の 料金）':''); l.style.color=n>SMS_MAX?'#c0392b':'#1a7a3a'; }
   if(to && ng) ng.textContent = (to.value && !_smsMobile(to.value)) ? '携帯の 番号（060/070/080/090）では ありません' : '';
+  _smsBtnState();
 }
+/* 手で 記録する 前の 確かめ（v1.9.779。押しても SMS は 送られない） */
+function _smsMarkOk(){ return confirm('記録だけ 残します。SMS は 送りません。\n\nCPaaS NOW の 画面などから もう 送りましたか？'); }
 /* 送った 記録（Web から 手で 送った とき）→ FileJson.smsLog */
 function _smsMark(via){
   var d=currentItem; if(!d) return;
   var to=_smsMobile((document.getElementById('sms-to')||{}).value), body=(document.getElementById('sms-body')||{}).value||'';
   if(!to){ showSaveToast(false,'送り先の 携帯番号を 入れて ください'); return; }
+  if(!_smsMarkOk()) return;
   var o=_choFj(d), log=_smsLog(d).concat([{ kind:_smsSt.kind, token:_smsSt.token, to:to, body:body, via:via||'web', at:_smsNow(), by:_choMe() }]);
   o.smsLog=log.slice(-50);
   _choFjPatch(d, o).then(function(){
@@ -25588,13 +25593,27 @@ function _smsMark(via){
     _smsClose(); try { _kkRenderRows(_kkState.rows); } catch(e){}
   }).catch(function(e){ showSaveToast(false,'記録を 保存できませんでした: '+((e&&e.message)||e)); });
 }
+/* 同じ 番号へ 3 分 あける：あと 何秒か（v1.9.779）。アプリから 送った もの（api）だけ 見る。手で「送った と 記録」した ものは 数えない */
+function _smsWait(d, to){
+  if(!d || !to) return 0;
+  var last=0;
+  _smsLog(d).forEach(function(e){
+    if(e.via!=='api' || !(e.to===to || (!e.to && e.toTail && String(e.toTail).slice(-4)===to.slice(-4)))) return;
+    var t=new Date(String(e.at).replace(' ','T')).getTime(); if(t>last) last=t;
+  });
+  return Math.max(0, Math.ceil(180-(Date.now()-last)/1000));
+}
+var _smsWaitT=null;
 function _smsBtnState(){
+  clearTimeout(_smsWaitT);
   var b=document.getElementById('sms-send'), st=document.getElementById('sms-api-st'); if(!b) return;
-  var ok=_smsApiReady() && !_smsSt.busy;
+  var w=(_smsApiReady() && !_smsSt.busy) ? _smsWait(currentItem, _smsMobile((document.getElementById('sms-to')||{}).value)) : 0;
+  var ok=_smsApiReady() && !_smsSt.busy && !w;
   b.disabled=!ok;
   b.style.cssText='font-size:14px;font-weight:700;padding:10px 20px;border-radius:9px;border:none;font-family:inherit;'+(ok?'background:#1a5a9a;color:#fff;cursor:pointer':'background:#e5e7eb;color:#8a94a6;cursor:not-allowed');
-  b.textContent=_smsSt.busy ? '送って います…' : '送る';
-  if(st){ st.textContent=_smsApiTxt(); st.style.color=_smsApiReady() ? (_smsApi.env==='sandbox'?'#8a5200':'#1a7a3a') : '#8a94a6'; }
+  b.textContent=_smsSt.busy ? '送って います…' : w ? 'あと '+Math.floor(w/60)+':'+('0'+(w%60)).slice(-2)+' で 送れます' : '送る';
+  if(w) _smsWaitT=setTimeout(_smsBtnState, 1000);
+  if(st){ st.textContent=w ? '同じ 番号へは 3 分 あけます' : _smsApiTxt(); st.style.color=w ? '#8a5200' : _smsApiReady() ? (_smsApi.env==='sandbox'?'#8a5200':'#1a7a3a') : '#8a94a6'; }
 }
 /* API で 送る（v1.9.729）：さくらの sms.php → CPaaS NOW。押した ときだけ。同じ 番号へは 3 分 あける（sms.php でも 止める） */
 function _smsSend(){
@@ -25603,8 +25622,7 @@ function _smsSend(){
   var errEl=document.getElementById('sms-err'); if(errEl) errEl.style.display='none';
   if(!to){ showSaveToast(false,'送り先の 携帯番号を 入れて ください'); return; }
   if(!body){ showSaveToast(false,'本文が 空です'); return; }
-  var prev=_smsLog(d).filter(function(e){ return e.to===to; }).slice(-1)[0];
-  if(prev){ var w=180-Math.floor((Date.now()-new Date(String(prev.at).replace(' ','T')).getTime())/1000); if(w>0){ showSaveToast(false,'同じ 番号へは 3 分 あけて ください（あと '+w+' 秒）'); return; } }
+  if(_smsWait(d, to)){ _smsBtnState(); return; }   /* ボタンに あと 何秒か 出る */
   var n=_smsLen(body);
   if(!confirm(_smsFmt(to)+' に SMS を 送ります。'+(n>SMS_MAX?'\n\n本文が '+n+' 字で 70 字を 超えて います（2 通分 以上の 料金）。':'')+(_smsApi.env==='sandbox'?'\n\n（開発環境：本当には 届きません）':'')+'\n\nよろしいですか？')) return;
   _smsSt.busy=true; _smsBtnState();
@@ -25787,6 +25805,7 @@ function _knMark(){
   var d=currentItem; if(!d) return;
   var ch=_kn.ch, body=(document.getElementById('sms-body')||{}).value||'', to='';
   if(ch==='sms'){ to=_smsMobile((document.getElementById('sms-to')||{}).value); if(!to){ showSaveToast(false,'送り先の 携帯番号を 入れて ください'); return; } }
+  if(ch==='sms' && !_smsMarkOk()) return;
   if(ch==='mail') to=String((document.getElementById('kn-to-mail')||{}).value||'').trim();
   var o=_choFj(d);
   o.smsLog=_smsLog(d).concat([{ kind:_kn.kind||'done', token:_kn.token, to:to, body:body, via:ch==='sms'?'web':ch, at:_smsNow(), by:_choMe() }]).slice(-50);
@@ -36494,7 +36513,7 @@ function showSaveToast(ok, msg) {
        このお知らせは 4 秒で 透明（opacity 0）にするだけで 画面に残るので、消えたあとも 下から 70px の帯の上で
        押したものを 受け止めてしまい、そこにある 入力欄・選択・ボタン（墓石確認タブの現地撮影 など）が 効かなかった。
        お知らせには 押すものが無いので、いつでも 下へ通す。 */
-    el.style.cssText = 'position:fixed;bottom:70px;left:50%;transform:translateX(-50%);z-index:9999;pointer-events:none;' +
+    el.style.cssText = 'position:fixed;bottom:70px;left:50%;transform:translateX(-50%);z-index:10060;pointer-events:none;' +   /* SMS の 小窓（10050）の うしろに 隠れない ように v1.9.779 */
       'padding:8px 18px;border-radius:20px;font-size:12px;font-family:inherit;max-width:calc(100vw - 24px);' +
       'box-shadow:0 2px 12px rgba(0,0,0,0.2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 0.3s;';
     document.body.appendChild(el);

@@ -378,7 +378,7 @@
   #msg.err{background:var(--shu);}
   /* 通している間の進み具合（v21.99）。**押したあと止まって見えない**ように、
      いま何列めの何をしているかを、字で出しつづける。 */
-  #aiProg{position:fixed;right:16px;top:64px;z-index:60;background:#111827;color:#fff;
+  #aiProg{position:fixed;right:16px;top:64px;z-index:6100;background:#111827;color:#fff;
     padding:10px 14px;border-radius:9px;font-size:12.5px;min-width:240px;
     box-shadow:0 6px 20px rgba(0,0,0,.35);}
   #aiProg .ttl{font-weight:700;margin-bottom:5px;}
@@ -1954,7 +1954,11 @@ body.locked #rbRot{opacity:.45;pointer-events:none;}
       <div id="rceGrpSum"></div>
     </div>
     <div id="rcePaneInk" hidden>
-      <p class="hint" style="margin:0 0 8px">青＝AI の墨。字を押すと［🤖 墨AI に通す］［✎ 修正］を選べます。修正は 学習に登録する画面で 墨を塗る・消すで直します。</p>
+      <div class="cebar">
+        <button class="mini primary" id="rceInkAll" onclick="rceInkAll()" title="この画面の字を ぜんぶ 墨の AI に通し、いまの墨に重ねます。［✎ 修正］で 手で直した字は そのままです">🤖 まとめて墨AI に通す</button>
+        <button class="mini" id="rceInkBack" onclick="rceInkBack()" hidden>↩ 通す前の墨に戻す</button>
+      </div>
+      <p class="hint" style="margin:0 0 8px">青＝AI の墨。字を押すと、1 字だけ［🤖 墨AI に通す］［✎ 修正］もできます。</p>
       <div id="rceInkGrid"></div>
     </div>
   </div>
@@ -2937,7 +2941,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v59.5";
+var APP_VER = "v59.6";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -9694,66 +9698,61 @@ async function rubBox1Pick(a){
    1 字ぶんだけ ①「墨出し」に通して、いまの青い墨に**重ねる**。
    通し直すと時間がかかる所を、気になった 1 字だけ やり直せる。 */
 /* opt.noRead … 墨だけ（教材の画面の［🤖 墨AI に通す］）。右クリックからは 墨のあと 読みの AI にも通す（v50.1） */
-async function rubAiOne(hit, opt){
-  opt = opt || {};
-  if (!hit || AIBAND_BUSY) return;
-  var base = takuApiBase();
-  if (!base){ msg("［設定］に拓本AIの住所を入れてください。", true); return; }
-  if (!RUB.data){ msg("先に拓本を読み込んでください。", true); return; }
-  var ls = S.rub.lines || [], L = ls[hit.ci];
-  var it = L && L.items && L.items[hit.i];
-  if (!it || !it.px){ msg("その枠が読めません。", true); return; }
-  var b = it.px, side = Math.max(b.w, b.h) * 1.2;
+/* 1 字の枠の まわり（枠の 1.2 倍の四角）を 墨の AI に 1 回通す。列まとめ（rceInkAll）と いっしょに使う（v59.6） */
+async function rubAiShot(base, b){
+  var side = Math.max(b.w, b.h) * 1.2;
   var cx0 = b.x + b.w/2 - side/2, cy0 = b.y + b.h/2 - side/2;
-  AIBAND_BUSY = true;
-  aiProgOn(); aiProg("この字だけ", "AI に通しています");
+  var fd = new FormData();
+  fd.append("file", await rubCropPng(cx0, cy0, side), "raw.png");
+  fd.append("stage", "ink"); fd.append("soft", "true");
+  var r = await fetch(base + "/api/takuhon/clean", { method: "POST", body: fd });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  var u = URL.createObjectURL(await r.blob());
   try {
-    await uiTick();
-    var blob = await rubCropPng(cx0, cy0, side);
-    var fd = new FormData();
-    fd.append("file", blob, "raw.png");
-    fd.append("stage", "ink"); fd.append("soft", "true");
-    var r = await fetch(base + "/api/takuhon/clean", { method: "POST", body: fd });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    var bb = await r.blob();
     var img = await new Promise(function(res, rej){
-      var im = new Image(); im.onload = function(){ res(im); }; im.onerror = rej;
-      im.src = URL.createObjectURL(bb);
+      var im = new Image(); im.onload = function(){ res(im); }; im.onerror = rej; im.src = u;
     });
-    /* **その列の墨に重ねる**（v25.0。本人の報告
-       「右クリックで 1 文字を AI に通すと、その列の他の文字にあった、
-         全体で通すで出した墨が全部消えます」）。
-       `RUB.aiBand` は**最後に通した列の墨**しか持っていない。それを土台にすると、
-       よその列の墨を その列の絵として書き込むことになり、
-       その列の墨が丸ごと入れかわってしまう。
-       その列の青い絵（`L.aiUrl`）から読み直して土台にする（学習画面と同じやり方）。 */
-    var SC = Math.min(1, 2000 / Math.max(RUB.W, RUB.H));
-    var A = null, mw, mh;
-    if (RUB.aiBand && RUB.aiBand.map && RUB.aiBand.geo === rubGeoKey() &&
-        (!L.aiId || RUB.aiBand.id === L.aiId)) A = RUB.aiBand;     /* その列の墨 */
-    else if (L.aiUrl && (!L.geo || L.geo === rubGeoKey())){
-      var g0 = await rgBandFromUrl(L.aiUrl, L.aiSc);
-      /* 写しを取る（`rgBandFromUrl` は控えを持っているので、そのまま書きかえない） */
-      if (g0) A = { map: new Uint8Array(g0.map), mw: g0.mw, mh: g0.mh, sc: g0.sc,
-                    geo: rubGeoKey(), id: (++AIBAND_SEQ),
-                    at: new Date().toLocaleString("ja-JP"),
-                    n: 0, all: 0, pitchMm: null, inkMm2: null, url: L.aiUrl };
-    }
-    if (A && A.map){ SC = A.sc; mw = A.mw; mh = A.mh; }
-    else {
-      mw = Math.max(1, Math.round(RUB.W * SC));
-      mh = Math.max(1, Math.round(RUB.H * SC));
-      A = { map: new Uint8Array(mw * mh), mw: mw, mh: mh, sc: SC,
-            geo: rubGeoKey(), id: (++AIBAND_SEQ), at: new Date().toLocaleString("ja-JP"),
-            n: 0, all: 0, pitchMm: null, inkMm2: null, url: "" };
-    }
-    /* 切り抜きの絵を、拓本の縮尺に直して読む */
-    var pw = Math.max(1, Math.round(side * SC));
+    return { img: img, side: side, cx0: cx0, cy0: cy0 };
+  } finally { URL.revokeObjectURL(u); }
+}
+/* 通した墨（shots）を その列の墨に 重ねて書く（濃い方を採る）。戻り＝書いた所の 墨のます */
+async function rubAiPut(L, shots){
+  /* **その列の墨に重ねる**（v25.0。本人の報告
+     「右クリックで 1 文字を AI に通すと、その列の他の文字にあった、
+       全体で通すで出した墨が全部消えます」）。
+     `RUB.aiBand` は**最後に通した列の墨**しか持っていない。それを土台にすると、
+     よその列の墨を その列の絵として書き込むことになり、
+     その列の墨が丸ごと入れかわってしまう。
+     その列の青い絵（`L.aiUrl`）から読み直して土台にする（学習画面と同じやり方）。 */
+  var SC = Math.min(1, 2000 / Math.max(RUB.W, RUB.H));
+  var A = null, mw, mh;
+  if (RUB.aiBand && RUB.aiBand.map && RUB.aiBand.geo === rubGeoKey() &&
+      (!L.aiId || RUB.aiBand.id === L.aiId)) A = RUB.aiBand;     /* その列の墨 */
+  else if (L.aiUrl && (!L.geo || L.geo === rubGeoKey())){
+    var g0 = await rgBandFromUrl(L.aiUrl, L.aiSc);
+    /* 写しを取る（`rgBandFromUrl` は控えを持っているので、そのまま書きかえない） */
+    if (g0) A = { map: new Uint8Array(g0.map), mw: g0.mw, mh: g0.mh, sc: g0.sc,
+                  geo: rubGeoKey(), id: (++AIBAND_SEQ),
+                  at: new Date().toLocaleString("ja-JP"),
+                  n: 0, all: 0, pitchMm: null, inkMm2: null, url: L.aiUrl };
+  }
+  if (A && A.map){ SC = A.sc; mw = A.mw; mh = A.mh; }
+  else {
+    mw = Math.max(1, Math.round(RUB.W * SC));
+    mh = Math.max(1, Math.round(RUB.H * SC));
+    A = { map: new Uint8Array(mw * mh), mw: mw, mh: mh, sc: SC,
+          geo: rubGeoKey(), id: (++AIBAND_SEQ), at: new Date().toLocaleString("ja-JP"),
+          n: 0, all: 0, pitchMm: null, inkMm2: null, url: "" };
+  }
+  /* 切り抜きの絵を、拓本の縮尺に直して読む */
+  var n1 = 0;
+  shots.forEach(function(sh){
+    var pw = Math.max(1, Math.round(sh.side * SC));
     var tc = document.createElement("canvas"); tc.width = pw; tc.height = pw;
     var tg = tc.getContext("2d", { willReadFrequently: true });
-    tg.drawImage(img, 0, 0, pw, pw);
+    tg.drawImage(sh.img, 0, 0, pw, pw);
     var td = tg.getImageData(0, 0, pw, pw).data;
-    var x0 = Math.round(cx0 * SC), y0 = Math.round(cy0 * SC), x, y, n1 = 0;
+    var x0 = Math.round(sh.cx0 * SC), y0 = Math.round(sh.cy0 * SC), x, y;
     for (y = 0; y < pw; y++){
       var Y = y0 + y; if (Y < 0 || Y >= mh) continue;
       for (x = 0; x < pw; x++){
@@ -9764,20 +9763,37 @@ async function rubAiOne(hit, opt){
         if (A.map[k] > 127) n1++;
       }
     }
-    /* 青い絵を作り直す（画面に出すため） */
-    var cv = document.createElement("canvas"); cv.width = mw; cv.height = mh;
-    var cg = cv.getContext("2d");
-    var im2 = cg.createImageData(mw, mh), o2 = im2.data;
-    for (var k2 = 0, k3 = 0; k2 < o2.length; k2 += 4, k3++){
-      o2[k2] = 30; o2[k2+1] = 110; o2[k2+2] = 220; o2[k2+3] = A.map[k3];
-    }
-    cg.putImageData(im2, 0, 0);
-    A.url = cv.toDataURL("image/png");
-    A.at = new Date().toLocaleString("ja-JP");
-    RUB.aiBand = A; RUB.aiWhy = "";
-    /* その列の控えも入れかえる（画面はこれを重ねて出している） */
-    if (L){ L.aiUrl = A.url; L.aiSc = A.sc; L.aiId = A.id; L.geo = rubGeoKey(); }
-    rubInkPut((L && L.band) || { L: S.rub.bandL, R: S.rub.bandR, T: -1, B: -1 }, A);
+  });
+  /* 青い絵を作り直す（画面に出すため） */
+  var cv = document.createElement("canvas"); cv.width = mw; cv.height = mh;
+  var cg = cv.getContext("2d");
+  var im2 = cg.createImageData(mw, mh), o2 = im2.data;
+  for (var k2 = 0, k3 = 0; k2 < o2.length; k2 += 4, k3++){
+    o2[k2] = 30; o2[k2+1] = 110; o2[k2+2] = 220; o2[k2+3] = A.map[k3];
+  }
+  cg.putImageData(im2, 0, 0);
+  A.url = cv.toDataURL("image/png");
+  A.at = new Date().toLocaleString("ja-JP");
+  RUB.aiBand = A; RUB.aiWhy = "";
+  /* その列の控えも入れかえる（画面はこれを重ねて出している） */
+  if (L){ L.aiUrl = A.url; L.aiSc = A.sc; L.aiId = A.id; L.geo = rubGeoKey(); }
+  rubInkPut((L && L.band) || { L: S.rub.bandL, R: S.rub.bandR, T: -1, B: -1 }, A);
+  return n1;
+}
+async function rubAiOne(hit, opt){
+  opt = opt || {};
+  if (!hit || AIBAND_BUSY) return;
+  var base = takuApiBase();
+  if (!base){ msg("［設定］に拓本AIの住所を入れてください。", true); return; }
+  if (!RUB.data){ msg("先に拓本を読み込んでください。", true); return; }
+  var ls = S.rub.lines || [], L = ls[hit.ci];
+  var it = L && L.items && L.items[hit.i];
+  if (!it || !it.px){ msg("その枠が読めません。", true); return; }
+  AIBAND_BUSY = true;
+  aiProgOn(); aiProg("この字だけ", "AI に通しています");
+  try {
+    await uiTick();
+    var n1 = await rubAiPut(L, [await rubAiShot(base, it.px)]);
     /* ───── **つづけて 読みの AI にも通す**（v50.1。本人「枠を手動で修正した後に、再度AIで判定してほしいので、読みも出来るようにして」）─────
        読みは ［④ 読み］（rubReadAiGo）と同じ やり方・同じ しきい：いまの枠の切り抜き＋いま出した墨で 読みの AI（/api/takuhon/guess）に聞き、
        確かなら 読みに入れる（○ の字）。迷ったら 候補だけ残し、前の AI の読み（直す前の枠で読んだもの）は 外す。
@@ -22044,6 +22060,7 @@ async function rgApplyInk(){
   }
   try { rubInkPut(L.band || { L: S.rub.bandL, R: S.rub.bandR, T: -1, B: -1 }, A); } catch(e){}
   RG.ink0 = new Uint8Array(RG.ink);
+  var itH = rgItem(); if (itH) itH.inkHand = 1;      /* 手で直した墨。列まとめて 墨AI に通すときは 飛ばす（v59.6） */
   persist();
   return true;
 }
@@ -30416,6 +30433,7 @@ function cldPut(R, mode){
       if (o.pick) it.pick = o.pick;
       if (o.anch) it.anch = o.anch;
       if (o.ai) it.ai = o.ai;
+      if (o.inkHand) it.inkHand = 1;
       if (o.gBy === "hand"){ it.g = o.g; it.gBy = "hand"; }
       if (e.c) put(it, e.c);
     });
@@ -30827,6 +30845,8 @@ async function rceInkDraw(){
   var g = $("rceInkGrid"), L = (S.rub.lines || [])[RCE.ci];
   if (!L || !RCE.boxes.length){ g.innerHTML = '<p class="hint">この列には枠がありません。</p>'; return; }
   g.innerHTML = '<p class="hint">墨を読んでいます…</p>';
+  $("rceInkAll").textContent = "🤖 この列の " + RCE.boxes.length + " 字を まとめて墨AI に通す";
+  $("rceInkBack").hidden = !RCE.inkBk;
   var ink = null;
   try { ink = await rceInkShot(); } catch(e){}
   var n = 96, cells = RCE.boxes.map(function(b, i){
@@ -30850,7 +30870,7 @@ async function rceInkDraw(){
       '<img src="' + cv.toDataURL("image/png") + '" alt="' + (i + 1) + '">' +
       '<div class="no">' + (i + 1) + ' 字目' + (b.ch ? '「' + esc(b.ch) + '」' : '') + (has ? '' : '<br><span style="color:#B00020">墨なし</span>') + '</div></div>';
   });
-  g.innerHTML = (ink ? '' : '<p class="hint" style="grid-column:1/-1;color:#B00020;margin:0">この列には まだ AI の墨がありません。字を押して［🤖 墨AI に通す］で 1 字ずつ出せます。</p>') + cells.join("");
+  g.innerHTML = (ink ? '' : '<p class="hint" style="grid-column:1/-1;color:#B00020;margin:0">この列には まだ AI の墨がありません。上の［まとめて墨AI に通す］で 出せます。</p>') + cells.join("");
   Array.prototype.forEach.call(g.querySelectorAll(".cebox2.ink"), function(el){
     el.onclick = function(e){
       if (e.target.closest(".inkmenu")) return;
@@ -30872,6 +30892,66 @@ async function rceInkDraw(){
       };
     };
   });
+}
+/* ───── **1 列まるごと 墨AI に通す**（v59.6。本人「1文字づつ墨をつける機能ありますが、1列丸ごと実行できるようにして」）─────
+   いま開いている画面の 字を 1 字ずつ 墨の AI に通し（同時に 3 つ）、終わったら 列の墨へ いちどに重ねる。
+   ［✎ 修正］で 手で直した字（it.inkHand）は 通さない（消した所が 戻ってしまうため。1 字ずつなら 通せる）。
+   ［↩ 通す前の墨に戻す］は この画面を 開いているあいだ だけ。 */
+async function rceInkAll(){
+  if (AIBAND_BUSY) return;
+  var base = takuApiBase();
+  if (!base){ msg("［設定］に拓本AIの住所を入れてください。", true); return; }
+  if (!RUB.data){ msg("先に拓本を読み込んでください。", true); return; }
+  var ls = S.rub.lines || [], R0 = RCE, job = [], hand = 0;
+  RCE.boxes.forEach(function(b, i){
+    var L = ls[b.li != null ? b.li : RCE.ci], it = L && L.items && L.items[b.ii != null ? b.ii : i];
+    if (!it || !it.px) return;
+    if (it.inkHand){ hand++; return; }
+    job.push({ L: L, b: it.px });
+  });
+  if (!job.length){ msg("通す字がありません" + (hand ? "（" + hand + " 字とも 墨を手で直してあります）" : "") + "。", true); return; }
+  var at = 0, done = 0, ng = 0, why = "";
+  AIBAND_BUSY = true; aiProgOn(); aiProg("この列の墨", "0 / " + job.length + " 字");
+  try {
+    await uiTick();
+    var go = async function(){
+      while (at < job.length && !AIPROG_STOP && !(ng >= 3 && !done)){
+        var j = job[at++];
+        try { j.sh = await rubAiShot(base, j.b); done++; }
+        catch(e){ ng++; why = (e && e.message) || ""; }
+        aiProg(null, (done + ng) + " / " + job.length + " 字");
+      }
+    };
+    await Promise.all([go(), go(), go()]);
+    if (!done){ msg(AIPROG_STOP ? "中止しました。墨は変えていません。" : "通せませんでした（" + esc(why) + "）。", !AIPROG_STOP); return; }
+    var ab = RUB.aiBand, bk = { S: S, geo: rubGeoKey(), ab: ab && Object.assign({}, ab, ab.map ? { map: new Uint8Array(ab.map) } : {}),
+      inks: (RUB.inks || []).map(function(k){ return Object.assign({}, k); }), l: [] };
+    for (var n = 0; n < ls.length; n++){
+      var L9 = ls[n], sh = job.filter(function(j){ return j.L === L9 && j.sh; }).map(function(j){ return j.sh; });
+      if (!sh.length) continue;
+      bk.l.push({ L: L9, url: L9.aiUrl, sc: L9.aiSc, id: L9.aiId, geo: L9.geo });
+      await rubAiPut(L9, sh);
+    }
+    R0.inkBk = bk;
+    persist(); rubPanel(); rubRender();
+    msg((AIPROG_STOP ? "途中で中止しました。" : "") + done + " 字を 墨AI に通しました" +
+        (ng ? "（通せなかった字 " + ng + "：" + esc(why) + "）" : "") + (hand ? "。墨を手で直した " + hand + " 字は そのままです" : "") + "。", !!ng);
+  } catch(e){
+    msg("通せませんでした（" + esc((e && e.message) || "") + "）。", true);
+  } finally {
+    AIBAND_BUSY = false; aiProgOff();
+    if (RCE === R0 && !$("rceEd").hidden && RCE.tab === "ink") rceInkDraw();
+  }
+}
+function rceInkBack(){
+  var bk = RCE.inkBk; if (!bk || AIBAND_BUSY) return;
+  RCE.inkBk = null;
+  if (bk.S === S && bk.geo === rubGeoKey()){
+    bk.l.forEach(function(t){ t.L.aiUrl = t.url; t.L.aiSc = t.sc; t.L.aiId = t.id; t.L.geo = t.geo; });
+    RUB.aiBand = bk.ab; RUB.inks = bk.inks;
+    persist(); rubPanel(); rubRender(); msg("通す前の墨に戻しました。");
+  }
+  rceInkDraw();
 }
 /* まとまりの 墨（列ごとの AI の墨を 1 枚に重ねる。v54.9） */
 async function rceInkShot(lis0, sh0){
@@ -31236,7 +31316,7 @@ function rceWriteLine(li, boxes, sh, oldAll){
       if (b.ii != null && old[b.ii]){ RCE_ITMAP.set(old[b.ii], it); if (b.gh && b.g && (old[b.ii].g || "") !== b.g) RCE_GCHG++; }
       else RCE_NEWIT.push({ it: it, li: li });
     }
-    if (best) ["g", "gBy", "gR", "ai", "anch", "pick", "readFix", "hMm", "wMm"].forEach(function(k9){ if (best[k9] !== undefined) it[k9] = best[k9]; });
+    if (best) ["g", "gBy", "gR", "ai", "anch", "pick", "readFix", "hMm", "wMm", "inkHand"].forEach(function(k9){ if (best[k9] !== undefined) it[k9] = best[k9]; });
     /* 手動補正で まとまりを 付けた枠（v55.6）。手で付けた印なので 読みから付け直しても 消えない */
     if (b.gh && b.g){ it.g = b.g; it.gBy = "hand"; it.gR = "hand"; }
     var ch = String(b.ch || "").charAt(0), was = it.pick || (it.anch && it.anch.ch) || "";

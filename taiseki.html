@@ -121,7 +121,7 @@ details{border:1px solid #d5dbe6;border-radius:10px;padding:0 12px;margin:10px 0
 <input type="file" id="fl" accept="image/*" hidden>
 <script>
 "use strict";
-var APP_VER = "v2.34";
+var APP_VER = "v2.35";
 /* 座標（mm）：x＝左から右、y＝上（腰石の天端が 0、羽目のない お墓も同じ）、z＝手前から奥。
    カメラ C＝[焦点距離(px), 左右の向き, 上下の向き, かたむき, x, y, z] */
 var KINDS = ["白御影石", "黒御影石", "白河石", "大谷石", "コンクリート"];
@@ -967,6 +967,7 @@ function howOf(p) {
 }
 /* 納骨室（本人の決まり）：腰石共用＝敷地が狭く 納骨室の石は無い。ほかは 内側 w×d・高さ h・幅 t の石を 口の字に組む（増やすときは ここへ足す） */
 var ROOMS = [{ id: "oya2", n: "大谷石2段", w: 600, d: 900, h: 600, t: 120, dan: 2, k: 3 }];
+function kyoOn() { return S.room === "kyo" && !ishi(); } /* 本人：腰石共用のときは、腰石の内側がそのまま納骨室＝空どう（土は無い） */
 function roomOf() { if (ishi()) return null; var r = ROOMS.filter(function (r) { return r.id === S.room; })[0]; return r || null; }
 function roomVol(r) { return ((r.w + 2 * r.t) * (r.d + 2 * r.t) - r.w * r.d) * r.h; }
 /* 置き場所（見えないので仮）：左右は芝台のまん中、奥は芝台の奥にそろえ、腰石の内側に入れる */
@@ -1097,10 +1098,11 @@ function kisoList() {
 }
 /* 更地にするための土（m³）：全部を取り除いて、まわりの地面の高さ（F.G）で平らにするとき。
    穴＝まわりの地面から下に残る穴、盛り土＝腰石の内側で まわりの地面より高い土（納骨室や石の入っていた所は除く）。差がプラスなら購入。
-   仮：腰石の内側は 砂利（なければ見えている面）のすぐ下まで土、納骨室の中は空どう */
+   仮：腰石の内側は 砂利（なければ見えている面）のすぐ下まで土、納骨室の中は空どう。
+   腰石共用は 腰石の内側がぜんぶ空どう：盛り土は 0、地面から下（底は 腰石の底と みる＝仮）は もとから空いている穴に数える */
 function tsuchi(ks) {
   var F = fence(), W = S.W, D = S.D, top = -S.inner, up = 0, I = [F.w2, W - F.w2, F.fd, D - F.w2], M = 1e9, o = { L: [] };
-  var ov = ovl, pl = plan;
+  var ov = ovl, pl = plan, ky = kyoOn();
   function add(n, v) { if (v > 1e5) o.L.push([n, v / M]); }
   if (ks !== "no") { var kv = kisoVol(ks); add("基礎と砕石", kv.c + kv.s); }
   var rm = roomOf();
@@ -1112,10 +1114,11 @@ function tsuchi(ks) {
   var bu = 0, nm = S.dan === 2 ? /^腰石1段目/ : /^腰石 /; F.list.forEach(function (x) { if (nm.test(x.n)) bu += x.v / x.h * (F.G - F.yb); }); add("腰石の埋まった分", bu);
   var st = 0; S.parts.forEach(function (p) {
     if (!p.on || !p.how) return; var b = baseY(p) - (p.u || 0);
-    [p.x].concat(p.two ? [x2of(p)] : []).forEach(function (x) { var q = [x, x + p.w, p.z, p.z + p.d], a = pl(q, I); st += p.w * p.d * ov(b, b + p.h, -1e5, F.G) - a * ov(b, b + p.h, top, F.G); up += a * ov(b, b + p.h, F.G, top); });
+    [p.x].concat(p.two ? [x2of(p)] : []).forEach(function (x) { var q = [x, x + p.w, p.z, p.z + p.d], a = pl(q, I); st += p.w * p.d * ov(b, b + p.h, -1e5, F.G) - a * ov(b, b + p.h, ky ? F.yb : top, F.G); up += a * ov(b, b + p.h, F.G, top); });
   }); add("石塔・階段などの土の中の分", st);
   var ia = (I[1] - I[0]) * (I[3] - I[2]), j = S.jari !== false ? jariArea().a * S.jt : 0;
-  o.mori = (ia * (top - F.G) - j - up) / M;
+  if (ky) add("納骨室（腰石の内側の空どう・地面から下）", ia * Math.max(0, F.G - F.yb));
+  o.mori = ky ? 0 : (ia * (top - F.G) - j - up) / M;
   if (o.mori < 0) { add("腰石の内側が地面より低い分", -o.mori * M); o.mori = 0; }
   o.ana = o.L.reduce(function (t, x) { return t + x[1]; }, 0); o.net = o.ana - o.mori;
   return o;
@@ -1173,7 +1176,8 @@ function secSvg() {
   var A = ML, Z = ML + W + gap, soil = "#cfa377", w2 = F.w2, lo = S.dan === 2 ? [15, 15 + F.w1] : [0, w2], fd = ks === "no" ? [] : ks === "all" ? [[0, W]] : [[0, Math.min(KSW, W / 2)], [Math.max(W - KSW, W / 2), W]], blue = "#cfe3ff";
   [A, Z].forEach(function (X, n) {
     R(X, -90, W + 90, bot, F.G, soil);
-    if (top - jt < F.G) R(X, w2, W - w2, top - jt, F.G, n ? blue : "#fff"); else R(X, w2, W - w2, F.G, top - jt, n ? "#ee7f3b" : soil);
+    if (kyoOn()) { if (n) R(X, lo[1], W - lo[1], y1, F.G, blue); else { R(X, lo[1], W - lo[1], y1, F.y2, "#fff"); R(X, w2, W - w2, F.y2, top - jt, "#fff"); } }
+    else if (top - jt < F.G) R(X, w2, W - w2, top - jt, F.G, n ? blue : "#fff"); else R(X, w2, W - w2, F.G, top - jt, n ? "#ee7f3b" : soil);
     fd.forEach(function (q) { R(X, q[0], q[1], yc, y1, n ? blue : "#9aa0aa", n ? "" : "#4a4030"); R(X, q[0], q[1], y0, yc, n ? blue : "#d9dce1", n ? "" : "#4a4030"); });
     [[lo[0], lo[1]], [W - lo[1], W - lo[0]]].forEach(function (q) { R(X, q[0], q[1], y1, n ? F.G : F.y2, n ? blue : "#dcccab", n ? "" : "#4a4030"); });
     if (!n) {
@@ -1184,7 +1188,7 @@ function secSvg() {
       if (n) { R(X, rp.x, rp.x + rp.w, F.G, Math.max(F.G, top - jt), "#fff"); R(X, rp.x, rp.x + rp.w, rp.y - rm.h - S.kr, F.G, blue); }
       else { R(X, rp.x, rp.x + rp.w, rp.y - rm.h - S.kr, rp.y - rm.h, "#9aa0aa", "#4a4030"); R(X, rp.x, rp.x + rp.w, rp.y - rm.h, rp.y, "#eadfba", "#4a4030"); R(X, rp.x + rm.t, rp.x + rp.w - rm.t, rp.y - rm.h, rp.y, "#fff", "#4a4030"); }
     }
-    Ln(X - 90, F.G, X + W + 90, F.G, "", n ? "26 16" : "");
+    if (!n && kyoOn()) { Ln(X - 90, F.G, X, F.G); Ln(X + W, F.G, X + W + 90, F.G); } else Ln(X - 90, F.G, X + W + 90, F.G, "", n ? "26 16" : "");
     T(X + W / 2, up + fs * 1.7, n ? "全部を取り除いたあと" : "いま", "", "", 1.15);
   });
   /* 左のわきに 名前と厚み。近いものは 下へずらす */
@@ -1192,7 +1196,8 @@ function secSvg() {
     var y = Math.min(q[1], last - fs * 1.15); last = y; Ln(A - 100, y, A + q[2], q[1], "#5b6476"); T(A - 112, y - fs * .35, q[0], "end");
   });
   if (rm) { var mx = A + rp.x + rp.w / 2, my = rp.y - rm.h / 2; T(mx, my + fs * .4, "納骨室"); T(mx, my - fs * .9, "高さ " + rnd(rm.h)); if (S.kr >= 60) T(mx, rp.y - rm.h - S.kr / 2 - fs * .35, "基礎 " + rnd(S.kr), "", "", .95); T(Z + rp.x + rp.w / 2, my - fs * .3, "穴", "", "#1f55ab", 1.4); }
-  if (top - jt > F.G) T(Z + W / 2, top + fs * .5, "盛ってある土（橙）", "", "#b3450f");
+  if (kyoOn()) { T(A + W / 2, (y1 + top - jt) / 2 - fs * .35, "納骨室（空洞）"); if (F.G - y1 > fs) T(Z + W / 2, (y1 + F.G) / 2 - fs * .35, "穴", "", "#1f55ab"); }
+  else if (top - jt > F.G) T(Z + W / 2, top + fs * .5, "盛ってある土（橙）", "", "#b3450f");
   T(Z + W + 100, F.G - fs * .35, "地面", "start");
   return '<svg id="sec" viewBox="0 0 ' + Math.round(vw) + " " + Math.round(hh) + '" font-family="sans-serif" font-weight="bold">' + o + "</svg>";
 }
@@ -1235,7 +1240,7 @@ function mitsuData() {
   if (!ishi()) {
     var K = kisoList(), sm = function (k) { return K.reduce(function (t, x) { return t + x[k]; }, 0); };
     o.con = r2(sm("c")); o.sai = r2(sm("s")); o.jari = S.jari !== false ? r2(jariArea().a * S.jt / 1e9) : 0;
-    o.tsuchi = r2(tsuchi(S.kso).net); o.room = !!roomOf();   /* 土：プラス＝購入・マイナス＝処分 */
+    o.tsuchi = r2(tsuchi(S.kso).net); o.room = !!S.room;   /* 土：プラス＝購入・マイナス＝処分 */
   }
   return o;
 }

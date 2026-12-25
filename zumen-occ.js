@@ -132,7 +132,7 @@ export function viewsShape(v, W, Dd, H){
 }
 // 手順（ops・段階 3・v0.9.134）：views の 形の あとに 順に。座標は この ファイルの 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0）
 //   数は 数か W・D・H を 使った 式（"W/2-40"）。大きさを 変えると 式で 付いて いく
-//   { t:'ext'|'cut', pl:{ o:[x,y,z], x:[..], n:[..] }（面：o＝原点・x＝面の 横・n＝外向き）, sk:[ { k:'poly', pts:[[u,v]…] } | { k:'circ', c:[u,v], r } ], d:深さ | 'thru' }
+//   { t:'ext'|'cut', pl:{ o:[x,y,z], x:[..], n:[..] }（面：o＝原点・x＝面の 横・n＝外向き）, sk:[ { k:'poly', pts:[[u,v]…] } | { k:'circ', c:[u,v], r } ], d:深さ | 'thru' }   ext の rev:true＝面の 中の 向き（−n）へ 足す（v0.9.234）
 //   { t:'fil'|'cha', e:[ { p:[x,y,z] }（辺の まん中）… ], r }（cha は k:'two', r2｜k:'ang', a（度）・fl で 不均等・v0.9.144）   { t:'mir', n:[1,0,0], o:[0,'D/2',0] }＝すぐ 前の 手順を 鏡で もう 1 つ（鏡の 面は o を 通る・既定 原点・n＝その 向き）。sk に { k:'rect', c:[u,v], w, h } も   off:true＝止めた 手順・bad:'理由'＝作れなく なって とばす 手順（v0.9.168）
 export function evalNum(x, W, Dd, H){ if (typeof x === 'number') return x; var t = String(x).replace(/\s/g, '');
   if (!/^[-+*\/().0-9WDH]+$/.test(t)) throw new Error('式が 読めない：' + x); var r = Function('W', 'D', 'H', '"use strict";return (' + t + ');')(W, Dd, H); if (!isFinite(r)) throw new Error('式が 読めない：' + x); return r; }
@@ -142,7 +142,8 @@ export function opDrawing(op, ev){ var dr = null; (op.sk || []).forEach(function
 function opTool(op, ev, W, Dd, H, mg){
   var o = op.pl.o.map(ev), n = op.pl.n, big = W + Dd + H + 2 * mg, cut = op.t === 'cut', d = op.d === 'thru' ? big : ev(op.d);
   if (!(d > 0)) throw new Error('深さが 0'); var st = cut ? [o[0] + n[0] * mg, o[1] + n[1] * mg, o[2] + n[2] * mg] : o;   // 掘る：面の 少し 外から 内へ
-  var pl = new R.Plane(st, op.pl.x, n), dir = cut ? [-n[0], -n[1], -n[2]] : n;
+  var pl = new R.Plane(st, op.pl.x, n), dir = cut || op.rev ? [-n[0], -n[1], -n[2]] : n;   // rev＝中へ 足す（v0.9.234：角の R の 外を 埋める など）
+ 
   return opDrawing(op, ev).sketchOnPlane(pl).extrude(cut ? d + mg : d, { extrusionDirection:dir }); }
 function edgeHit(P, r, cf){
   return function(e){ var m = e.pointAt(0.5), x = m.x, y = m.y, z = m.z; try { m.delete && m.delete(); } catch (er) {}

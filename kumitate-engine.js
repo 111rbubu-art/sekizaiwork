@@ -226,6 +226,7 @@ var KM = (function(){
         var sk = op.t === 'pp' ? null : (op.sk || []).map(function(k){ var q = { k:k.k, hole:!!k.hole };
           if (k.k === 'circ') { q.c = [ev(k.c[0]), ev(k.c[1])]; q.r = ev(k.r); } else if (k.k === 'rect') { q.c = [ev(k.c[0]), ev(k.c[1])]; q.w = ev(k.w); q.h = ev(k.h); }
           else q.pts = (k.pts || []).map(function(p){ return [ev(p[0]), ev(p[1])]; }); return q; });
+        if (op.t === 'ext' && op.rev) n = [-n[0], -n[1], -n[2]];   // 中へ 足す（図面 v0.9.234）：進む 向きだけ 逆（形の 縦 y は 元の 面の まま）
         out.push({ t:op.t, o:o, n:n, x:x, y:y, d:d, sk:sk, ax:ax }); } catch (e) {} });
     return out;
   }

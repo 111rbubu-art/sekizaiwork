@@ -2842,10 +2842,13 @@ function aiPingCheck() {
 function getAICfg() {
   var s = null;
   try { s = JSON.parse(localStorage.getItem('ai_cfg_v1')); } catch(e) {}
-  if (!s) s = { provider:'claude', model:'claude-sonnet-4-6' };
+  if (!s) s = {};
   // APIキーはプロバイダーごとの個別ストレージから取得（旧形式の apiKey をフォールバックに使い移行）
   var key = _getProviderApiKey(s.provider);
   if (!key && s.apiKey) { _setProviderApiKey(s.provider, s.apiKey); key = s.apiKey; }
+  // v1.9.776：ここで返すのは 社内の AI だけ。前に「Claude API」を 選んで いた 端末・共有の 設定も Ollama に 読み替える
+  if (!s.provider || s.provider === 'claude') { s.provider = 'openai'; s.endpoint = ''; key = _getProviderApiKey('openai'); }
+  if (s.provider === 'openai' && (!s.model || /^claude/i.test(s.model))) s.model = 'gemma4:12b';
   s.apiKey = key;
   // エンドポイントもプロバイダーごとの個別ストレージから取得（旧形式の endpoint をフォールバックに移行）
   var ep = _getProviderEndpoint(s.provider);
@@ -2880,24 +2883,23 @@ function _aiToggleEndpoint() {
   var modelEl = document.getElementById('ai-model');
   var keyLabel = document.getElementById('ai-apikey-label');
   var keyInput = document.getElementById('ai-apikey');
-  var v = prov ? prov.value : 'claude';
+  var v = prov ? prov.value : 'openai';
   var isOllama  = v === 'openai';
   var isAnyLLM  = v === 'anythingllm';
-  var isClaude  = v === 'claude';
   var isDify    = v === 'dify';
   if(epRow)   epRow.style.display   = (isOllama || isAnyLLM || isDify) ? 'flex' : 'none';
-  if(keyRow)  keyRow.style.display  = (isClaude || isAnyLLM || isDify) ? 'flex' : 'none';
+  if(keyRow)  keyRow.style.display  = (isAnyLLM || isDify) ? 'flex' : 'none';
   // Difyはモデル不要。Ollamaは設定不要（モデルはチャット画面のドロップダウンで切替）
   if(modelRow) modelRow.style.display = (isDify || isOllama) ? 'none' : 'flex';
   if(modelEl && !modelEl.value) {
     modelEl.placeholder = isOllama ? 'llama3.1'
                        : isAnyLLM ? 'workspace-slug または モデル名'
-                       : 'claude-sonnet-4-6';
+                       : '';
   }
   if(keyInput) {
     keyInput.placeholder = isDify    ? 'app-xxxxxxxxxxxxxxxxxxxx'
                          : isAnyLLM  ? 'AnythingLLM の API Key'
-                         : 'sk-ant-...';
+                         : '';
     // プロバイダー切り替え時にそのプロバイダーのAPIキーをロード
     keyInput.value = _getProviderApiKey(v);
   }
@@ -2922,8 +2924,7 @@ function _aiToggleEndpoint() {
     hint.innerHTML =
       isOllama ? '🟢 <b>現在の主構成。</b>別PCのOllamaを利用します。チャットで<b>顧客検索・石材価格検索（吸水率・単価など）・石目画像表示</b>が使えます。モデルは<b>チャット画面のドロップダウン</b>で切り替えます。'
     : isAnyLLM ? '📚 社内AnythingLLMのRAGを利用します。利用前に<b>下の「価格表/石材価格表 → AnythingLLM 同期」</b>でデータ登録が必要です。'
-    : isDify   ? '🧩 社内Difyアプリと連携します。モデル・プロンプト・ナレッジはDify側で設定します。'
-    :            '☁️ AnthropicのClaudeをクラウドで直接利用します。<b>顧客・価格のローカル検索ツールは使えません</b>（一般的な会話のみ）。';
+    :            '🧩 社内Difyアプリと連携します。モデル・プロンプト・ナレッジはDify側で設定します。';
   }
   // 価格表/石材価格表 同期セクションはAnythingLLM選択時のみ表示
   var syncP = document.getElementById('price-sync-section');
@@ -5555,7 +5556,7 @@ function testAIConnection() {
   var btn    = document.getElementById('ai-test-btn');
   var result = document.getElementById('ai-test-result');
   var prov   = document.getElementById('ai-provider');
-  var provVal = prov ? prov.value : 'claude';
+  var provVal = prov ? prov.value : 'openai';
   var isLocal = provVal === 'openai';
   var isAnyLLM = provVal === 'anythingllm';
   var isDify   = provVal === 'dify';
@@ -5638,45 +5639,49 @@ function testAIConnection() {
           });
       })
       .finally(function(){ if(btn){ btn.disabled=false; btn.textContent='🔌 接続テスト'; } });
-  } else {
-    // Claude API: 最小限の呼び出し
-    var apiKey = (document.getElementById('ai-apikey') || {}).value || '';
-    var model  = (document.getElementById('ai-model')  || {}).value || 'claude-haiku-4-5-20251001';
-    if (!apiKey) {
-      if (result) { result.style.color='#c00'; result.textContent = '❌ APIキーが未入力です'; }
-      if (btn) { btn.disabled=false; btn.textContent='🔌 接続テスト'; }
-      return;
-    }
-    fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true'
-      },
-      body: JSON.stringify({ model: model, max_tokens: 10, messages: [{ role:'user', content:'hi' }] })
-    })
-    .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j}; }); })
-    .then(function(res) {
-      if (res.ok) {
-        if (result) { result.style.color='#1a7a3a'; result.textContent = '✅ Claude API 接続成功\nモデル: ' + (res.j.model || model); }
-      } else {
-        if (result) { result.style.color='#c00'; result.textContent = '❌ API エラー ' + (res.j.error && res.j.error.message ? res.j.error.message : JSON.stringify(res.j)); }
-      }
-    })
-    .catch(function(err) {
-      if (result) { result.style.color='#c00'; result.textContent = '❌ 接続失敗\n' + (err.message || err); }
-    })
-    .finally(function(){ if(btn){ btn.disabled=false; btn.textContent='🔌 接続テスト'; } });
   }
+}
+
+/* ===== Claude のキー（v1.9.776）=====
+   本人「LLM と Claude 2 つ 登録できる ように、Claude は 撤去と 設計のみ」。
+   社内の AI（ai_cfg_v1）とは 別に、この端末の ai_apikey_claude だけに 置く。読むのは taiseki.html の［Opus］。
+   業務アプリの AI の 口（callAI・getAICfg）からは Claude を 呼べない。 */
+function claudeKeyPaint() {
+  var has = !!_getProviderApiKey('claude'), st = document.getElementById('claude-key-st'), inp = document.getElementById('claude-key'), del = document.getElementById('claude-del-btn');
+  if (st) { st.textContent = has ? '✅ 登録済み' : '未登録'; st.style.color = has ? '#1a7a3a' : '#888'; }
+  if (inp) { inp.value = ''; inp.placeholder = has ? '登録済み（変えるときだけ入れる）' : 'sk-ant-...'; }
+  if (del) del.style.display = has ? '' : 'none';
+}
+function _claudeMsg(t, c) { var e = document.getElementById('claude-msg'); if (e) { e.style.display = t ? '' : 'none'; e.style.color = c || '#555'; e.textContent = t; } }
+function saveClaudeKey() {
+  var v = _stripWrap((document.getElementById('claude-key') || {}).value);
+  if (!v) { _claudeMsg('キーを貼ってから押してください。', '#c00'); return; }
+  if (v.indexOf('sk-ant-') !== 0) { _claudeMsg('Claude の API キーは「sk-ant-」で始まります。貼った文字を確かめてください。', '#c00'); return; }
+  _setProviderApiKey('claude', v); claudeKeyPaint(); _claudeMsg('✅ この端末に保存しました。', '#1a7a3a');
+}
+function delClaudeKey() {
+  if (!confirm('この端末の Claude の API キーを消しますか？')) return;
+  _setProviderApiKey('claude', ''); claudeKeyPaint(); _claudeMsg('消しました。', '#555');
+}
+function testClaudeKey() {
+  var key = _stripWrap((document.getElementById('claude-key') || {}).value) || _getProviderApiKey('claude'), btn = document.getElementById('claude-test-btn');
+  if (!key) { _claudeMsg('❌ API キーが入っていません。', '#c00'); return; }
+  if (btn) btn.disabled = true;
+  _claudeMsg('接続確認中…', '#888');
+  fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify({ model: 'claude-opus-5-6', max_tokens: 16, messages: [{ role: 'user', content: 'hi' }] })
+  }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, st: r.status, j: j }; }); }).then(function (x) {
+    if (x.ok) _claudeMsg('✅ つながりました。' + (_getProviderApiKey('claude') === key ? '' : '［💾 キーを保存］を押してください。'), '#1a7a3a');
+    else _claudeMsg('❌ ' + (x.st === 401 ? 'キーが違います。' : 'エラー ' + x.st + '：' + ((x.j.error && x.j.error.message) || '')), '#c00');
+  }).catch(function (e) { _claudeMsg('❌ 接続失敗：' + (e.message || e), '#c00'); }).then(function () { if (btn) btn.disabled = false; });
 }
 
 // ===== AI APIレイヤー =====
 function callAI(system, user, onChunk, onDone, images) {
   var cfg = getAICfg();
-  if (cfg.provider === 'claude') callClaudeAPI(cfg, system, user, onChunk, onDone, images);
-  else if (cfg.provider === 'anythingllm') callAnythingLLMAPI(cfg, system, user, onChunk, onDone, images);
+  if (cfg.provider === 'anythingllm') callAnythingLLMAPI(cfg, system, user, onChunk, onDone, images);
   else if (cfg.provider === 'dify') callDifyAPI(cfg, system, user, onChunk, onDone, images);
   else callOpenAICompatAPI(cfg, system, user, onChunk, onDone, images);
 }
@@ -5801,57 +5806,6 @@ function callDifyAPI(cfg, system, user, onChunk, onDone, images) {
             } else if (obj.event === 'error') {
               onDone(new Error(obj.message || 'Dify エラー'));
             }
-          } catch(e) {}
-        });
-        pump();
-      }).catch(function(e){ onDone(e); });
-    }
-    pump();
-  }).catch(function(e){ onDone(e); });
-}
-
-function callClaudeAPI(cfg, system, user, onChunk, onDone, images) {
-  var userContent = user;
-  if (images && images.length > 0) {
-    userContent = images.map(function(img) {
-      var mt = img.indexOf('data:image/png') === 0 ? 'image/png' : 'image/jpeg';
-      return { type:'image', source:{ type:'base64', media_type:mt, data:img.split(',')[1] } };
-    });
-    if (user) userContent.push({ type:'text', text:user });
-  }
-  fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': cfg.apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true'
-    },
-    body: JSON.stringify({
-      model: cfg.model || 'claude-sonnet-4-6',
-      max_tokens: 2000,
-      stream: true,
-      system: system,
-      messages: [{ role:'user', content:userContent }]
-    })
-  }).then(function(r) {
-    if (!r.ok) { r.text().then(function(t){ onDone(new Error('Claude API ' + r.status + ': ' + t)); }); return; }
-    var reader = r.body.getReader();
-    var decoder = new TextDecoder();
-    var buf = '';
-    function pump() {
-      reader.read().then(function(res) {
-        if (res.done) { onDone(null); return; }
-        buf += decoder.decode(res.value, {stream:true});
-        var lines = buf.split('\n');
-        buf = lines.pop();
-        lines.forEach(function(line) {
-          if (!line.startsWith('data:')) return;
-          var data = line.slice(5).trim();
-          if (data === '[DONE]') return;
-          try {
-            var obj = JSON.parse(data);
-            if (obj.type === 'content_block_delta' && obj.delta && obj.delta.text) onChunk(obj.delta.text);
           } catch(e) {}
         });
         pump();
@@ -6799,7 +6753,7 @@ function runAIDataAgent(baseSystem, user, onChunk, onDone, images) {
 function _setAiModel(model) {
   var s = null;
   try { s = JSON.parse(localStorage.getItem('ai_cfg_v1')); } catch(e) {}
-  if (!s) s = { provider: 'claude', model: 'claude-sonnet-4-6' };
+  if (!s) s = { provider: 'openai' };
   s.model = model;
   localStorage.setItem('ai_cfg_v1', JSON.stringify(s));
   var el = document.getElementById('ai-model');
@@ -7991,10 +7945,6 @@ function generateKanrouDoc() {
   if (_kanrouStreaming) return;
   if (!_kanrouItem) return;
   var cfg = getAICfg();
-  if (!cfg.apiKey && cfg.provider === 'claude') {
-    document.getElementById('kanrou-text').value = '⚠️ Claude APIキーが設定されていません。\n設定画面でAPIキーを登録してください。';
-    return;
-  }
   var docLabel = _kanrouDocType === '完成通知文' ? '完成通知文' : _kanrouDocType;
   var prompt = buildKanrouPrompt(_kanrouItem, docLabel === '完成通知文' ? '完成通知文' : _kanrouDocType);
   var ta = document.getElementById('kanrou-text');
@@ -8202,11 +8152,12 @@ function openSettingsPage() {
   // AI設定を画面に反映
   var aiCfg = getAICfg();
   var el;
-  el = document.getElementById('ai-provider'); if(el){ el.value = aiCfg.provider || 'claude'; }
+  el = document.getElementById('ai-provider'); if(el){ el.value = aiCfg.provider; }
   el = document.getElementById('ai-apikey');   if(el) el.value = aiCfg.apiKey   || '';
   el = document.getElementById('ai-model');    if(el) el.value = aiCfg.model    || '';
   el = document.getElementById('ai-endpoint'); if(el) el.value = aiCfg.endpoint || 'http://localhost:11434';
   _aiToggleEndpoint();
+  claudeKeyPaint(); _claudeMsg('');
   el = document.getElementById('ai-test-result'); if(el) el.style.display = 'none';
   _aiTblCloseForm();
   _aiTblMsg('');
@@ -8769,7 +8720,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.770';
+var APP_VERSION = 'v1.9.779';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -9542,6 +9493,69 @@ function openMitsumori(d) {
   try { w.focus(); } catch (e) {}
 }
 
+// 撤去の体積（ためし・taiseki.html）を開く（v1.9.774）
+// v1.9.775：案件の名前・フォルダーと、工事仕様の間口・奥行・石種を渡す（本人「写真はSPから取得できるように。間口と奥行きは工事仕様に書いてあるので取得して」）。窓は案件ごと
+var _tsWins = {};
+function _taisekiSpec(d) {
+  var sp = (d === currentItem && _hakaSpecDirty && _hakaSpecData) ? _hakaSpecData : loadHakaSpec(d);
+  var num = function(v) {   // 「1,830」「１８３０」「1830mm」も数に
+    var n = parseFloat(String(v == null ? '' : v).replace(/[０-９．]/g, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/[,，\s]/g, ''));
+    return n >= 300 && n <= 20000 ? Math.round(n) : 0;
+  };
+  var cats = ['撤去', d['category'] || ''].concat(Object.keys(sp)), r = { W:0, D:0, from:'' };
+  for (var i = 0; i < cats.length && !r.W && !r.D; i++) {
+    var c = sp[cats[i]]; if (!c || typeof c !== 'object') continue;
+    [['敷地_幅', '敷地_奥行'], ['設置_間口', '設置_奥行'], ['敷地_間口', '敷地_奥行']].some(function(k) {
+      if (!num(c[k[0]])) return false;
+      r.W = num(c[k[0]]); r.D = num(c[k[1]]); r.from = cats[i]; return true;
+    });
+  }
+  var t = sp['撤去'] || {};
+  r.kFence = t['外柵_石種'] || ''; r.kTower = t['石塔1_石種'] || '';
+  return r;
+}
+function openTaiseki(d) {
+  d = d || currentItem;
+  var id = d && (d['id'] || d['ID']) ? String(d['id'] || d['ID']).replace(/[^A-Za-z0-9_-]/g, '') : '';
+  var name = 'ts_' + (id || 'free'), w0 = _tsWins[name];
+  if (w0 && !w0.closed) { try { w0.focus(); } catch (e) {} return; }
+  var haka = d ? String(d['HakaName'] || d['Customers'] || '').trim() : '';
+  var data = d ? { key: id, title: [haka && !/家$/.test(haka) ? haka + '家' : haka, d['Temples'] || ''].filter(Boolean).join('　'), folderPass: _getItemFolderPath(d), spec: _taisekiSpec(d) } : {};
+  try { sessionStorage.setItem('taisekiFrom', JSON.stringify(data)); } catch (e) {}
+  var w = window.open('taiseki.html', name, 'width=1240,height=900,scrollbars=yes,resizable=yes');
+  try { sessionStorage.removeItem('taisekiFrom'); } catch (e) {}
+  if (!w) { showSaveToast(false, 'ポップアップがブロックされました。ブラウザの許可設定を確認してください'); return; }
+  _tsWins[name] = w;
+  try { w.focus(); } catch (e) {}
+}
+// taiseki.html から呼び出される（v1.9.775）：写真の分類・一覧・中身（読むだけ）
+function taisekiPhotoCats() { return ['現場写真', '参考画像', '彫刻資料', '完成イメージ', '提出資料']; }
+function taisekiPhotoList(folderPass, cat) {
+  if (!folderPass) return Promise.reject(new Error('この案件のフォルダーがまだありません'));
+  var path = folderPass.replace(/\/+$/, '') + '/' + _hakaSpecCatSubPath(cat);
+  return getToken().then(function(resp) {
+    return fetch('https://graph.microsoft.com/v1.0/drives/' + DRIVE_ID + '/root:' + path.split('/').map(encodeURIComponent).join('/') +
+      ':/children?$select=name,file,id,lastModifiedDateTime&$expand=thumbnails&$orderby=name&$top=500', { headers: { Authorization: 'Bearer ' + resp.accessToken } });
+  }).then(function(r) {
+    if (r.status === 404) return { value: [] };
+    if (!r.ok) throw new Error('SP ' + r.status);
+    return r.json();
+  }).then(function(j) {
+    return (j.value || []).filter(function(i) { return i.file && (/^image\//.test(i.file.mimeType || '') || /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i.test(i.name)); }).map(function(i) {
+      var t = (i.thumbnails && i.thumbnails[0]) || {}, u = function(k) { return (t[k] && t[k].url) || ''; };
+      return { id: i.id, name: i.name, thumb: u('medium') || u('large') || u('small'), big: u('large') || u('medium') };
+    });
+  });
+}
+function taisekiPhotoGet(f) {
+  return getToken().then(function(resp) {
+    var H = { Authorization: 'Bearer ' + resp.accessToken }, item = 'https://graph.microsoft.com/v1.0/drives/' + DRIVE_ID + '/items/' + f.id;
+    if (!/\.(heic|heif)$/i.test(f.name)) return fetch(item + '/content', { headers: H });
+    // HEIC は画面で読めないので、SP が作る大きい JPEG を使う。無ければ一覧の大きいサムネ
+    return fetch(item + '/thumbnails/0/c2400x2400/content', { headers: H }).catch(function() { return null; }).then(function(r) { return r && r.ok ? r : fetch(f.big); });
+  }).then(function(r) { if (!r.ok) throw new Error('SP ' + r.status); return r.blob(); });
+}
+
 // 石の図面（zumen.html）を開く（v1.9.568。v1.9.569：案件の 件名・フォルダーを 渡す。本人「案件の フォルダから 図面を 開く・保存する、件名を取り込む」）
 // 件名＝○○家（工事場所）。SP の 読み書きは 見積書と 同じ 親の 関数（*FromTekkyo）＋ 下の 2 つ（ファイルの 一覧・中身）。窓は 案件ごと
 var _zmWins = {};
@@ -9899,7 +9913,8 @@ function openNewItemModal() {
   var reqEngEl = document.getElementById('ni-req-eng'); if (reqEngEl) reqEngEl.rows = 2;
   ['ni-haka-sec','ni-cus-attach-sec'].forEach(function(id){ var el=document.getElementById(id); if(el) el.style.display='none'; });
   niRubStore = []; var rl = document.getElementById('ni-cho-rubfile-list'); if (rl) rl.textContent = '（まだ選んでいません）';
-  ['ni-temple','ni-bunrui','ni-nok-state','ni-got-ms','ni-cho-kamei','ni-cho-tera','ni-cho-rub'].forEach(function(id){
+  niNaiStore = []; niNaiAdd([]);
+  ['ni-temple','ni-bunrui','ni-nok-state','ni-got-ms','ni-cho-kamei','ni-cho-tera','ni-cho-rub','ni-cho-nai'].forEach(function(id){
     var el = document.getElementById(id); if(el) el.value = '';
   });
   var today = new Date().toISOString().split('T')[0];
@@ -9927,7 +9942,7 @@ function niApplyBunrui() {
   var HIDE = { '彫刻校正': ['ni-sec-post', 'ni-sec-nok', 'ni-wrap-furi', 'ni-wrap-tel',
                           'ni-wrap-cusno', 'ni-wrap-cusid', 'ni-haka-sec',
                           'ni-wrap-temple', 'ni-wrap-haka', 'ni-wrap-informer', 'ni-wrap-sculptor', 'ni-wrap-gotms', 'ni-wrap-mscontrib'] };
-  var SHOW = { '彫刻校正': ['ni-wrap-kaikiri', 'ni-wrap-cho-kamei', 'ni-wrap-cho-tera', 'ni-wrap-cho-rub', 'ni-wrap-cho-rubfile'] };
+  var SHOW = { '彫刻校正': ['ni-wrap-kaikiri', 'ni-wrap-cho-kamei', 'ni-wrap-cho-tera', 'ni-wrap-cho-rub', 'ni-wrap-cho-rubfile', 'ni-wrap-cho-nai', 'ni-wrap-cho-naifile', 'ni-wrap-cho-filenote'] };
   var sel = document.getElementById('ni-bunrui');
   var b = sel ? sel.value : '';
   var hide = HIDE[b] || [], show = SHOW[b] || [];
@@ -9948,7 +9963,7 @@ function niApplyBunrui() {
     hk.style.display = 'none';
     hk.querySelectorAll('input,select,textarea').forEach(function(f){ f.value = ''; });
   }
-  ['ni-wrap-kaikiri','ni-wrap-cho-kamei','ni-wrap-cho-tera','ni-wrap-cho-rub','ni-wrap-cho-rubfile'].forEach(function(id){
+  ['ni-wrap-kaikiri','ni-wrap-cho-kamei','ni-wrap-cho-tera','ni-wrap-cho-rub','ni-wrap-cho-rubfile','ni-wrap-cho-nai','ni-wrap-cho-naifile','ni-wrap-cho-filenote'].forEach(function(id){
     var el = document.getElementById(id); if (!el) return;
     var on = show.indexOf(id) >= 0;
     el.style.display = on ? '' : 'none';
@@ -9975,6 +9990,26 @@ function niRubAdd(fl) {
     : '（まだ選んでいません）';
   var rd = document.getElementById('ni-cho-rub');
   if (niRubStore.length && rd && !rd.value) rd.value = todayStr();   // 拓本を上げるなら 受取日は 今日に
+}
+/* 新規作成で 選んだ 内容受取（彫刻内容の 原稿）のファイル（v1.9.771。拓本データの わき。データタブの［📝 内容受取］と同じ所へ） */
+var niNaiStore = [];
+function niNaiFiles(inp) {
+  niNaiAdd(inp.files);
+  inp.value = '';
+}
+function niNaiDrop(e) {
+  e.preventDefault();
+  e.currentTarget.style.background = '#eef4fb';
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) niNaiAdd(e.dataTransfer.files);
+}
+function niNaiAdd(fl) {
+  niNaiStore = niNaiStore.concat(Array.prototype.slice.call(fl || []));
+  var l = document.getElementById('ni-cho-naifile-list');
+  if (l) l.innerHTML = niNaiStore.length
+    ? niNaiStore.map(function (f) { return '📄 ' + _escHtml(f.name); }).join('　') + ' <a href="javascript:void(0)" onclick="niNaiStore=[];niNaiAdd([])" style="color:#c00;margin-left:6px">✕ 取り消す</a>'
+    : '（まだ選んでいません）';
+  var nd = document.getElementById('ni-cho-nai');
+  if (niNaiStore.length && nd && !nd.value) nd.value = todayStr();   // 内容を上げるなら 受取日は 今日に
 }
 // 隠れている欄の値は使わない
 function niVal(id) {
@@ -10230,7 +10265,6 @@ function niAiPrompt(src, today, from) {
 /* AI に 聞く。社内の Ollama なら JSON で（format:"json"・思考なし・ゆらぎ 0）。だめなら いつもの callAI */
 function niAiAsk(sys, user) {
   var cfg = getAICfg();
-  if (cfg.provider === 'claude' && !cfg.apiKey) return Promise.reject(new Error('AI の 設定が ありません（設定 → AI）'));
   function viaCallAI() {
     return new Promise(function (res, rej) {
       var out = '';
@@ -10510,7 +10544,6 @@ function niAiDrop(e) {
 /* 画像を 1 枚 AI に 見せて 文字に 起こす */
 function niAiAskImage(sys, user, dataUrl) {
   var cfg = getAICfg();
-  if (cfg.provider === 'claude' && !cfg.apiKey) return Promise.reject(new Error('AI の 設定が ありません（設定 → AI）'));
   function viaCallAI() {
     return new Promise(function (res, rej) {
       var out = '';
@@ -10738,6 +10771,9 @@ function submitNewItem() {
   var choKamei = niVal('ni-cho-kamei'), choTera = niVal('ni-cho-tera'), choRub = niVal('ni-cho-rub');
   var choRubFiles = (bunrui === '彫刻校正') ? niRubStore.slice() : [];
   if (choRubFiles.length && !choRub) choRub = todayStr();
+  var choNai = niVal('ni-cho-nai');   // 内容受取（v1.9.771）
+  var choNaiFiles = (bunrui === '彫刻校正') ? niNaiStore.slice() : [];
+  if (choNaiFiles.length && !choNai) choNai = todayStr();
   temple = niVal('ni-temple'); informer = niVal('ni-informer');
   sculptor = niVal('ni-sculptor'); gotMs = niVal('ni-got-ms'); msContrib = niVal('ni-ms-contrib');
   // 分類で隠してある欄は、打ちかけが残っていても送らない
@@ -10774,14 +10810,17 @@ function submitNewItem() {
     '_x5206__x985e_': bunrui
   };
   if (temple) fields['_x304a__x5bfa_'] = temple;
-  /* 彫刻校正：依頼明細（家名・寺名・既定の 校正とゴム作成 3,000）と 進み具合 ① 拓本受取（v1.9.508） */
+  /* 彫刻校正：依頼明細（家名・寺名・既定の 校正とゴム作成 3,000）と 進み具合 ① 拓本受取（v1.9.508）・② 彫刻内容を受取（v1.9.771） */
   if (isCho) {
     var it0 = { name: '校正とゴム作成', amount: 3000 };
     if (choKamei) it0.kamei = choKamei;
     if (choTera) it0.tera = choTera;
     if (reqEng) it0.memo = reqEng;   // 彫刻内容（v1.9.538）
     fields['RequestDetails'] = JSON.stringify({ items: [it0] });
-    if (choRub) fields['FileJson'] = JSON.stringify({ choKosei: { steps: { s1: { date: choRub, by: _choMe() } }, updated: new Date().toISOString() } });
+    var choSt0 = {};
+    if (choRub) choSt0.s1 = { date: choRub, by: _choMe() };
+    if (choNai) choSt0.s2 = { date: choNai, by: _choMe() };
+    if (choRub || choNai) fields['FileJson'] = JSON.stringify({ choKosei: { steps: choSt0, updated: new Date().toISOString() } });
   }
   /* 依頼明細の 彫刻内容（v1.9.538。本人「戒名や俗名、享年齢や命日がある場合は、依頼明細の彫刻内容に入力する様に」）。
      行は 開いたときの 自動（_autoFillReqDetails）と 同じ 並び ＋「彫刻」の 行に 彫刻内容。金額は 0（あとで 入れる） */
@@ -10873,19 +10912,22 @@ function submitNewItem() {
        うまくいかなくても 登録は済んでいるので 先へ進む（詳細の［📁 フォルダー作成］から 作れる） */
     var doRub = function(cb) {
       if (!newItemId) { cb(); return; }
-      submitBtn.textContent = choRubFiles.length ? 'フォルダー作成・拓本アップ中...' : 'フォルダー作成中...';
-      var dj = Object.assign({ id: newItemId }, fields), err = null, rubOk = true;
+      submitBtn.textContent = (choRubFiles.length || choNaiFiles.length) ? 'フォルダー作成・資料アップ中...' : 'フォルダー作成中...';
+      var dj = Object.assign({ id: newItemId }, fields), err = null, rubOk = true, naiOk = true;
       Promise.resolve(createNokFolder(dj, { silent: true }))
         .then(function () {
           if (!dj['FolderPass']) throw new Error('フォルダーが できませんでした');
           if (choRubFiles.length) return uploadTakuhonFiles(choRubFiles, dj).then(function (ok) { rubOk = ok; });
         })
+        .then(function () {
+          if (choNaiFiles.length) return doUploadManuscript(choNaiFiles, 'GotManuscript', dj, choNai).then(function (ok) { naiOk = ok; });
+        })
         .catch(function (e) { err = e; })
         .then(function () {
           cb();
           // 「登録しました」で 消されないように あとから出す
-          if (err) showSaveToast(false, 'フォルダーを作れませんでした（登録は済んでいます。詳細の［📁 フォルダー作成］から作れます' + (choRubFiles.length ? '。拓本は そのあと データタブから' : '') + '）: ' + ((err && err.message) || err));
-          else if (!rubOk) showSaveToast(false, '拓本を上げられませんでした（登録・フォルダー作成は済んでいます。データタブの［📋 拓本データ］から上げてください）');
+          if (err) showSaveToast(false, 'フォルダーを作れませんでした（登録は済んでいます。詳細の［📁 フォルダー作成］から作れます' + ((choRubFiles.length || choNaiFiles.length) ? '。拓本・内容受取は そのあと データタブから' : '') + '）: ' + ((err && err.message) || err));
+          else if (!rubOk || !naiOk) showSaveToast(false, [rubOk ? '' : '拓本', naiOk ? '' : '内容受取'].filter(Boolean).join('・') + 'を上げられませんでした（登録・フォルダー作成は済んでいます。データタブの' + (rubOk ? '' : '［📋 拓本データ］') + (naiOk ? '' : '［📝 内容受取］') + 'から上げてください）');
         });
     };
     if (niFileStore.length > 0 && newItemId) {
@@ -15808,6 +15850,8 @@ function _renderKoujiDocsCardGrid(d) {
       '<button onclick="openChokokuMenu(this)" title="①拓本修正／②校正製作" style="' + bs + '"' + hov + '>✒️ 彫刻 ▾</button>' +
       /* 図面（zumen.html。v1.9.568。本人「zumen.html を 工事関連の ここに リンクを。ラベル名は 図面」） */
       '<button onclick="openZumen(currentItem)" title="石の図面（DXF・DWG・mics）を開く。案件の フォルダーから 開く・保存できる" style="' + bs + '"' + hov + '>📐 図面</button>' +
+      /* テスト（v1.9.774。本人「運用はしないので、図面の隣にテストを設けて」）：撤去の体積（ためし・taiseki.html） */
+      '<button onclick="openTaiseki(currentItem)" title="ためしの画面：写真から撤去の石の体積を出す（運用には使わない）" style="' + bs + '"' + hov + '>🧪 テスト</button>' +
       extra +
     '</div>' +
     '<div style="background:#fff8ee;border:1px solid #e0c890;border-radius:10px;padding:14px;margin-bottom:14px">' +
@@ -17218,15 +17262,16 @@ function _nokUniqueName(name, existing) {
   return base + '_' + n + ext;
 }
 
-function uploadNokPhotoFiles(files, cat, customNames) {
-  if (!currentItem) return;
-  var d = currentItem;
+/* d2（v1.9.771）：開いている案件で なく この案件へ（新規作成から）。Promise（true＝上げた）を返す */
+function uploadNokPhotoFiles(files, cat, customNames, d2) {
+  if (!d2 && !currentItem) return Promise.resolve(false);
+  var d = d2 || currentItem;
   var folderPass = d['FolderPass'] || '';
-  if (!folderPass) { showSaveToast(false, 'FolderPass がありません'); return; }
+  if (!folderPass) { showSaveToast(false, 'FolderPass がありません'); return Promise.resolve(false); }
   var targetPath = folderPass + '/' + _nokCatSubPath(cat);
   var _token = '';
   var _existing = {}; // 既存ファイル名（小文字）のセット
-  ensureNokPhotoFolder(d, cat).then(function() {
+  return ensureNokPhotoFolder(d, cat).then(function() {
     return getToken();
   }).then(function(resp) {
     _token = resp.accessToken;
@@ -17250,11 +17295,12 @@ function uploadNokPhotoFiles(files, cat, customNames) {
     }, Promise.resolve());
   }).then(function() {
     showSaveToast(true, files.length + '件アップロード完了');
-    setTimeout(function(){
+    if (!d2) setTimeout(function(){
       _nokPhotoCat = cat;
       if (document.getElementById('nok-photo-area')) renderNokPhotoList(d, cat);
     }, 800);
-  }).catch(function(e) { showSaveToast(false, 'アップロードエラー: ' + e.message); });
+    return true;
+  }).catch(function(e) { showSaveToast(false, 'アップロードエラー: ' + e.message); return false; });
 }
 
 function deleteNokPhotoFile(cat, fileName) {
@@ -17293,12 +17339,12 @@ function handleManuscriptDrop(e, key) {
   var files = (e.dataTransfer && e.dataTransfer.files) ? Array.prototype.slice.call(e.dataTransfer.files) : [];
   if (files.length) doUploadManuscript(files, key);
 }
-function doUploadManuscript(files, key) {
-  var d = currentItem || {};
+function doUploadManuscript(files, key, d2, date2) {   // d2・date2：新規作成から（v1.9.771）
+  var d = d2 || currentItem || {};
   var itemId = d['id'] || d['ID'] || '';
   var cfg = MS_UPLOAD_CFG[key] || { tag: '資料', cat: '提出資料' };
   // 日付は編集中の値も反映し、数字以外（- / . 等）を全て除去 → YYYYMMDD
-  var dateVal = getEdit(itemId, key, d[key] || '');
+  var dateVal = date2 || getEdit(itemId, key, d[key] || '');
   var dateRaw = String(dateVal).substring(0, 10).replace(/[^0-9]/g, '');
   if (!dateRaw) {
     var t = new Date();
@@ -17313,7 +17359,7 @@ function doUploadManuscript(files, key) {
     var suffix = files.length > 1 ? '_' + (i + 1) : '';
     return sanitize(base + suffix) + ext;
   });
-  uploadNokPhotoFiles(files, cfg.cat, customNames);
+  return uploadNokPhotoFiles(files, cfg.cat, customNames, d2);
 }
 
 // ===== 墓石確認タブ：拓本データアップ（フォルダートップへ保存）=====
@@ -20184,8 +20230,8 @@ function renderHakaSpecAITab(d, spec) {
   }).join('');
 
   var cfg = getAICfg();
-  var modelInfo = cfg.apiKey
-    ? '<span style="color:#666">' + (cfg.provider==='claude' ? 'Claude' : 'ローカルLLM') + ' / ' + (cfg.model || 'claude-sonnet-4-6') + '</span>'
+  var modelInfo = cfg.apiKey || cfg.provider === 'openai'
+    ? '<span style="color:#666">' + 'ローカルLLM / ' + (cfg.model || '') + '</span>'
     : '<span style="color:#c00">⚠️ APIキー未設定</span> <button onclick="openSettingsForAI()" style="margin-left:6px;padding:2px 10px;background:#4a2a7a;color:#fff;border:none;border-radius:10px;cursor:pointer;font-size:11px;font-family:inherit">設定を開く</button>';
 
   var disabled = _hakaSpecAIGenerating ? ' disabled style="opacity:.5;cursor:not-allowed"' : '';
@@ -20308,10 +20354,6 @@ function generateHakaSpecAI(forceRegen) {
   if (_hakaSpecAIGenerating) return;
   if (!currentItem) return;
   var cfg = getAICfg();
-  if (!cfg.apiKey && cfg.provider === 'claude') {
-    showSaveToast(false, 'APIキーが未設定です。設定画面から登録してください');
-    return;
-  }
   var d = currentItem;
   var spec = _hakaSpecData || {};
   var type = _hakaSpecAIType;
@@ -24373,14 +24415,15 @@ function _kkNewVis(){
    左＝お客様（開いた・最後まで見た・回答）、右＝店（確認ページを作った・直した・送った メッセージ）。上から 古い 順。
    送った 記録は FileJson.smsLog（kind ask＝確認ページの 案内／done＝回答への 返信）。回答の あとに done が 無ければ「返信まだ」 */
 var _KT_AV='width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;flex:none';
-var KT_VIA={ api:'📱 SMS', web:'📱 SMS', line:'💬 LINE', mail:'✉ メール' };
+var KT_VIA={ api:'📱 SMS', web:'📱 SMS', line:'💬 LINE', mail:'✉ メール', post:'📮 郵送', hand:'📄 書面 手渡し', tel:'📞 電話', other:'✳️ その他' };
+function _ktViaName(v){ return KT_VIA[v]||KT_VIA.web; }
 function _ktReplied(d, x){
   var a=x.answer||{}, at=String(a.at||x.answeredAt||'');
   return _smsRowLog(d, x.token).filter(function(e){ return e.kind==='done' && String(e.at)>=at.replace('T',' ').substring(0,16); }).slice(-1)[0] || null;
 }
 function _ktBubble(side, at, inner, opt){
   opt=opt||{};
-  var cu=side==='cu', t='<span style="font-size:11.5px;color:#8a94a6;white-space:nowrap">'+_gaichuEsc(String(at||'').substring(11,16))+'</span>';
+  var cu=side==='cu', t='<span style="font-size:11.5px;color:#8a94a6;white-space:nowrap;text-align:right;line-height:1.5">'+(opt.who?'<span style="display:inline-block;max-width:9em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;font-size:12.5px;font-weight:700;color:#1a5a9a">👤 '+_gaichuEsc(opt.who)+'</span><br>':'')+_gaichuEsc(String(at||'').substring(11,16))+'</span>';
   var bs='max-width:600px;min-width:0;border-radius:14px;padding:9px 13px;font-size:13.5px;line-height:1.55;'+(opt.style||'')+
     (opt.wait ? 'background:transparent;border:1.5px dashed #c9ced6;color:#8a94a6' : cu ? 'background:#fff;border:1px solid #e0dcef;border-bottom-left-radius:4px' : 'background:#eaf3fc;border:1px solid #c5dcf2;border-bottom-right-radius:4px');
   var av=cu ? '<div style="'+_KT_AV+';background:'+(opt.wait?'#f0f1f4;color:#aab':'#e8e2f7;color:#5b3fa0')+'">客</div>' : '<div style="'+_KT_AV+';background:#dbe9f6;color:#1a5a9a">店</div>';
@@ -24390,6 +24433,79 @@ function _ktBubble(side, at, inner, opt){
 function _ktTag(txt, bg, c){ return '<span style="display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 8px;margin-right:6px;background:'+bg+';color:'+c+'">'+txt+'</span>'; }
 function _ktDay(s){ var m=String(s||'').match(/(\d{4})-(\d{2})-(\d{2})/); if(!m) return ''; var dt=new Date(+m[1], +m[2]-1, +m[3]); return (+m[2])+'/'+(+m[3])+'（'+'日月火水木金土'[dt.getDay()]+'）'; }
 function _ktToggle(id){ var e=document.getElementById(id); if(!e) return; var op=e.style.display==='none'; e.style.display=op?'':'none'; var m=document.getElementById(id+'-m'); if(m) m.textContent=op?'▲ 閉じる':'▼ 送った 文'; }
+/* 送付手段の 自己申告（v1.9.772。本人「何で送ったかを…LineやEメール、書面で送って返信はWebのこともあり、自己申告制でいいので、送付手段を登録できるように」）。
+   SMS の API で 送った 分は 自動。それ以外は 作った 吹き出しの 下の ボタンを 押し、日時（とメモ）を 確かめて 記録 → FileJson.smsLog に {self:1, via, memo}。
+   手で 残した 記録（API の id が 無い もの）は［✏️ 直す］で 直す・消す */
+var KT_SELF=['line','mail','web','post','hand','tel','other'];
+var _kts={};
+function _ktSentAsk(d, x, live){
+  var has=_smsRowLog(d, x.token).some(function(e){ return e.kind!=='done'; }), t=_gaichuEsc(x.token);
+  if(has || !live) return '<div style="margin-top:8px;text-align:right"><button onclick="event.stopPropagation();_ktSentOpen(\''+t+'\',\'ask\')" style="font-size:12px;border:none;background:none;color:#1a5a9a;cursor:pointer;font-family:inherit;padding:2px 0">'+(has?'＋ ほかの 手段でも 送った':'＋ 送付手段を 記録')+'</button></div>';
+  return '<div style="margin-top:9px;padding-top:8px;border-top:1px dashed #b9d2ea"><div style="font-size:12.5px;font-weight:700;color:#8a5200;margin-bottom:6px">何で 送りましたか？</div><div style="display:flex;gap:6px;flex-wrap:wrap">'+
+    KT_SELF.map(function(v){ return '<button onclick="event.stopPropagation();_ktSentOpen(\''+t+'\',\'ask\',\''+v+'\')" style="'+_KK_BTN+'#e0b070;background:#fff;color:#334;padding:6px 10px">'+KT_VIA[v]+'</button>'; }).join('')+'</div></div>';
+}
+/* at が あれば その 記録を 直す */
+function _ktSentOpen(token, kind, via, at){
+  var d=currentItem, x=_kkRow(token); if(!d || !x) return;
+  var old=at ? _smsLog(d).filter(function(e){ return !e.id && e.token===token && e.at===at && String(e.via||'')===via; })[0] : null;
+  if(at && !old){ showSaveToast(false,'記録が 見つかりません'); return; }
+  /* 日時の はじめの 値：お客様が もう 開いた・回答した ページの 案内は 作った とき、ほかは 今 */
+  var acted=x.status==='answered' || _kkLogFirst(x,'open');
+  var def=old ? old.at : (kind==='ask' && acted && x.created) ? x.created : _smsNow();
+  _kts={ d:d, token:token, kind:kind, via:via||'', old:old };
+  var ip=_SMS_IN;
+  _smsWin(old ? '✏️ 送付の 記録を 直す' : kind==='done' ? '✅ 返信した 記録' : '✅ 送った 記録',
+    '<label style="'+_SMS_LB+';margin-top:0">手段</label><div id="kts-via" style="display:flex;gap:6px;flex-wrap:wrap"></div>'+
+    '<div id="kts-mail-w" style="display:none"><label style="'+_SMS_LB+'">メールアドレス</label><input id="kts-mail" type="email" autocomplete="off" value="'+_gaichuEsc(old && old.via==='mail' ? (old.to||'') : _ktLastMail(d))+'" placeholder="例：yamada@example.jp" style="'+ip+'"></div>'+
+    '<label style="'+_SMS_LB+'">日時</label><input id="kts-at" type="datetime-local" value="'+_gaichuEsc(String(def).replace(' ','T').substring(0,16))+'" style="'+ip+';width:220px">'+
+    '<label style="'+_SMS_LB+'">'+(kind==='done'?'返信した 人':'送った 人')+'</label><input id="kts-by" value="'+_gaichuEsc(old ? (old.by||'') : _choMe())+'" style="'+ip+';width:220px">'+
+    '<label style="'+_SMS_LB+'">メモ（なくても よい）</label><input id="kts-memo" value="'+_gaichuEsc((old&&old.memo)||'')+'" style="'+ip+'">'+
+    '<div id="kts-err" style="display:none;margin-top:10px;font-size:13px;background:#fdecea;color:#b3261e;border-radius:8px;padding:6px 10px"></div>'+
+    '<div style="display:flex;gap:8px;margin-top:16px;align-items:center">'+(old?'<button onclick="_ktSentDel()" style="'+_KK_BTN+'#e0b4ad;background:#fff;color:#c0392b">🗑 この 記録を 消す</button>':'')+
+      '<button id="kts-save" onclick="_ktSentSave()" style="margin-left:auto;font-size:14px;font-weight:700;padding:10px 22px;border-radius:9px;border:none;background:#1a5a9a;color:#fff;cursor:pointer;font-family:inherit">記録する</button></div>');
+  _ktSentVia(_kts.via);
+}
+/* 送った 人（v1.9.773。本人「自動的に誰が送ったか分かるように」）＝ログインして いる 人の 名前 _choMe() を smsLog の by に。小窓では 直せる（ほかの 人が 送った 分を 記録する とき） */
+/* この 案件で 前に メールを 送った アドレス */
+function _ktLastMail(d){ var e=_smsLog(d).filter(function(r){ return r.via==='mail' && r.to; }).slice(-1)[0]; return e ? e.to : ''; }
+function _ktSentVia(v){
+  _kts.via=v; var el=document.getElementById('kts-via'); if(!el) return;
+  document.getElementById('kts-mail-w').style.display=v==='mail'?'':'none';
+  el.innerHTML=KT_SELF.map(function(k){ var on=k===v; return '<button onclick="_ktSentVia(\''+k+'\')" style="'+_KK_BTN+(on?'#1a5a9a;background:#1a5a9a;color:#fff;font-weight:700':'#ccd2dc;background:#fff;color:#334')+'">'+KT_VIA[k]+'</button>'; }).join('');
+}
+function _ktSentErr(t){ var e=document.getElementById('kts-err'); if(e){ e.textContent=t; e.style.display=t?'':'none'; } var b=document.getElementById('kts-save'); if(b) b.disabled=false; }
+function _ktSentSave(){
+  var k=_kts, x=_kkRow(k.token)||{}, at=String((document.getElementById('kts-at')||{}).value||'').replace('T',' ');
+  if(!k.via) return _ktSentErr('手段を 選んで ください');
+  if(!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(at)) return _ktSentErr('日時を 入れて ください');
+  at=at.substring(0,16);
+  if(at>_smsNow().substring(0,16)) return _ktSentErr('先の 日時は 入れられません');
+  var mn=k.kind==='done' ? ((x.answer||{}).at||x.answeredAt||'') : (x.created||''); mn=String(mn).replace('T',' ').substring(0,16);
+  if(mn && at<mn) return _ktSentErr((k.kind==='done'?'回答が 届いた ':'確認ページを 作った ')+_kkMDHM(mn)+' より 前です');
+  var ml=k.via==='mail' ? String((document.getElementById('kts-mail')||{}).value||'').replace(/[\uFF01-\uFF5E]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); }).replace(/[\s　]/g,'') : '';
+  if(ml && !/^[^@]+@[^@]+\.[^@.]+$/.test(ml)) return _ktSentErr('メールアドレスの 形が ちがいます');
+  var e={}; Object.keys(k.old||{}).forEach(function(p){ e[p]=k.old[p]; });
+  if(!k.old){ e.self=1; e.to=''; } else if(k.old.via!==k.via) e.to='';
+  if(k.via==='mail') e.to=ml;
+  e.by=String((document.getElementById('kts-by')||{}).value||'').trim();
+  e.kind=k.kind; e.token=k.token; e.via=k.via; e.memo=String((document.getElementById('kts-memo')||{}).value||'').trim();
+  /* 秒：同じ 分の 中で 作成・回答の あとに 並ぶ ように */
+  e.at=(k.old && String(k.old.at).substring(0,16)===at) ? k.old.at : at+':59';
+  _ktSentPut(e, k.kind==='done'?'返信の 記録を 残しました':'送付の 記録を 残しました');
+}
+function _ktSentDel(){ if(confirm('この 送付の 記録を 消しますか？')) _ktSentPut(null, '記録を 消しました'); }
+function _ktSentPut(e, msg){
+  var k=_kts, d=k.d, b=document.getElementById('kts-save'); if(!d || currentItem!==d) return;
+  if(b) b.disabled=true;
+  var o=_choFj(d), log=_smsLog(d).slice(), i=-1;
+  if(k.old){ log.forEach(function(r, n){ if(i<0 && !r.id && r.token===k.token && r.at===k.old.at && r.via===k.old.via && r.kind===k.old.kind) i=n; }); if(i<0) return _ktSentErr('記録が 見つかりません'); log.splice(i,1); }
+  if(e) log.push(e);
+  o.smsLog=log.sort(function(p,q){ return String(p.at).localeCompare(String(q.at)); }).slice(-50);
+  _choFjPatch(d, o).then(function(){
+    showSaveToast(true, msg); if(currentItem!==d) return;
+    _smsClose(); try { _kkRenderRows(_kkState.rows); _kkMarkListAns(); _detKkFill(d); } catch(er){}
+  }).catch(function(er){ _ktSentErr('記録を 保存できませんでした: '+((er&&er.message)||er)); });
+}
 function _kkRenderRows(rows){
   var el=document.getElementById('kk-rows'); if(!el) return;
   _kkNewVis();
@@ -24421,7 +24537,7 @@ function _kkRenderRows(rows){
     if(x.status!=='answered') b+=btn('_kkDetail(\''+t+'\')','🕘 記録を見る','#ccd2dc;background:#fff;color:#334');
     if((x.status==='open' || x.status==='expired' || x.status==='locked') && _kkGuestLog(x)) b+=btn('_kkClearLog(\''+t+'\')','🧹 記録を消す','#ccd2dc;background:#fff;color:#6b7280','店で 試しに 開いた 記録を 消して「まだ 開いていない」に 戻す（お客様が 見たか 分かる ように）');
     b+=btn('_kkDelete(\''+t+'\')','🗑','#e0b4ad;background:#fff;color:#c0392b','さくらから消す');
-    h+='<div style="'+BR+'">'+b+'</div>'+(x.status!=='answered'?'<div id="kk-det-'+t+'"></div>':'');
+    h+='<div style="'+BR+'">'+b+'</div>'+_ktSentAsk(d, x, live)+(x.status!=='answered'?'<div id="kk-det-'+t+'"></div>':'');
     add(cAt,'shop', _ktBubble('shop', cAt, h, { id:'kt-row-'+t, style:(live && x.status==='open')?'width:560px;':'' }));
     log.forEach(function(e){ if(e.ev==='update') add(e.at,'shop', _ktBubble('shop', e.at, '✏️ 確認ページを 直しました（URL は そのまま）')); });
     /* お客様：開いた・最後まで 見た */
@@ -24434,27 +24550,29 @@ function _kkRenderRows(rows){
       var RT={ ok:['承諾','#e8f6ee','#1a7a3a'], ng:['訂正あり','#fff4e5','#b45309'], grave_ng:['お墓が違う','#fdecea','#b3261e'] }[res]||['回答','#eef1f5','#334'];
       var rp=_ktReplied(d, x);
       var q=function(k,v){ return v ? '<div style="background:#faf8ff;border-left:3px solid '+RT[2]+';border-radius:6px;padding:5px 9px;margin-top:6px;font-size:13px;color:#334;white-space:pre-wrap;word-break:break-all"><span style="color:#6b7280;font-size:12px">'+k+'</span>　'+_gaichuEsc(v)+'</div>' : ''; };
-      var ah=_ktTag(RT[0],RT[1],RT[2])+'回答が 届きました'+(a.who?'（'+_gaichuEsc(a.who)+' 様）':'')+
+      var ah=_ktTag(RT[0],RT[1],RT[2])+'🌐 Web で 回答が 届きました'+(a.who?'（'+_gaichuEsc(a.who)+' 様）':'')+
         q('場所',a.placeFix)+q('文字',a.fix)+(a.callMe?q('電話','当店から 電話してほしい'):'')+(a.nok==='fix'?q('納骨',a.nokFix||'変更あり'):'');
       var ab=btn('_kkDetail(\''+t+'\')','📄 回答を見る','#ccd2dc;background:#fff;color:#334')+
         btn('_kkReport(\''+t+'\',this)','📄 報告書PDF','#9cc3ea;background:#f2f8fe;color:#1a5a9a','回答報告書（PDF）を 作り直して 提出資料 に 保存');
       ab+= x.imported ? '<span style="font-size:12px;color:#1a7a3a">✓ 取り込み済</span>' : btn('_kkImport(\''+t+'\',this)','⬇ フォルダーへ取り込む','#1a7a3a;background:#1a7a3a;color:#fff;font-weight:700');
       ah+='<div style="'+BR+'">'+ab+'</div><div id="kk-det-'+t+'"></div>';
       ah+='<div style="'+BR+';border-top:1px dashed #e0dcef;padding-top:8px">'+
-        (rp ? btn('_kkNoticeOpen(\''+t+'\')','↩ もう一度 返信','#ccd2dc;background:#fff;color:#6b7280')+'<span style="font-size:12.5px;color:#1a7a3a;font-weight:700">✓ 返信済 '+_gaichuEsc(_kkMDHM(rp.at).replace(/ .*/,''))+'</span>'
-            : btn('_kkNoticeOpen(\''+t+'\')','↩ 返信する','#c0392b;background:#c0392b;color:#fff;font-weight:700','回答への 返事を SMS・LINE・メールで 送る（人が 送る）')+'<span style="font-size:12.5px;color:#c0392b;font-weight:700">返信 まだ</span>')+'</div>';
+        (rp ? btn('_kkNoticeOpen(\''+t+'\')','↩ もう一度 返信','#ccd2dc;background:#fff;color:#6b7280')+'<span style="font-size:12.5px;color:#1a7a3a;font-weight:700">✓ 返信済 '+_gaichuEsc(_kkMDHM(rp.at).replace(/ .*/,''))+(rp.by?'（'+_gaichuEsc(rp.by)+'）':'')+'</span>'
+            : btn('_kkNoticeOpen(\''+t+'\')','↩ 返信する','#c0392b;background:#c0392b;color:#fff;font-weight:700','回答への 返事を SMS・LINE・メールで 送る（人が 送る）')+btn('_ktSentOpen(\''+t+'\',\'done\')','✅ 返信した と 記録','#1a7a3a;background:#f1fbf5;color:#1a7a3a','電話・郵送 などで もう 返信した とき')+'<span style="font-size:12.5px;color:#c0392b;font-weight:700">返信 まだ</span>')+'</div>';
       add(aAt,'cu', _ktBubble('cu', aAt, ah, { style:rp?'':'border:2px solid #c0392b;' }));
       if(!rp && live) unreplied=x;
     }
     if(x.status==='expired') add(x.expires,'mid','<div style="text-align:center;margin:8px 0"><span style="font-size:12px;color:#6b7280;background:#eceff3;border-radius:10px;padding:2px 10px">⌛ '+_gaichuEsc(rev)+' の 期限が 切れました</span></div>');
     /* 店：送った メッセージ（押すと 送った 文） */
     _smsRowLog(d, x.token).forEach(function(e, i){
-      var id='kt-m-'+t+'-'+i, via=KT_VIA[e.via]||'📱 SMS';
+      var id='kt-m-'+t+'-'+i, via=_ktViaName(e.via);
+      var ed=e.id ? '' : '<button onclick="event.stopPropagation();_ktSentOpen(\''+t+'\',\''+(e.kind==='done'?'done':'ask')+'\',\''+_gaichuEsc(e.via||'')+'\',\''+_gaichuEsc(e.at||'')+'\')" title="記録を 直す・消す" style="margin-left:8px;font-size:12px;padding:1px 8px;border-radius:7px;border:1px solid #ccd2dc;background:#fff;color:#6b7280;cursor:pointer;font-family:inherit">✏️ 直す</button>';
+      if(e.self){ add(e.at,'shop', _ktBubble('shop', e.at, via+' で '+(e.kind==='done'?'返信しました':'送りました')+(e.to?'　<span style="color:#6b7280;font-size:12.5px">'+_gaichuEsc(e.via==='mail'?e.to:_smsFmt(e.to))+'</span>':'')+ed+(e.memo?'<div style="font-size:12.5px;color:#4a5160;margin-top:3px;white-space:pre-wrap;word-break:break-all">'+_gaichuEsc(e.memo)+'</div>':''), { who:e.by })); return; }
       var to=e.to ? (e.via==='mail' ? e.to : _smsFmt(e.to).replace(/^(\d{3})-\d{4}-/,'$1-****-')) : (e.toTail ? '****-'+String(e.toTail).slice(-4) : '');
       var hh=via+' で '+(e.kind==='done'?'返信しました':'送りました')+(to?'　<span style="color:#6b7280;font-size:12.5px">'+_gaichuEsc(to)+'</span>':'')+_gaichuEsc(_smsMarkTxt(e))+
-        ' <span id="'+id+'-m" style="font-size:12px;color:#1a5a9a;white-space:nowrap">▼ 送った 文</span>'+
+        ' <span id="'+id+'-m" style="font-size:12px;color:#1a5a9a;white-space:nowrap">▼ 送った 文</span>'+ed+
         '<div id="'+id+'" style="display:none;background:#fff;border-radius:8px;padding:7px 9px;margin-top:6px;font-size:12.5px;color:#334;white-space:pre-wrap;word-break:break-all">'+(e.body?_gaichuEsc(e.body):'<span style="color:#8a94a6">（文の 記録は ありません）</span>')+'</div>';
-      add(e.at,'shop', _ktBubble('shop', e.at, hh, { click:'_ktToggle(\''+id+'\')' }));
+      add(e.at,'shop', _ktBubble('shop', e.at, hh, { who:e.by, click:'_ktToggle(\''+id+'\')' }));
     });
   });
   ev.sort(function(p,q){ return p.at===q.at ? p.n-q.n : (p.at<q.at?-1:1); });
@@ -25322,7 +25440,7 @@ function _smsApiTxt(){
 var SMS_ST = { accepted:'⏳ 受付', dispatching:'⏳ 送信中', dispatched:'⏳ 送信中', delivered:'✅ 届いた', failed:'❌ 届かない', completed:'✅ 届いた' };
 var SMS_ERR = { DeviceUnreachable:'圏外か 電源 OFF', NotReceivableSMSNumber:'SMS を 受けられない 番号', SameNumberLimitExceeded:'同じ 番号へ 続けて 送った', CarrierIssue:'キャリアの 都合', DeliveryTimeout:'時間切れ', SMSUnderMaintenance:'SMS の メンテナンス中', SystemFailure:'システム エラー' };
 function _smsMarkTxt(e){
-  if(e && e.via==='web') return '（手で 記録）';   /* アプリからは 送って いない（v1.9.770） */
+  if(e && e.via==='web') return '（手で 記録）';   /* アプリからは 送って いない（v1.9.779） */
   if(!e || e.via!=='api') return '';
   var t=SMS_ST[e.st] || '⏳';
   if(e.st==='failed' && e.errCode) t+='（'+(SMS_ERR[e.errCode]||e.errCode)+'）';
@@ -25460,7 +25578,7 @@ function _smsCheck(){
   if(to && ng) ng.textContent = (to.value && !_smsMobile(to.value)) ? '携帯の 番号（060/070/080/090）では ありません' : '';
   _smsBtnState();
 }
-/* 手で 記録する 前の 確かめ（v1.9.770。押しても SMS は 送られない） */
+/* 手で 記録する 前の 確かめ（v1.9.779。押しても SMS は 送られない） */
 function _smsMarkOk(){ return confirm('記録だけ 残します。SMS は 送りません。\n\nCPaaS NOW の 画面などから もう 送りましたか？'); }
 /* 送った 記録（Web から 手で 送った とき）→ FileJson.smsLog */
 function _smsMark(via){
@@ -25468,14 +25586,14 @@ function _smsMark(via){
   var to=_smsMobile((document.getElementById('sms-to')||{}).value), body=(document.getElementById('sms-body')||{}).value||'';
   if(!to){ showSaveToast(false,'送り先の 携帯番号を 入れて ください'); return; }
   if(!_smsMarkOk()) return;
-  var o=_choFj(d), log=_smsLog(d).concat([{ kind:_smsSt.kind, token:_smsSt.token, to:to, body:body, via:via||'web', at:_smsNow() }]);
+  var o=_choFj(d), log=_smsLog(d).concat([{ kind:_smsSt.kind, token:_smsSt.token, to:to, body:body, via:via||'web', at:_smsNow(), by:_choMe() }]);
   o.smsLog=log.slice(-50);
   _choFjPatch(d, o).then(function(){
     showSaveToast(true,'SMS を 送った 記録を 残しました');
     _smsClose(); try { _kkRenderRows(_kkState.rows); } catch(e){}
   }).catch(function(e){ showSaveToast(false,'記録を 保存できませんでした: '+((e&&e.message)||e)); });
 }
-/* 同じ 番号へ 3 分 あける：あと 何秒か（v1.9.770）。アプリから 送った もの（api）だけ 見る。手で「送った と 記録」した ものは 数えない */
+/* 同じ 番号へ 3 分 あける：あと 何秒か（v1.9.779）。アプリから 送った もの（api）だけ 見る。手で「送った と 記録」した ものは 数えない */
 function _smsWait(d, to){
   if(!d || !to) return 0;
   var last=0;
@@ -25512,7 +25630,7 @@ function _smsSend(){
   _smsPost('send',{ to:to, text:body, token:token||'', kind:kind||'' }).then(function(r){
     if(!r || !r.ok) throw new Error((r && r.error) || '送れませんでした');
     var o=_choFj(d);
-    o.smsLog=_smsLog(d).concat([{ kind:kind, token:token, to:to, body:body, via:'api', at:_smsNow(), id:r.id, st:'accepted', env:r.env||'' }]).slice(-50);
+    o.smsLog=_smsLog(d).concat([{ kind:kind, token:token, to:to, body:body, via:'api', at:_smsNow(), by:_choMe(), id:r.id, st:'accepted', env:r.env||'' }]).slice(-50);
     return _choFjPatch(d, o).then(function(){
       showSaveToast(true,'SMS を 送りました（届いたかは 少し あとに 一覧に 出ます）');
       _smsSt.busy=false; _smsClose(); try { _kkRenderRows(_kkState.rows); _kkMarkListAns(); } catch(e){}
@@ -25615,7 +25733,7 @@ function _knBody(ch){
 }
 function _kkNoticeOpen(token){
   var d=currentItem; if(!d){ showSaveToast(false,'レコードが選択されていません'); return; }
-  _kn={ kind:'done', token:token, ch:(_kn.token===token && _kn.kind==='done') ? _kn.ch : 'sms', result:'ok', who:'', tel:'', bodies:{}, mail:'' };
+  _kn={ kind:'done', token:token, ch:(_kn.token===token && _kn.kind==='done') ? _kn.ch : 'sms', result:'ok', who:'', tel:'', bodies:{}, mail:_ktLastMail(d) };
   _smsSt={ kind:'done', token:token };
   _kkAct('status',{token:token}).then(function(s){
     var a=(s && s.answer) || {};
@@ -25627,7 +25745,7 @@ function _kkNoticeOpen(token){
 /* 確認ページの 案内を 送る（v1.9.765［🔗 URL・QR］→［✉ メッセージを送る］）。［✉ 確認の お知らせ］と 同じ 小窓（kind:'ask'） */
 function _kmOpen(token){
   var d=currentItem; if(!d){ showSaveToast(false,'レコードが選択されていません'); return; }
-  _kn={ kind:'ask', token:token, ch:(_kn.token===token && _kn.kind==='ask') ? _kn.ch : 'sms', bodies:{}, mail:'' };
+  _kn={ kind:'ask', token:token, ch:(_kn.token===token && _kn.kind==='ask') ? _kn.ch : 'sms', bodies:{}, mail:_ktLastMail(d) };
   _smsSt={ kind:'ask', token:token };
   _knDraw();
 }
@@ -25640,11 +25758,10 @@ function _knDraw(){
   var body=_kn.bodies[ch]!=null ? _kn.bodies[ch] : _knBody(ch);
   var ask=_kn.kind==='ask';
   var last=_smsRowLog(d,_kn.token).filter(function(e){ return e.kind===(ask?'ask':'done'); }).slice(-1)[0];
-  var VIA={ api:'SMS', web:'SMS', line:'LINE', mail:'メール' };
   var tab=function(k){ return '<button onclick="_knTab(\''+k+'\')" style="flex:1;font-size:14px;font-weight:700;padding:9px;border-radius:9px;cursor:pointer;font-family:inherit;border:1px solid '+(k===ch?'#1a5a9a;background:#1a5a9a;color:#fff':'#ccd2dc;background:#fff;color:#6b7280')+'">'+KN_CH[k]+'</button>'; };
   var tel=_smsMobile(d['_x96fb__x8a71__x756a__x53f7_'])||_kn.tel;
   var h=ask ? '' : '<div style="font-size:13px;font-weight:700;background:'+RC[0]+';color:'+RC[1]+';border-radius:8px;padding:6px 10px">回答：'+_gaichuEsc(KK_RES[res]||res)+(_kn.at?'（'+_gaichuEsc(_kkMDHM(_kn.at))+(_kn.who?'　'+_gaichuEsc(_kn.who)+' 様':'')+'）':'')+'</div>';
-  h+=(last ? '<div style="font-size:12.5px;background:#fff8e6;color:#8a5200;border-radius:8px;padding:6px 10px;margin-top:6px">'+_gaichuEsc(_kkMDHM(last.at))+' に '+(VIA[last.via]||'SMS')+' で 送った 記録が あります</div>' : '')+
+  h+=(last ? '<div style="font-size:12.5px;background:#fff8e6;color:#8a5200;border-radius:8px;padding:6px 10px;margin-top:6px">'+_gaichuEsc(_kkMDHM(last.at))+' に '+_gaichuEsc(_ktViaName(last.via).replace(/^\S+\s/,''))+' で 送った 記録が あります</div>' : '')+
     '<div style="display:flex;gap:6px;margin-top:10px">'+tab('sms')+tab('line')+tab('mail')+'</div>';
   if(ch==='sms'){
     h+='<label style="'+_SMS_LB+'">送り先（携帯）</label><input id="sms-to" inputmode="tel" value="'+_gaichuEsc(_smsFmt(tel))+'" placeholder="090-1234-5678" oninput="_smsCheck()" style="'+_SMS_IN+';width:220px;font-family:monospace"><span id="sms-to-ng" style="font-size:12px;color:#c0392b;margin-left:8px"></span>';
@@ -25691,7 +25808,7 @@ function _knMark(){
   if(ch==='sms' && !_smsMarkOk()) return;
   if(ch==='mail') to=String((document.getElementById('kn-to-mail')||{}).value||'').trim();
   var o=_choFj(d);
-  o.smsLog=_smsLog(d).concat([{ kind:_kn.kind||'done', token:_kn.token, to:to, body:body, via:ch==='sms'?'web':ch, at:_smsNow() }]).slice(-50);
+  o.smsLog=_smsLog(d).concat([{ kind:_kn.kind||'done', token:_kn.token, to:to, body:body, via:ch==='sms'?'web':ch, at:_smsNow(), by:_choMe() }]).slice(-50);
   _choFjPatch(d, o).then(function(){
     showSaveToast(true,KN_CH[ch].replace(/^\S+\s/,'')+' で 送った 記録を 残しました');
     _smsClose(); try { _kkRenderRows(_kkState.rows); _kkMarkListAns(); } catch(e){}
@@ -30712,6 +30829,9 @@ function _fileMenuItemId(o) {
   }).then(function(r) { if (!r.ok) throw new Error('ファイルが見つかりません (' + r.status + ')'); return r.json(); })
     .then(function(j) { o.item = Object.assign({}, o.item || {}, { id: j.id, name: j.name }); return j.id; });
 }
+/* 2 つの コピーの 使い分けを 名前で（v1.9.778。本人「原寸をコピーとコピーがあり、違いが判らずです」）。画像の コピーは 画像だけに 出す（PDF などは できない ため） */
+var _MI_IMG_COPY = '画像をコピー<br><small style="color:#888">Excel・LINE などに 貼る</small>';
+var _MI_FILE_COPY = 'ファイルをコピー<br><small style="color:#888">アプリの 中の 別の 場所に 貼る</small>';
 function _driveFileMenu(e, o) {
   var fpath = o.fpath, fname = o.fname, dir = fpath.replace(/\/[^\/]*$/, '');
   var isImg = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fname), isPdf = /\.pdf$/i.test(fname);
@@ -30723,7 +30843,7 @@ function _driveFileMenu(e, o) {
   var it = { id: o.item && o.item.id, name: fname };
   var mi = [];
   mi.push(['↗️', '開く', function(){ _hideFolderMenu(); if (isPdf) _pdfOpenView(fpath); else if (isImg) previewFolderImage(fpath); else openFolderFile(fpath); }]);
-  mi.push(['📷', '原寸をコピー', function(){ _hideFolderMenu(); _copyFolderFileToClipboard(fpath, null); }]);
+  if (isImg) mi.push(['📷', _MI_IMG_COPY, function(){ _hideFolderMenu(); _copyFolderFileToClipboard(fpath, null); }]);
   if (isImg && currentItem && currentListMode !== 'customer') mi.push(['📌', 'リストサムネに設定', function(){ _hideFolderMenu(); setKoujiPlacePic(fpath); }]);
   mi.push(['⬇️', 'ダウンロード', function(){ _hideFolderMenu(); downloadFolderFile(fpath, fname); }]);
   if (isPdf) mi.push(['📑', 'ページ整理（削除・並べ替え・結合）', function(){ _hideFolderMenu(); _pdfOpenOrg([{ path: fpath, name: fname }]); }]);
@@ -30735,7 +30855,7 @@ function _driveFileMenu(e, o) {
     _fileMenuItemId(o).then(function (id) { it.id = id; _folderSetClipboard(mode, it, dir, o.ctx !== 'folder'); })
       .catch(function (er) { showSaveToast(false, (er && er.message) || er); });
   };
-  mi.push(['📋', 'コピー', function(){ clip('copy'); }]);
+  mi.push(['📋', _MI_FILE_COPY, function(){ clip('copy'); }]);
   mi.push(['✂️', '切り取り', function(){ clip('cut'); }]);
   mi.push(null);
   mi.push(['✏️', '名前変更', function(){
@@ -30853,7 +30973,7 @@ function _showAttachmentItemMenu(e, listTitle, itemId, fileName, isImg, relPathE
   var menuItems = [];
   if (spUrl) menuItems.push(['↗️', '開く', function(){ _hideFolderMenu(); if (isImg && blobUrl) openCustImgPreview(blobUrl); else window.open(spUrl, '_blank'); }]);
   if (isImg && blobUrl) {
-    menuItems.push(['📷', '原寸をコピー', function(){ _hideFolderMenu(); copyImgToClipboard(blobUrl, null); }]);
+    menuItems.push(['📷', _MI_IMG_COPY, function(){ _hideFolderMenu(); copyImgToClipboard(blobUrl, null); }]);
     if (job) menuItems.push(['📌', 'リストサムネに設定', function(){ _hideFolderMenu(); _setAttachThumb(blobUrl); }]);
   }
   if (spUrl) menuItems.push(['⬇️', 'ダウンロード', function(){ _hideFolderMenu(); downloadSpFile(spUrl, fileName); }]);
@@ -30912,6 +31032,80 @@ function _clipPasteTarget() {
   }
   return null;
 }
+/* ── SP 添付にも 貼れるように（v1.9.778。本人「データタブ、写真・図面のファイルをコピーして、SP添付の顧客リスト添付ファイルに貼り付けたのですが、できません」）──
+   ⋯ の［コピー］は アプリの 中だけの 控え（_folderClipboard）で、貼り先は フォルダーと 写真の 区分しか 無かった。
+   SP 添付の［📥 貼付］は パソコンの クリップボードしか 見て いなかった。
+   帯に 見えている 添付欄（顧客リスト・この工事・この納骨）ごとの ボタンを 出し、［📥 貼付］も 帯が 出ている 間は 控えの ファイルを 貼る。 */
+var _CLIP_SP_KINDS = [
+  { pre: 'cus-linked-attach-kouji-', list: '顧客リスト',  label: '顧客リスト添付', load: function (id, a) { loadLinkedCusAttachments(id, a); } },
+  { pre: 'cus-linked-attach-nok-',   list: '顧客リスト',  label: '顧客リスト添付', load: function (id, a) { loadLinkedCusAttachments(id, a); } },
+  { pre: 'cust-attach-area-',        list: '顧客リスト',  label: '顧客リスト添付', load: function (id) { loadCustomerAttachments(id); } },
+  { pre: 'kouji-attach-area-',       list: '工事関連',    label: 'この工事の添付', load: function (id) { loadKoujiAttachments(id); } },
+  { pre: 'attach-area-',             list: '納骨・戒切',  label: 'この納骨の添付', load: function (id) { loadAttachments(id); } }
+];
+function _clipSpTargets() {
+  var out = [];
+  _CLIP_SP_KINDS.forEach(function (k) {
+    document.querySelectorAll('[id^="' + k.pre + '"]').forEach(function (el) {
+      var id = el.id.slice(k.pre.length);
+      if (/^\d+$/.test(id) && el.offsetParent !== null) out.push(_clipSpTarget(el.id));
+    });
+  });
+  return out;
+}
+function _clipSpTarget(areaId) {
+  for (var i = 0; i < _CLIP_SP_KINDS.length; i++) {
+    var k = _CLIP_SP_KINDS[i];
+    if (areaId.indexOf(k.pre) === 0) return { kind: k, itemId: areaId.slice(k.pre.length), areaId: areaId, label: k.label };
+  }
+  return null;
+}
+/* 帯が 出ている 間の［📥 貼付］：控えの ファイルを 貼ったら true（帯が 無ければ いままでどおり クリップボード） */
+function _clipPasteToSp(areaId) {
+  if (!_folderClipboard) return false;
+  _folderPasteSp(_clipSpTarget(areaId));
+  return true;
+}
+var _clipSpBusy = false;
+function _folderPasteSp(t) {
+  var cb = _folderClipboard;
+  if (!cb || !t || _clipSpBusy) return;
+  if (cb.item.dir) { showSaveToast(false, 'フォルダーは SP添付に 貼れません（ファイルを 選んでください）'); return; }
+  _clipSpBusy = true;
+  var dst = { type: 'sp', listTitle: t.kind.list, listEnc: "'" + encodeURIComponent(t.kind.list) + "'", itemId: t.itemId };
+  var src = { type: 'folder', graphId: cb.item.id, name: cb.item.name };
+  var word = cb.mode === 'copy' ? 'コピー' : '移動', name = cb.item.name, added = false;
+  showSaveToast(null, word + '中: ' + name);
+  /* 同じ 名前が あれば 番号を 付ける（_fmgrUpload は 前の ファイルを 消して 入れ替える ため）。一覧が 読めない ときは やめる */
+  getSpToken(['https://shojisekizai.sharepoint.com/AllSites.Read']).then(function (r) {
+    return fetch('https://shojisekizai.sharepoint.com/sites/stoneworks/_api/web/lists/getbytitle(' + dst.listEnc + ')/items(' + dst.itemId + ')/AttachmentFiles',
+      { headers: { Authorization: 'Bearer ' + r.accessToken, Accept: 'application/json;odata=verbose' } });
+  }).then(function (r) {
+    if (!r.ok) throw new Error(t.label + 'が 読めません (' + r.status + ')');
+    return r.json();
+  }).then(function (d) {
+    var has = {};
+    ((d && d.d && d.d.results) || []).forEach(function (f) { has[String(f.FileName).toLowerCase()] = 1; });
+    var dot = name.lastIndexOf('.'), base = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+    for (var n = 1; has[name.toLowerCase()]; n++) name = base + ' (' + n + ')' + ext;
+    return _fmgrFetchBin(src);
+  }).then(function (blob) { return _fmgrUpload(blob, name, dst); })
+  .then(function () {
+    added = true;
+    if (currentItem && t.kind.list !== '顧客リスト' && String(currentItem['id'] || '') === t.itemId) currentItem['Attachments'] = true;
+    if (cb.mode === 'cut') return _fmgrDelete(src);
+  }).then(function () {
+    _clipSpBusy = false;
+    if (cb.mode === 'cut' && _folderClipboard === cb) { _folderClipboard = null; _clipBarRender(); }
+    showSaveToast(true, name + ' を ' + t.label + 'に ' + word + 'しました');
+    t.kind.load(t.itemId, t.areaId);
+  }).catch(function (e) {
+    _clipSpBusy = false;
+    var m = (e && e.message) || e;
+    if (added) { t.kind.load(t.itemId, t.areaId); showSaveToast(false, t.label + 'には 入りましたが、元の ファイルを 消せませんでした: ' + m); }
+    else showSaveToast(false, word + 'エラー: ' + m);
+  });
+}
 function _clipBarRender() {
   var bar = document.getElementById('folder-clip-bar');
   if (!_folderClipboard) {
@@ -30931,11 +31125,12 @@ function _clipBarRender() {
         '<div class="fcb-dst" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#888;font-size:11px"></div>' +
       '</div>' +
       '<button type="button" class="fcb-paste" style="flex-shrink:0;padding:8px 12px;background:#1a6a1a;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;font-family:inherit;font-weight:600;touch-action:manipulation">📌 ここに貼り付け</button>' +
+      '<div class="fcb-sp" style="display:none;flex-shrink:0;flex-direction:column;gap:5px"></div>' +
       '<button type="button" class="fcb-clear" title="やめる" style="flex-shrink:0;padding:8px 10px;background:#fff;border:1px solid #ccc;border-radius:6px;font-size:12px;cursor:pointer;font-family:inherit;touch-action:manipulation">✕</button>';
     bar.querySelector('.fcb-paste').addEventListener('click', function (ev) {
       ev.stopPropagation();
       var t = _clipPasteTarget();
-      if (!t) { showSaveToast(false, '貼り付ける 場所（📁 フォルダー・写真の 区分）を 開いてください'); return; }
+      if (!t) { showSaveToast(false, '貼り付ける 場所（📁 フォルダー・写真の 区分・📎 SP添付）を 開いてください'); return; }
       _folderPaste(t.path, t.after);
     });
     bar.querySelector('.fcb-clear').addEventListener('click', function (ev) {
@@ -30947,9 +31142,24 @@ function _clipBarRender() {
   bar.querySelector('.fcb-src').textContent = (cb.mode === 'copy' ? '📋 コピー：' : '✂️ 切り取り：') + cb.item.name;
   var upd = function () {
     var b = document.getElementById('folder-clip-bar'); if (!b) return;
-    var t = _clipPasteTarget();
+    var t = _clipPasteTarget(), sps = t ? [] : _clipSpTargets();
+    var spBox = b.querySelector('.fcb-sp'), key = sps.map(function (x) { return x.areaId; }).join('|');
+    if (spBox.getAttribute('data-key') !== key) {
+      spBox.setAttribute('data-key', key);
+      spBox.innerHTML = '';
+      sps.forEach(function (x) {
+        var sb = document.createElement('button');
+        sb.type = 'button';
+        sb.textContent = '📌 ' + x.label + 'へ';
+        sb.style.cssText = 'padding:8px 12px;background:#1a6a1a;color:#fff;border:none;border-radius:6px;font-size:12px;cursor:pointer;font-family:inherit;font-weight:600;touch-action:manipulation;white-space:nowrap';
+        sb.addEventListener('click', function (ev) { ev.stopPropagation(); _folderPasteSp(x); });
+        spBox.appendChild(sb);
+      });
+    }
+    spBox.style.display = sps.length ? 'flex' : 'none';
+    b.querySelector('.fcb-paste').style.display = sps.length ? 'none' : '';
     var src = _folderClipboard ? _folderClipboard.item.path.replace(/\/[^\/]*$/, '') : '';
-    b.querySelector('.fcb-dst').textContent = t ? ('貼り付け先：' + t.path.replace(/^.*\//, '') + (t.path === src ? '（同じ フォルダー）' : '')) : '貼り付ける 場所を 開いてください';
+    b.querySelector('.fcb-dst').textContent = t ? ('貼り付け先：' + t.path.replace(/^.*\//, '') + (t.path === src ? '（同じ フォルダー）' : '')) : sps.length ? '貼り付け先を 選んでください' : '貼り付ける 場所を 開いてください';
     var pb = b.querySelector('.fcb-paste'); pb.style.opacity = t ? '1' : '.5';
   };
   upd();
@@ -30957,7 +31167,7 @@ function _clipBarRender() {
 }
 
 function _folderSetClipboard(mode, item, currentPath, noReload) {
-  _folderClipboard = { mode: mode, item: { id: item.id, name: item.name, path: currentPath + '/' + item.name } };
+  _folderClipboard = { mode: mode, item: { id: item.id, name: item.name, path: currentPath + '/' + item.name, dir: !!item.folder } };
   _hideFolderMenu();
   showSaveToast(true, (mode === 'copy' ? '📋 コピー' : '✂️ 切り取り') + '：' + item.name + '（下の 帯で 貼り付け）');
   _clipBarRender();
@@ -33177,6 +33387,7 @@ function handleDropLinkedCus(event, cusId, areaId) {
 }
 
 function _pasteLinkedCusFromClipboard(btn, cusId, areaId) {
+  if (_clipPasteToSp(areaId)) return;
   _pasteClipboardToUpload(function(files) {
     _uploadLinkedCusFiles(cusId, files, areaId);
   }, btn);
@@ -33998,7 +34209,7 @@ function loadSettingsFromSP(){
       var local = {};
       try { local = JSON.parse(localStorage.getItem('ai_cfg_v1') || '{}') || {}; } catch(e){}
       var merged = {
-        provider: shared.provider || local.provider || 'claude',
+        provider: shared.provider || local.provider || 'openai',
         model:    shared.model    || local.model    || '',
         endpoint: shared.endpoint || local.endpoint || '',
         apiKey:   local.apiKey    || ''
@@ -34037,7 +34248,7 @@ function saveSettingsToSP(){
       if(aiRaw){
         var aiCfg = JSON.parse(aiRaw) || {};
         data['ai_cfg_shared_v1'] = {
-          provider: aiCfg.provider || 'claude',
+          provider: aiCfg.provider || 'openai',
           model:    aiCfg.model    || '',
           endpoint: aiCfg.endpoint || ''
         };
@@ -35855,6 +36066,149 @@ window.addEventListener('beforeunload', function (e) {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _ueWatch); else _ueWatch();
 })();
 
+/* ───── マウスの「戻る」ボタン・ブラウザの 戻る（v1.9.777。本人「マウスに戻るボタンがありますが、使える様になりますか」）─────
+   前は 履歴を 使って いないので、押しても 何も 起きないか アプリから 出て しまった。
+   1 回 押す ごとに 1 つ 前へ：いちばん 手前の 小窓を 閉じる → 顧客表示から 案件へ → 前に 見て いた タブ・案件（PC）／一覧（スマホ）→ トップ。
+   ・小窓は その 窓の ✕・閉じる・戻る ボタンを 押した のと 同じ（窓ごとの 確かめも そのまま 出る）
+   ・マウスの ボタン（3 番）は mouseup で 受ける。Alt+←・スマホの 戻るは 履歴に 1 つ 積んで popstate で 受ける */
+(function () {
+  if (typeof _PV_HOST !== 'undefined' && _PV_HOST) return;
+  var CLOSE = /^(?:[✕✖×](?:\s*閉じる)?|閉じる|キャンセル|やめる|いいえ|←|←?\s*戻る|← 戻って.*)$/;
+  var OWN_ASK = { 'pdf-view': 1, 'pdf-org': 1 };   // 自分で 確かめを 出す 窓
+  var trail = [], quiet = false, lastBack = 0, dirty = [];
+  function el(id) { return document.getElementById(id); }
+  function shown(e) { return !!(e && e.isConnected && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'); }
+
+  /* いちばん 手前の 小窓・全画面の 窓 */
+  function topLayer() {
+    var best = null, bz = -1;
+    document.querySelectorAll('[style*="fixed"],.cal-ov,.img-viewer,.sp-img-viewer').forEach(function (e) {
+      if (e.id === 'menu-search-results' || !shown(e)) return;
+      var cs = getComputedStyle(e); if (cs.position !== 'fixed') return;
+      var r = e.getBoundingClientRect();
+      if (r.width < 240 || r.height < 200 || r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) return;
+      var z = parseInt(cs.zIndex, 10) || 0;
+      if (z >= bz) { bz = z; best = e; }
+    });
+    return best;
+  }
+  function closeLayer(ov) {
+    if (dirty.indexOf(ov) >= 0 && !OWN_ASK[ov.id]) {
+      if (!confirm('入力の 途中です。この 画面を 閉じますか？')) return;
+    }
+    dirty = dirty.filter(function (x) { return x !== ov; });
+    var b = Array.prototype.find.call(ov.querySelectorAll('button'), function (x) {
+      return CLOSE.test((x.textContent || '').trim()) && !/外す|消す|削除/.test(x.title || '') && shown(x);
+    });
+    if (b) { b.click(); return; }
+    ov.dispatchEvent(new MouseEvent('click', { bubbles: true }));   // ボタンの 無い 拡大表示＝まわりを 押すと 閉じる
+  }
+  /* 小窓の 中で 打ったか（打って いたら 閉じる 前に 確かめる） */
+  document.addEventListener('input', function (e) {
+    if (!e.isTrusted || !e.target.closest || /^(range|search|checkbox|radio|file)$/.test(e.target.type || '')) return;
+    var ov = topLayer();
+    if (ov && ov.contains(e.target) && dirty.indexOf(ov) < 0) dirty.push(ov);
+  }, true);
+
+  /* 見て いた 所（案件・タブ）を 覚える */
+  function note(mode, item, tab) {
+    if (quiet || !item || !item['id']) return;
+    var id = String(item['id']), t = trail[trail.length - 1];
+    if (t && t.mode !== mode) { trail = []; t = null; }
+    if (t && t.id === id && t.tab === tab) { t.item = item; return; }
+    trail.push({ mode: mode, id: id, tab: tab, item: item });
+    if (trail.length > 30) trail.shift();
+  }
+  var _st = showTab, _kt = showKoujiTab, _ct = showCustomerTab, _gm = goToMenu, _hb = handleBackBtn;
+  showTab = function (i, d) { var r = _st.apply(this, arguments); note('noukotsu', d, (i === 3 || i === 4) ? currentTab : i); return r; };
+  showKoujiTab = function (i, d) { var r = _kt.apply(this, arguments); note('kouji', d, i); return r; };
+  showCustomerTab = function (i, d) {
+    var r = _ct.apply(this, arguments);
+    if (window._koujiDetShowCus) return r;
+    if (_inlineCusTab && _inlineCusTabSource) note(_inlineCusTabSource.mode, _inlineCusTabSource.item, i + 10);
+    else note('customer', d, i);
+    return r;
+  };
+  goToMenu = function () { trail = []; return _gm.apply(this, arguments); };
+  handleBackBtn = function () { trail = []; return _hb.apply(this, arguments); };
+
+  function goTab(tab) { var b = document.querySelector('#tabs .tab[data-i="' + tab + '"]'); if (b) b.click(); }
+  function goPlace(p) {
+    var cur = (_inlineCusTab && _inlineCusTabSource) ? _inlineCusTabSource.item : currentItem;
+    if (cur && String(cur['id']) === p.id) { goTab(p.tab); return; }
+    var d = allItems.find(function (x) { return String(x['id']) === p.id; }) || p.item;
+    quiet = true;
+    try {
+      if (p.mode === 'kouji') showKoujiDetailAt(d, p.tab < 10 ? p.tab : 0);
+      else if (p.mode === 'customer') showCustomerDetail(d);
+      else openDetailAt(d, p.tab < 10 ? p.tab : 0);
+    } finally { quiet = false; }
+    if (p.tab >= 10 || (p.mode === 'customer' && p.tab)) goTab(p.tab);
+  }
+  function unsaved() {
+    var it = (_inlineCusTab && _inlineCusTabSource) ? _inlineCusTabSource.item : currentItem;
+    return _reqDirty || [it, currentItem].some(function (x) { return x && _uePending(String(x['id'])).length > 0; });
+  }
+
+  /* 1 つ 前へ。戻る 所が 無ければ false */
+  function stepBack() {
+    var ov = topLayer();
+    if (ov) { closeLayer(ov); return true; }
+    var app = el('app');
+    if (app && !app.classList.contains('hidden')) {
+      var ds = el('det-screen'), sp = !isPC();
+      var inDet = ds && !ds.classList.contains('hidden') && ds.classList.contains('has-content');
+      if (inDet && unsaved() && !confirm('まだ 保存していない 入力が あります。前の 画面へ 戻りますか？')) return true;
+      if (inDet && window._koujiDetShowCus && el('cus-from-kouji-banner')) {
+        var p = trail[trail.length - 1];
+        quiet = true; try { returnToKoujiFromCus(); } finally { quiet = false; }
+        if (p && p.tab) goTab(p.tab);
+        return true;
+      }
+      if (inDet && sp) { trail = []; el('back-btn').click(); return true; }
+      if (inDet && trail.length > 1) { trail.pop(); goPlace(trail[trail.length - 1]); return true; }
+      handleBackBtn();
+      return true;
+    }
+    if (shown(el('menu-temple'))) {
+      var up = Array.prototype.find.call(document.querySelectorAll('#temple-btn-list .temple-menu-btn'), function (x) { return /^← /.test((x.textContent || '').trim()); });
+      if (up) up.click(); else hideTempleMenu();
+      return true;
+    }
+    return false;
+  }
+
+  /* マウスの 戻る ボタン */
+  function isBack(e) { return e.button === 3; }
+  window.addEventListener('mousedown', function (e) { if (isBack(e)) e.preventDefault(); }, true);
+  window.addEventListener('auxclick', function (e) { if (isBack(e)) e.preventDefault(); }, true);
+  window.addEventListener('mouseup', function (e) {
+    if (!isBack(e)) return;
+    e.preventDefault();
+    if (Date.now() - lastBack < 80) return;
+    stepBack(); lastBack = Date.now();
+  }, true);
+
+  /* Alt+←・スマホの 戻る・ブラウザの ←：押された ときに 履歴を 1 つ 積んで おく */
+  function arm() {
+    var s = history.state;
+    if (s && s._bk === 1) return;
+    try {
+      history.replaceState(Object.assign({}, s, { _bk: 0 }), '');
+      history.pushState({ _bk: 1 }, '');
+    } catch (e) {}
+  }
+  document.addEventListener('click', function (e) {
+    if (e.isTrusted) arm();
+    if (dirty.length) setTimeout(function () { dirty = dirty.filter(shown); }, 400);
+  }, true);
+  window.addEventListener('popstate', function (e) {
+    if (!e.state || e.state._bk !== 0) return;
+    if (Date.now() - lastBack < 400) { history.forward(); return; }   // マウスの ボタンで もう 戻った
+    if (stepBack()) history.forward();
+  });
+})();
+
 // SharePointへ編集内容をPATCH保存
 // ===== 添付ファイル → Lists フォルダー同期 =====
 function syncAttachmentsToListsFolder(d, listId, onProgress) {
@@ -36159,7 +36513,7 @@ function showSaveToast(ok, msg) {
        このお知らせは 4 秒で 透明（opacity 0）にするだけで 画面に残るので、消えたあとも 下から 70px の帯の上で
        押したものを 受け止めてしまい、そこにある 入力欄・選択・ボタン（墓石確認タブの現地撮影 など）が 効かなかった。
        お知らせには 押すものが無いので、いつでも 下へ通す。 */
-    el.style.cssText = 'position:fixed;bottom:70px;left:50%;transform:translateX(-50%);z-index:10060;pointer-events:none;' +   /* SMS の 小窓（10050）の うしろに 隠れない ように v1.9.770 */
+    el.style.cssText = 'position:fixed;bottom:70px;left:50%;transform:translateX(-50%);z-index:10060;pointer-events:none;' +   /* SMS の 小窓（10050）の うしろに 隠れない ように v1.9.779 */
       'padding:8px 18px;border-radius:20px;font-size:12px;font-family:inherit;max-width:calc(100vw - 24px);' +
       'box-shadow:0 2px 12px rgba(0,0,0,0.2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 0.3s;';
     document.body.appendChild(el);
@@ -39414,8 +39768,8 @@ function _detKkFill(d){
       if(x) all=all.filter(function(e){ return !e.token || e.token===x.token; });
       all.sort(function(a,b){ return String(a.at).localeCompare(String(b.at)); });
       var s=all.slice(-1)[0], h='';
-      if(s) h+='<div>📱 SMS '+(s.kind==='done'?'受取 ':'')+_kkMDHM(s.at)+_smsMarkTxt(s).replace('・URL を 開いた','・開いた')+'</div>';
-      else if(x) h+='<div style="color:#8a94a6">📱 SMS まだ</div>';
+      if(s) h+='<div>'+_gaichuEsc(_ktViaName(s.via))+' '+(s.kind==='done'?'返信 ':'')+_kkMDHM(s.at)+_smsMarkTxt(s).replace('・URL を 開いた','・開いた')+(s.by?'（'+_gaichuEsc(s.by)+'）':'')+'</div>';
+      else if(x) h+='<div style="color:#8a94a6">✉ 送付 まだ</div>';
       if(x){
         var w = x.status==='answered' ? ('回答 '+({ok:'承諾',ng:'訂正あり',grave_ng:'お墓が違う'}[x.result]||'あり')+' '+_kkMDHM(x.answeredAt)+(x.imported?'・取込済':''))
               : x.status==='expired' ? '期限切れ'
@@ -40194,18 +40548,21 @@ function handleDropKouji(event, itemId) {
 }
 
 function _pasteKoujiFromClipboard(btn, itemId) {
+  if (_clipPasteToSp('kouji-attach-area-' + itemId)) return;
   _pasteClipboardToUpload(function(files) {
     uploadKoujiAttachments(itemId, { files: files, value: '' });
   }, btn);
 }
 
 function _pasteNokFromClipboard(btn, itemId) {
+  if (_clipPasteToSp('attach-area-' + itemId)) return;
   _pasteClipboardToUpload(function(files) {
     uploadNokAttachments(itemId, { files: files, value: '' });
   }, btn);
 }
 
 function _pasteCustFromClipboard(btn, itemId) {
+  if (_clipPasteToSp('cust-attach-area-' + itemId)) return;
   _pasteClipboardToUpload(function(files) {
     uploadCustAttachments(itemId, { files: files, value: '' });
   }, btn);
@@ -40769,15 +41126,23 @@ function openImageViewer(imgs, startIdx) {
             </div>
           </div>
           <!-- 彫刻校正：① 拓本受取（進み具合 FileJson の s1 に入る） -->
-          <div id="ni-wrap-cho-rub" style="display:none">
+          <div id="ni-wrap-cho-rub" style="display:none;grid-column:1">
             <label class="ni-lbl">拓本受取</label>
             <div class="ni-date-wrap">
               <input id="ni-cho-rub" class="ni-inp" type="date">
               <button class="ni-today" onclick="document.getElementById('ni-cho-rub').value=todayStr()">今日</button>
             </div>
           </div>
+          <!-- 彫刻校正：② 内容受取（進み具合 FileJson の s2 に入る。v1.9.771） -->
+          <div id="ni-wrap-cho-nai" style="display:none">
+            <label class="ni-lbl">内容受取</label>
+            <div class="ni-date-wrap">
+              <input id="ni-cho-nai" class="ni-inp" type="date">
+              <button class="ni-today" onclick="document.getElementById('ni-cho-nai').value=todayStr()">今日</button>
+            </div>
+          </div>
           <!-- 彫刻校正：拓本のファイル（v1.9.509）。登録のあと フォルダーを作って そのトップに「日付_拓本」で上げる -->
-          <div class="ni-full" id="ni-wrap-cho-rubfile" style="display:none">
+          <div id="ni-wrap-cho-rubfile" style="display:none">
             <label class="ni-lbl">拓本のファイル</label>
             <input type="file" id="ni-cho-rubfile" multiple style="display:none" onchange="niRubFiles(this)">
             <!-- データタブの［📋 拓本データ］と 同じ形：タップで選ぶ／ドラッグで 落とす（v1.9.512） -->
@@ -40786,9 +41151,20 @@ function openImageViewer(imgs, startIdx) {
               <div style="font-size:12.5px;font-weight:700;line-height:1.3">📋 拓本データ</div>
               <div style="font-size:10px;color:#7a8aa0">📎 タップで登録・ドラッグでも可<br>（フォルダートップ）</div>
             </div>
-            <div id="ni-cho-rubfile-list" style="font-size:12px;color:#555;margin-top:4px">（まだ選んでいません）</div>
-            <div style="font-size:10.5px;color:#888;margin-top:3px">登録のときに 案件のフォルダーを作り、そのトップに 保存します（データタブの［📋 拓本データ］と同じ所）</div>
+            <div id="ni-cho-rubfile-list" style="font-size:12px;color:#555;margin-top:4px;overflow-wrap:anywhere">（まだ選んでいません）</div>
           </div>
+          <!-- 彫刻校正：内容受取のファイル（v1.9.771）。登録のあと「提出資料」に「日付_彫刻原稿」で上げる（データタブの［📝 内容受取］と同じ） -->
+          <div id="ni-wrap-cho-naifile" style="display:none">
+            <label class="ni-lbl">内容受取のファイル</label>
+            <input type="file" id="ni-cho-naifile" multiple style="display:none" onchange="niNaiFiles(this)">
+            <div id="ni-cho-naidrop" ondragover="event.preventDefault();this.style.background='#dbeafe'" ondragleave="this.style.background='#eef4fb'" ondrop="niNaiDrop(event)" onclick="document.getElementById('ni-cho-naifile').click()"
+              style="border:2px dashed #8fb0d8;border-radius:10px;background:#eef4fb;padding:10px 6px;text-align:center;color:#2a5a8a;cursor:pointer;display:flex;flex-direction:column;justify-content:center;gap:3px">
+              <div style="font-size:12.5px;font-weight:700;line-height:1.3">📝 内容受取</div>
+              <div style="font-size:10px;color:#7a8aa0">📎 タップで登録・ドラッグでも可<br>（提出資料）</div>
+            </div>
+            <div id="ni-cho-naifile-list" style="font-size:12px;color:#555;margin-top:4px;overflow-wrap:anywhere">（まだ選んでいません）</div>
+          </div>
+          <div class="ni-full" id="ni-wrap-cho-filenote" style="display:none;font-size:10.5px;color:#888">登録のときに 案件のフォルダーを作って 保存します（データタブの［📋 拓本データ］［📝 内容受取］と同じ所）</div>
           <div id="ni-wrap-sculptor">
             <label class="ni-lbl">彫刻者名（SculptureName）</label>
             <input id="ni-sculptor" class="ni-inp" type="text" placeholder="彫刻者名">
@@ -41202,7 +41578,7 @@ function openImageViewer(imgs, startIdx) {
 
     <!-- AI設定 -->
     <div style="background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,0.07);margin-bottom:14px">
-      <div style="font-size:13px;font-weight:700;color:#4a2a7a;margin-bottom:10px">🤖 AI設定</div>
+      <div style="font-size:13px;font-weight:700;color:#4a2a7a;margin-bottom:10px">🤖 AI設定（社内の AI）</div>
       <div style="background:#eef5ff;border:1px solid #b8d4f5;border-radius:6px;padding:7px 10px;font-size:11px;color:#1a3a6a;line-height:1.6;margin-bottom:10px">
         ℹ️ <b>保存先について:</b><br>
         ・<b>プロバイダー / モデル / エンドポイント</b> → SharePoint共有（全社員に自動配布）<br>
@@ -41213,7 +41589,6 @@ function openImageViewer(imgs, startIdx) {
           <label style="font-size:12px;color:#555;min-width:80px">プロバイダー</label>
           <select id="ai-provider" onchange="_aiToggleEndpoint()" style="font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
             <option value="openai">ローカルLLM（Ollama・別PC/GPU）</option>
-            <option value="claude">Claude API（クラウド・要APIキー）</option>
             <option value="anythingllm">AnythingLLM（社内RAG・同期型）</option>
             <option value="dify">Dify（社内アプリ連携）</option>
           </select>
@@ -41221,11 +41596,11 @@ function openImageViewer(imgs, startIdx) {
         <div id="ai-prov-hint" style="background:#f3eefb;border:1px solid #d6c5ef;border-radius:6px;padding:7px 10px;font-size:11px;color:#4a2a7a;line-height:1.6"></div>
         <div id="ai-apikey-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <label style="font-size:12px;color:#555;min-width:80px">APIキー <span style="font-size:10px;color:#888;font-weight:normal">(端末のみ)</span></label>
-          <input id="ai-apikey" type="password" placeholder="sk-ant-..." style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
+          <input id="ai-apikey" type="password" placeholder="" style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
         </div>
         <div id="ai-model-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <label style="font-size:12px;color:#555;min-width:80px">モデル</label>
-          <input id="ai-model" list="ai-model-list" placeholder="claude-sonnet-4-6" style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
+          <input id="ai-model" list="ai-model-list" placeholder="gemma4:12b" style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
           <datalist id="ai-model-list"></datalist>
         </div>
         <div id="ai-endpoint-row" style="display:none;flex-direction:column;gap:6px">
@@ -41260,6 +41635,27 @@ function openImageViewer(imgs, startIdx) {
         </div>
         <pre id="ai-test-result" style="display:none;font-size:12px;font-family:inherit;background:#f5f5f5;border-radius:6px;padding:8px 12px;margin:0;white-space:pre-wrap;word-break:break-all"></pre>
       </div>
+    </div>
+
+    <!-- Claude（v1.9.776：撤去と設計だけ。社内の AI の設定とは別に登録する） -->
+    <div style="background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,0.07);margin-bottom:14px">
+      <div style="font-size:13px;font-weight:700;color:#4a2a7a;margin-bottom:10px">☁️ Claude（撤去・設計だけで使う）</div>
+      <div style="background:#eef5ff;border:1px solid #b8d4f5;border-radius:6px;padding:7px 10px;font-size:11px;color:#1a3a6a;line-height:1.6;margin-bottom:10px">
+        ・使うのは <b>撤去の体積（🧪 テスト）の［Opus］</b>だけです。設計の AI も、できたらここのキーを使います。<br>
+        ・AIチャット・メールや FAX の読み取り・文章作りでは使いません（上の社内の AI のまま）。<br>
+        ・キーは<b>この端末だけ</b>に保存します。ほかの人には配られません。
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <label style="font-size:12px;color:#555;min-width:80px">APIキー</label>
+        <input id="claude-key" type="password" autocomplete="off" placeholder="sk-ant-..." style="flex:1;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #ccc;border-radius:6px;font-family:inherit">
+        <span id="claude-key-st" style="font-size:12px"></span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button onclick="saveClaudeKey()" style="padding:8px 18px;background:#4a2a7a;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit">💾 キーを保存</button>
+        <button id="claude-test-btn" onclick="testClaudeKey()" style="padding:8px 18px;background:#1a5a7a;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-family:inherit">🔌 接続テスト</button>
+        <button id="claude-del-btn" onclick="delClaudeKey()" style="padding:8px 14px;background:#f0f0f0;color:#555;border:none;border-radius:8px;cursor:pointer;font-size:12px;font-family:inherit">キーを消す</button>
+      </div>
+      <pre id="claude-msg" style="display:none;font-size:12px;font-family:inherit;background:#f5f5f5;border-radius:6px;padding:8px 12px;margin:8px 0 0;white-space:pre-wrap;word-break:break-all"></pre>
     </div>
 
     <!-- 声の言葉帳（v1.9.460） -->

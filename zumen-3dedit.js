@@ -72,8 +72,8 @@ export function create(ctx){
     st.undo.push(prevU); st.redo = []; st.pick = null;
     ctx.refreshM(); build(); ctx.onChange(); panel(); if (label) ctx.prompt(label); return true;
   }
-  function undo(){ if (kb && kb.on()) { kb.no(); return; } if (!st.undo.length) return; st.redo.push(snapU()); restU(st.undo.pop()); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); ctx.prompt('元に 戻しました'); }
-  function redo(){ if (!st.redo.length || kb && kb.on()) return; st.undo.push(snapU()); restU(st.redo.pop()); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); }
+  function undo(){ if (kb && kb.on()) { kb.no(); return; } if (!st.undo.length) return; var u0 = st.undo.pop(), r0 = snapU(); if (u0.pt) { r0.pt = u0.pt; kb.patch(u0.pt, -1); } st.redo.push(r0); restU(u0); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); ctx.prompt('元に 戻しました'); }
+  function redo(){ if (!st.redo.length || kb && kb.on()) return; var u0 = st.redo.pop(), r0 = snapU(); if (u0.pt) { r0.pt = u0.pt; kb.patch(u0.pt, 1); } st.undo.push(r0); restU(u0); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); }
 
   // ── 選ぶ（面・辺） ──
   var ray = new THREE.Raycaster();
@@ -760,6 +760,6 @@ export function create(ctx){
   var kb = KB.create({ ctx:ctx, st:st, dom:dom, over:over, view:view, ops:ops, info:info, build:build, panel:panel, tryBuild:tryBuild, snapU:snapU, restU:restU, pickFace:pickFace, pickEdge:pickEdge, edges:edges, fat:fat, faceHi:faceHi, lineOf:lineOf, faceIt:faceIt, faceName:faceName, plFrame:plFrame, ev:ev, label:label, delFace:delFace, skSync:skSync, drawSel:drawSel, end:end, swap:swap, texts:function(ps){ if (ps.length && ctx.texts) ctx.texts(ps); } });
   build(); panel(); ctx.prompt('3D：左の［押し出し］［✎ スケッチ］［R］［面取り］［鏡像］か、E（Q）・SK・F・CHA・MI を 打って Enter');
   return { delFace:delFace, start:start, key:key, panel:panel, resize:function(){ V.resize(); }, refit:function(){ V.refit(); }, rebuild:build, busy:function(){ return !!st.cmd; },
-    dispose:function(){ tlClose(); V.dispose(); if (eyeB.parentNode) eyeB.remove(); }, cancel:function(){ end(); }, swap:swap, holeText:holeText, endMove:KB.endMove, kbDrop:function(){ kb.drop(); },
+    dispose:function(){ tlClose(); V.dispose(); if (eyeB.parentNode) eyeB.remove(); }, cancel:function(){ end(); }, swap:swap, holeText:holeText, endMove:KB.endMove, kbDrop:function(){ kb.drop(); }, kbOver:function(c){ kb.over(c); }, kbOpen:function(){ kb.open(); },
     dbg:{ kb:kb, cam:cam, dom:dom, edges:function(){ return edges(); }, ops:ops, info:info, st:st, setAt:setAt, put1:put1, apply:apply, regsOf:regsOf, xFromSk:xFromSk, xOk:xOk, scr:function(p){ return scr(p, info()); }, end:end, pickK:function(k){ var I = info(); st.pick = { fg:I.fg[k], tri:{ normal:new THREE.Vector3(0, 1, 0) }, pt:new THREE.Vector3() }; drawSel(); } } };   // ためしの 道具（画面の テスト 用）
 }

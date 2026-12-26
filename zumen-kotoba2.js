@@ -4,7 +4,7 @@
 //   図だけの 直し（離す・字・消す）は 図（D）を じかに 直し、直した 所を 覚える（PT＝[{ k, id, a:前, b:後 }]）→［やめる］・Ctrl+Z で 戻す
 // D・V・cv・dimGeom などは zumen.html の もの。K＝zumen-3dedit.js が 渡す もの、B＝zumen-kotoba.js の 中の 仕事
 export function create2(K, B){
-  var ctx = K.ctx, DI = null, NMV = { front:'正面図', side:'右側面図', top:'平面図', back:'背面図', left:'左側面図', bottom:'下面図' }, EPS = 0.7;
+  var ctx = K.ctx, DI = null, BENT = {}, NMV = { front:'正面図', side:'右側面図', top:'平面図', back:'背面図', left:'左側面図', bottom:'下面図' }, EPS = 0.7;
   var r1 = function(x){ return Math.round(x * 10) / 10; }, ENDN = [['左の端', '右の端'], ['前の端', '後ろの端'], ['下の端', '上の端']], AXN = ['左右', '前後', '上下'];
   function has(){ return typeof D !== 'undefined' && document.body.classList.contains('d3s') && PD && PD.mod && PD.mod.camOf; }
   function views(){ var o = {}; D.ents.forEach(function(e){ if (e.pv && SK_HV[e.pv] && !e.iso) o[e.pv] = 1; }); return Object.keys(o); }
@@ -20,18 +20,61 @@ export function create2(K, B){
     if (L.length) return { k:'fig', w:'c', L:L.map(ref), nm:L.map(function(x){ return x.nm; }).join('と') + 'のまん中' };
     L = g.S.filter(function(s){ return s.box && one(s) && inPlane(s, i) && near(mid(s, i), c); }); L = pick(L, function(s){ return [0, 1, 2].map(function(j){ return mid(s, j); }); });
     if (L.length) return { k:'step', w:'c', L:L.map(function(s){ return s.i; }), nm:L.map(function(s){ return s.nm; }).join('と') + 'のまん中' };
+    var pf = profEnd(v, m, i, c, q); if (pf && pf.on) return pf;   // 外形の 角の ちょうど 上に ある 端は 外形
     for (var w = 0; w < 2; w++) { L = g.G.filter(function(x){ return near(x.box[w][i], c) && !near(x.box[w][i], g.B[w][i]); }); if (L.length) { L = L.slice(0, 1).concat(L.slice(1).filter(function(x){ return x.f === L[0].f && x.a === L[0].a; })); return { k:'fig', w:w, L:L.map(ref), nm:L.map(function(x){ return x.nm; }).join('と') + 'の' + ENDN[i][w].replace('の端', '') + 'のふち' }; } }
     L = g.S.filter(function(s){ if (s.op.t !== 'pp' || s.op.off || s.op.bad || s.op.d === 'thru') return false; var F = K.plFrame(s.op.pl); return Math.abs(F.n[i]) > 0.99 && near(F.o[i] + F.n[i] * K.ev(s.op.d), c); }); if (L.length) return { k:'pp', L:[L[0].i], nm:L[0].nm + 'の面' };
     for (w = 0; w < 2; w++) { L = g.S.filter(function(s){ return s.box && one(s) && near(s.box[w][i], c); }); if (L.length) return { k:'step', w:w, L:[L[0].i], nm:L[0].nm + 'のふち' }; }
+    if (pf) return pf;
     L = g.F.filter(function(f){ return f.flat && Math.abs(f.n[i]) > 0.999 && near(f.at[i], c) && !B.stepOf(f); }); if (L.length) return { k:'face', L:L.map(function(f){ return { n:f.n.slice(), at:f.at.slice() }; }), nm:L.map(function(f){ return f.nm; }).slice(0, 2).join('と') };
     return null; }
+  // 外形（正面図・側面図の 線＝views.front.out・side.out）の 段・曲線の 角。f＝どの 外形・q＝点の 何番目の 数か・L＝同じ 所の 点の 番号
+  var PAX = { front:[0, 2], side:[1, 2], top:[0, 1] }, SEE = { front:['front'], back:['front'], side:['side'], left:['side'], top:['top', 'front', 'side'], bottom:['top', 'front', 'side'] };
+  function outs(){ var m = ctx.getM(), s = m.BZ.scaleViews(K.view(), m.W, m.D, m.H), o = {}; ['front', 'side', 'top'].forEach(function(f){ if (s[f] && s[f].out) o[f] = s[f].out; }); return o; }
+  function profEnd(v, m, i, c, q){ var O = outs(), r = null, S = ctx.getM(), j, cj = null; if (K.view().lathe) return null;
+    SEE[v].forEach(function(f){ var P = O[f], a = PAX[f].indexOf(i), b = 1 - a; if (r || !P || a < 0) return; var dv = Math.min.apply(null, P.map(function(p){ return Math.abs(p[a] - c); })); if (dv > 0.3) return; var c1 = P.filter(function(p){ return Math.abs(Math.abs(p[a] - c) - dv) < 1e-9; })[0][a];
+      j = PAX[f][b]; ['x', 'y'].forEach(function(k){ var u = m.cam[k][j]; if (Math.abs(u) > 0.99) cj = (q[k] - m.to([0, 0, 0])[k]) / u; });
+      var N = P.map(function(p, n){ return n; }).filter(function(n){ return Math.abs(P[n][a] - c1) < 0.05; }), near = cj == null || i === 2 ? N[0] : N.slice().sort(function(x, y){ return Math.abs(P[x][b] - cj) - Math.abs(P[y][b] - cj); })[0];
+      r = { k:'prof', f:f, a:a, L:run(P, near, a), nm:i === 2 ? '下から' + r1(c1) + 'の段' : ENDN[i][c1 < (i ? S.D / 2 : 0) ? 0 : 1].replace('の端', '') + '側の' + (P[near][1] < 0.05 ? '下の角' : P[near][1] > S.H - 0.05 ? '上の角' : '角（下から' + r1(P[near][1]) + '）'), on:cj != null && Math.abs(P[near][b] - cj) < 1 }; if (f === 'top') r.nm = '平面の' + ENDN[i][c1 < (i ? S.D / 2 : 0) ? 0 : 1].replace('の端', '') + '側の角'; });
+    return r; }
+  // n の 点と 続けて 同じ 数の 点
+  function run(P, n, a){ var N = P.length, L = [n], k; for (k = 1; k < N && Math.abs(P[(n + k) % N][a] - P[n][a]) < 0.05; k++) L.push((n + k) % N); for (k = 1; k < N && L.length < N && Math.abs(P[(n - k + N) % N][a] - P[n][a]) < 0.05; k++) L.unshift((n - k + N) % N); return L; }
+  // 左右（前後）の 反対側に 同じ 形の 角が あれば その 点の 番号
+  function mirror(P, L, a, S){ var R = []; return L.every(function(n){ var c = (a.i === 0 ? 0 : S.D) - P[n][a.a], b = 1 - a.a, k = -1; P.forEach(function(p, x){ if (Math.abs(p[a.a] - c) < 0.1 && Math.abs(p[b] - P[n][b]) < 0.1) k = x; }); if (k < 0) return false; R.push(k); return true; }) && !R.some(function(n){ return L.indexOf(n) >= 0; }) ? R : null; }
+  // 角を s だけ 動かす：高さは 正面と 側面の 同じ 高さの 点を ぜんぶ、横は その 角と 反対側。となりの 角までの 曲線は 伸び縮みで つなぐ
+  function profMove(e, i, s){ var bent = false; B.step(function(u){ B.rebase(); var V = K.view(), S = ctx.getM(), J = [], c0 = V[e.f].out[e.L[0]][e.a], RD = function(x){ return Math.round(x * 1000) / 1000; }, kn = [];
+      DI && DI.L.forEach(function(x){ if (x.ax === i && x.e) x.e.forEach(function(q){ if (q && q.k === 'prof') { q.L.forEach(function(n){ var p = V[q.f].out[n]; if (p) kn.push([p[q.a], p[1 - q.a], q.f]); }); } }); });
+      if (i === 2) ['front', 'side'].forEach(function(f){ var P = V[f] && V[f].out; if (!P) return; var done = {}; P.forEach(function(p, n){ if (Math.abs(p[1] - c0) > 0.05 || done[n]) return; var L = run(P, n, 1); L.forEach(function(k){ done[k] = 1; }); J.push({ P:P, a:1, L:L, s:s }); }); });
+      else { var P0 = V[e.f].out, M2 = mirror(P0, e.L, { a:e.a, i:i }, S); J.push({ P:P0, a:e.a, L:e.L, s:s }); if (M2) J.push({ P:P0, a:e.a, L:run(P0, M2[0], e.a), s:-s }); }
+      J.forEach(function(q){ q.O = q.P.map(function(p){ return p.slice(); }); }); var hi = i === 0 ? S.W / 2 : i === 1 ? S.D : S.H, lo = i === 0 ? -hi : 0;
+      J.forEach(function(q){ var O = q.O, N = O.length, a = q.a, c = O[q.L[0]][a], z = c + q.s, set = {}; q.L.forEach(function(n){ set[n] = 1; }); if (z < lo - 0.01 || z > hi + 0.01) throw new Error('石の 外に 出ます');
+        var knot = function(n){ var A = O[(n - 1 + N) % N], p = O[n], C = O[(n + 1) % N], t = Math.abs(Math.atan2((p[0] - A[0]) * (C[1] - p[1]) - (p[1] - A[1]) * (C[0] - p[0]), (p[0] - A[0]) * (C[0] - p[0]) + (p[1] - A[1]) * (C[1] - p[1]))); return t > 0.6 || (p[a] - A[a]) * (C[a] - p[a]) <= 1e-9 || kn.some(function(k){ if (i === 2) return Math.abs(k[0] - p[a]) < 0.05; return k[2] === e.f && Math.abs(k[1] - p[1 - a]) < 0.05 && (Math.abs(k[0] - p[a]) < 0.05 || Math.abs((i ? S.D : 0) - k[0] - p[a]) < 0.05); }); };
+        [1, -1].forEach(function(d){ var n = d > 0 ? q.L[q.L.length - 1] : q.L[0], Q = [], k; n = (n + d + N) % N; while (!knot(n) && Q.length < N && !set[n]) { Q.push(n); n = (n + d + N) % N; } k = O[n][a];
+          if (!set[n] && Math.abs(c - k) > 0.05 && (z - k) * (c - k) < 0.01) throw new Error('となりの 段を 越えます（そこまで ' + r1(Math.abs(c - k)) + ' mm）');
+          Q.forEach(function(x){ if (Math.abs(c - k) > 0.05) q.P[x][a] = RD(k + (O[x][a] - k) * (z - k) / (c - k)); }); }); });
+      J.forEach(function(q){ q.L.forEach(function(n){ q.P[n][q.a] = RD(q.O[n][q.a] + q.s); }); });
+      J.map(function(q){ return q.P; }).filter(function(P, n, L){ return L.indexOf(P) === n; }).forEach(function(P){ var n = arcs(J.filter(function(q){ return q.P === P; })[0].O, P, S.W / 2); if (V.bow && V.bow.arch > 0 && V.front.out === P && n.some(function(k){ return Math.abs(k[0] - V.bow.arch) < 0.7; })) V.bow.arch = RD(n.filter(function(k){ return Math.abs(k[0] - V.bow.arch) < 0.7; })[0][1]); });   // 天端の 弓形（bow.arch＝左右の 端で 下がる mm）も 合わせる
+      J.forEach(function(q){ if (cross(q.P) && !cross(q.O)) throw new Error('外形の 線が 重なります'); });
+      bent = J.some(function(q){ return q.P.some(function(p, n){ return !J.some(function(k){ return k.P === q.P && k.L.indexOf(n) >= 0; }) && Math.hypot(p[0] - q.O[n][0], p[1] - q.O[n][1]) > 0.05; }); });
+      if (i === 2) { var h = function(y){ return Math.abs(y - c0) < 0.05 ? RD(y + s) : y; }; if (V.kobako) { V.kobako.y0 = h(V.kobako.y0); V.kobako.y1 = h(V.kobako.y1); } ((V.top || {}).cuts || []).forEach(function(k){ k.y0 = h(k.y0); k.y1 = h(k.y1); }); }
+      V.rev = (V.rev || 0) + 1; B.refit(u); });
+    var c1 = co(e, i); if (!B.geo().FA.some(function(f){ return Math.abs(f.b[0][i] - c1) < 0.3 || Math.abs(f.b[1][i] - c1) < 0.3; })) throw new Error('3D の 形が その 数に なりません'); return bent; }
+  // 角から 角まで が 1 つの 円弧だった 所（弓形の 上など）は、直した あとも 1 つの 円弧に（伸び縮みの ままだと だ円に なり 3D の 面が 分かれる）
+  function circ(a, b, c){ var d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1])); if (Math.abs(d) < 1e-6) return null; var q = function(p){ return p[0] * p[0] + p[1] * p[1]; }, x = (q(a) * (b[1] - c[1]) + q(b) * (c[1] - a[1]) + q(c) * (a[1] - b[1])) / d, y = (q(a) * (c[0] - b[0]) + q(b) * (a[0] - c[0]) + q(c) * (b[0] - a[0])) / d; return { x:x, y:y, r:Math.hypot(a[0] - x, a[1] - y) }; }
+  function arcs(O, P, hw){ var N = O.length, cn = [], A0 = [], sg = function(c){ return c.r > hw ? c.r - Math.sqrt(c.r * c.r - hw * hw) : -1; }; O.forEach(function(p, n){ var A = O[(n - 1 + N) % N], C = O[(n + 1) % N], t = Math.atan2((p[0] - A[0]) * (C[1] - p[1]) - (p[1] - A[1]) * (C[0] - p[0]), (p[0] - A[0]) * (C[0] - p[0]) + (p[1] - A[1]) * (C[1] - p[1])), l0 = Math.hypot(p[0] - A[0], p[1] - A[1]), l1 = Math.hypot(C[0] - p[0], C[1] - p[1]); if (Math.abs(t) > 0.3 || t < -0.005 || Math.max(l0, l1) > Math.min(l0, l1) * 2.5) cn.push(n); });
+    cn.forEach(function(a, w){ var b = cn[(w + 1) % cn.length], m = (b - a + N) % N, R = [], k; if (m < 4 || Math.abs(O[a][0] - O[b][0]) > 0.1 && Math.abs(O[a][1] - O[b][1]) > 0.1) return; for (k = 0; k <= m; k++) R.push((a + k) % N); if (R.every(function(n){ return Math.hypot(O[n][0] - P[n][0], O[n][1] - P[n][1]) < 1e-6; })) return; var h = R[Math.round(m / 2)], z = R[m], c0 = circ(O[a], O[h], O[z]); if (!c0 || R.some(function(n){ return Math.abs(Math.hypot(O[n][0] - c0.x, O[n][1] - c0.y) - c0.r) > 0.1; })) return; var c1 = circ(P[a], P[h], P[z]); if (!c1) return; A0.push([sg(c0), sg(c1)]);
+      var an = function(c, p, t0){ var t = Math.atan2(p[1] - c.y, p[0] - c.x) - t0; while (t > Math.PI) t -= 2 * Math.PI; while (t < -Math.PI) t += 2 * Math.PI; return t; }, u0 = Math.atan2(O[h][1] - c0.y, O[h][0] - c0.x), u1 = Math.atan2(P[h][1] - c1.y, P[h][0] - c1.x), k0 = [an(c0, O[a], u0), an(c0, O[z], u0)], k1 = [an(c1, P[a], u1), an(c1, P[z], u1)];
+      R.slice(1, -1).forEach(function(n){ if (n === h) return; var t = an(c0, O[n], u0), j = R.indexOf(n) < R.indexOf(h) ? 0 : 1, f = u1 + t / k0[j] * k1[j]; P[n][0] = Math.round((c1.x + c1.r * Math.cos(f)) * 1000) / 1000; P[n][1] = Math.round((c1.y + c1.r * Math.sin(f)) * 1000) / 1000; }); }); return A0; }
+  function cross(P){ var N = P.length, o = function(a, b, c){ return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }; for (var i = 0; i < N; i++) for (var j = i + 2; j < N; j++) { if (!i && j === N - 1) continue; var a = P[i], b = P[i + 1], c = P[j], d = P[(j + 1) % N]; if (o(a, b, c) * o(a, b, d) < -1e-6 && o(c, d, a) * o(c, d, b) < -1e-6) return true; } return false; }
+  // 両端が 左右（前後）の 反対どうし（例 224）
+  function pair(E, i){ var S = ctx.getM(), P, m; if (i === 2 || E[0].k !== 'prof' || E[1].k !== 'prof' || E[0].f !== E[1].f) return false; P = outs()[E[0].f]; m = mirror(P, E[1].L, { a:E[1].a, i:i }, S); return !!m && Math.abs(P[E[0].L[0]][E[0].a] - P[m[0]][E[0].a]) < 0.1; }
+  function sym(e, i){ if (e.k !== 'prof' || i === 2) return ''; return mirror(outs()[e.f], e.L, { a:e.a, i:i }, ctx.getM()) ? i ? '（前後とも）' : '（左右とも）' : ''; }
   function ref(x){ return { f:x.f, a:x.a, j:x.j }; }
   function one(s){ return (s.op.t === 'cut' || s.op.t === 'ext') && s.op.sk && s.op.sk.length === 1 && s.op.sk[0].c && !s.op.skRef && !s.op.rg; }
   function inPlane(s, i){ return Math.abs(K.plFrame(s.op.pl).n[i]) < 0.5; }
   function mid(s, j){ return (s.box[0][j] + s.box[1][j]) / 2; }
   function figNow(r){ return B.geo().G.filter(function(x){ return x.f === r.f && x.a === r.a && x.j === r.j; })[0]; }
   function faceOf(o, i){ var b = null, bd = 60; B.geo().F.forEach(function(f){ if (!f.flat || f.n[0] * o.n[0] + f.n[1] * o.n[1] + f.n[2] * o.n[2] < 0.999) return; var d = Math.hypot.apply(null, [0, 1, 2].filter(function(j){ return j !== i; }).map(function(j){ return f.at[j] - o.at[j]; })); d += Math.abs(f.at[i] - o.at[i]) * 0.2; if (d < bd) { bd = d; b = f; } }); return b; }
-  function co(e, i){ var g = B.geo(), x; if (!e || !g) return null; if (e.k === 'out') return g.B[e.w][i]; if (e.k === 'fig') { x = figNow(e.L[0]); return x ? e.w === 'c' ? x.at[i] : x.box[e.w][i] : null; }
+  function co(e, i){ var g = B.geo(), x; if (!e || !g) return null; if (e.k === 'prof') { x = outs()[e.f]; return x && x[e.L[0]] ? x[e.L[0]][e.a] : null; } if (e.k === 'out') return g.B[e.w][i]; if (e.k === 'fig') { x = figNow(e.L[0]); return x ? e.w === 'c' ? x.at[i] : x.box[e.w][i] : null; }
     if (e.k === 'step') { x = g.S[e.L[0]]; return x && x.box ? e.w === 'c' ? mid(x, i) : x.box[e.w][i] : null; } if (e.k === 'pp') { x = g.S[e.L[0]]; if (!x || x.op.t !== 'pp') return null; var F = K.plFrame(x.op.pl); return F.o[i] + F.n[i] * K.ev(x.op.d); } x = faceOf(e.L[0], i); return x ? x.at[i] : null; }
 
   // ── 一覧 ── d＝寸法・t＝文字・l＝線（試しの 前の 図で 作って 覚える）
@@ -71,20 +114,24 @@ export function create2(K, B){
 
   // ── 直す ──
   // 寸法の 数 → 形：動かす 端（a＝小さい 側・b＝大きい 側）を 決めて、その 端の 物を 動かす
-  function dim(o, x, v, rows){ var u = K.snapU(), e0 = JSON.stringify(x.e || null); try { dim1(o, x, v, rows); } catch (e) { K.restU(u, 1); B.stale(); x.e = JSON.parse(e0); throw e; } }
+  function dim(o, x, v, rows){ var u = K.snapU(), e0 = JSON.stringify(x.e || null); BENT = {}; try { dim1(o, x, v, rows); } catch (e) { K.restU(u, 1); B.stale(); x.e = JSON.parse(e0); throw e; } }
+  // 曲線の 形が 変わった 図に R の 寸法が あれば 知らせる（R の 数は 図の 寸法で、形から 出て いない）
+  function rNote(rows){ Object.keys(BENT).forEach(function(f){ info().L.forEach(function(x){ if (x.d && x.d.mode === 'rad' && !x.hole && !x.iso && (x.v === f) && !rows.some(function(r){ return r[0] === x.nm; })) rows.push([x.nm, '曲線が変わります。数を見直してください', '', '']); }); }); BENT = {}; }
   function dim1(o, x, v, rows){ if (!x.d) throw new Error('寸法では ありません'); if (x.d.rev) throw new Error('改訂の 寸法は 言葉では 直せません');
     if (x.hole) { var f = o.field === 'depth' ? 'depth' : x.d.mode === 'rad' ? 'r' : 'dia', t = B.byId(x.hole.id); if (!t) throw new Error('穴が 見つからない'); var q = { field:f, mode:o.mode, thru:o.thru, value:o.value }; if (x.hole.k === 'g') B.figSet(q, t, v, rows); else B.stepSet(q, t, v, rows); return; }
     if (!x.e) throw new Error(x.iso ? '立体の 絵の この 寸法は 直せません。正面図などの 寸法を 指して ください' : 'この 寸法は 言葉では 直せません（斜めの 寸法など）'); if (!x.e[0] || !x.e[1]) throw new Error('この 寸法が 形の どこを 測って いるか 分かりません（' + (x.e[0] || x.e[1] || { nm:'両端' }).nm + (x.e[0] || x.e[1] ? ' の 反対側' : '') + '）');
     var i = x.ax, cur = r1(now(x)), z = Math.round((o.mode === 'by' ? cur + v : v) * 100) / 100, dl = z - now(x); if (!(z > 0)) throw new Error('数が 0 以下に なります'); if (Math.abs(dl) < 0.01) throw new Error('もう ' + z + ' です');
-    var E = x.e, w = o.field === 'a' ? 0 : o.field === 'b' ? 1 : null, out = E.map(function(e){ return e.k === 'out'; }); if (out[0] && out[1]) { var m = ctx.getM(); B.size(i, [m.W, m.D, m.H][i] + dl); }
+    var E = x.e, pr = pair(E, i), nm0 = null, w = o.field === 'a' ? 0 : o.field === 'b' ? 1 : null, out = E.map(function(e){ return e.k === 'out'; }); if (out[0] && out[1]) { var m = ctx.getM(); B.size(i, [m.W, m.D, m.H][i] + dl); }
+    else if (pr) { w = 1; move(E[1], i, dl / 2); }
     else { if (w == null) { if (out[0]) w = 1; else if (out[1]) w = 0; else throw new Error('どちらを 動かすか 言って ください（' + E[0].nm + '／' + E[1].nm + '）'); } if (out[w]) throw new Error('外の 端では なく ' + E[1 - w].nm + 'を 動かす 寸法です。石の 大きさを 変える ときは その 寸法を 指して ください');
-      move(E[w], i, w ? dl : -dl); }
+      nm0 = sym(E[w], i); move(E[w], i, w ? dl : -dl); }
     var a1 = now(x); if (a1 == null || Math.abs(a1 - z) > 0.3) throw new Error('言われた 数に なりません（' + (a1 == null ? '端が 無く なる' : r1(a1) + ' に なる') + '）');
-    rows.push([x.nm, out[0] && out[1] ? '大きさ' : E[w].nm.replace('のまん中', '').replace(/(上|右|左|正)の?面の/g, '') + 'を動かす', cur, r1(z)]); }
+    rows.push([x.nm, out[0] && out[1] ? '大きさ' : pr ? (i ? '前後' : '左右') + 'の角を同じだけ動かす' : E[w].nm.replace('のまん中', '').replace(/(上|右|左|正)の?面の/g, '') + 'を動かす' + (nm0 || ''), cur, r1(z)]); rNote(rows); }
   function dirOf(i, s){ return [['left', 'right'], ['front', 'back'], ['down', 'up']][i][s > 0 ? 1 : 0]; }
   function move(e, i, s){ var tmp = [], c0 = co(e, i);
     if (e.k === 'fig') { e.L.forEach(function(r){ var g = figNow(r); if (!g) throw new Error('穴・削りが 見つからない'); if (e.w === 'c') B.figSet({ field:'move', dir:dirOf(i, s), mode:'to' }, g, Math.abs(s), tmp); else figEdge(g, i, e.w, c0 + s, tmp); }); return; }
     if (e.k === 'step') { e.L.forEach(function(n){ var S = B.geo().S[n]; if (e.w === 'c') B.stepSet({ field:'move', dir:dirOf(i, s), mode:'to' }, S, Math.abs(s), tmp); else stepEdge(S, i, e.w, s, tmp); }); return; }
+    if (e.k === 'prof') { if (profMove(e, i, s)) BENT[e.f] = BENT[i === 2 ? 'side' : e.f] = 1; return; }
     if (e.k === 'pp') { var S1 = B.geo().S[e.L[0]], F = K.plFrame(S1.op.pl), d = K.ev(S1.op.d) + s * Math.sign(F.n[i]); B.step(function(){ var L = K.view().ops; if (Math.abs(d) < 0.01) L.splice(S1.i, 1); else L[S1.i].d = Math.round(d * 1000) / 1000; }); return; }
     var f = e.L.map(function(q){ return faceOf(q, i); }); if (f.some(function(q){ return !q; })) throw new Error('面が 見つからない'); B.push(f, Math.round(s * Math.sign(f[0].n[i]) * 1000) / 1000); e.L.forEach(function(q){ q.at[i] += s; }); }
   // 図の 穴・削りの ふちを 動かす
@@ -122,10 +169,10 @@ export function create2(K, B){
     return '\n\n2D の図の寸法（id | 名前 | いまの数 | a（' + '左・前・下の側の端） | b（右・後ろ・上の側の端） | 測る向き）\n' + (I.L.filter(function(x){ return x.d; }).slice(0, 60).map(function(x){ return [x.id, x.nm, x.e ? r1(now(x) != null ? now(x) : x.v0) : x.v0, x.hole ? x.hole.nm + '（' + x.hole.id + '）の大きさ' : x.e ? E(x.e[0]) : '不明', x.hole ? '' : x.e ? E(x.e[1]) : '不明', x.ax != null ? AXN[x.ax] : ''].join(' | '); }).join('\n') || 'なし') +
       '\n\n2D の図の文字（id | 名前 | 何の書き込みか）\n' + (I.L.filter(function(x){ return x.t; }).slice(0, 40).map(function(x){ return [x.id, x.nm, x.hole ? x.hole.nm + '（' + x.hole.id + '）' : ''].join(' | '); }).join('\n') || 'なし') +
       (Ls.length ? '\n\n2D の図の線（指したものだけ。id | 名前 | 種類）\n' + Ls.map(function(x){ return [x.id, x.nm, x.tx].join(' | '); }).join('\n') : ''); }
-  var RULE = '- dim：2D の寸法の数を変えて、3D の形も合わせる。ids＝d の id、mode、value＝新しい数（by なら増やす分）。field＝動かす端 a か b。片方だけが石の外の端なら空でよい（もう片方が動く）。どちらも外の端なら空でよい（部材の大きさが変わる）。どちらも外の端でないときは、言葉から決まらなければ聞く（pick に両方の端の名前）。穴の大きさの寸法は field を dia か depth にする。寸法の数を言われたら fig や size でなく dim を使う。\n' +
+  var RULE = '- dim：2D の寸法の数を変えて、3D の形も合わせる。ids＝d の id、mode、value＝新しい数（by なら増やす分）。field＝動かす端 a か b。片方だけが石の外の端なら空でよい（もう片方が動く）。どちらも外の端なら空でよい（部材の大きさが変わる）。どちらも外の端でないときは（両端が左右または前後の同じ形の角なら空でよい。両方が同じだけ動く）、言葉から決まらなければ聞く（pick に両方の端の名前）。穴の大きさの寸法は field を dia か depth にする。寸法の数を言われたら fig や size でなく dim を使う。端の名前が「〜の段」「〜の角」なら外形の段や曲線の寸法で、動かすととなりの角までの曲線もつながったまま変わる。幅と奥行が同じ部材で、正面図と右側面図に同じ数の同じ段の寸法があり、どちらの面か言われていなければ、片方だけか両方かを聞く（pick に両方・その面だけ）。\n' +
       '- spread：2D の寸法や文字が、ほかの字や線と重なっているのを離す（形は変わらない）。ids＝d か t の id、dir＝left/right/up/down か空（空ならアプリが外側へ離す）、value＝紙の上の mm（言われなければ 0。アプリが重ならない所を探す）。\n' +
       '- text：2D の文字を書き直す（形は変わらない）。ids＝t の id、text＝新しい字の全部。穴の大きさや深さの書き込みで、穴も変えたい言葉なら fig か step を使う（字はアプリが直す）。\n' +
       '- redraw：2D の線が消えている・足りない・形と合っていないとき、3D の形から線をかき直す。ids は空。\n- del は d・t・l の id にも使える（2D の寸法・文字・線だけを消す。形は変わらない）。線が 1 本だけ余分なら del。\n' +
       '- 2D に寸法や線を新しくかき足すことはできない。say で左の［寸法］［線］の道具を使うよう伝える。\n';
-  return { has:has, info:info, byId:byId, hit:hit, over:over, dim:dim, del:del, text:text, spread:spread, patch:patch, prompt:prompt, RULE:RULE, hold:function(on){ if (on) { info(); if (DI) DI.hold = 1; } else DI = null; }, now:now };
+  return { has:has, info:info, byId:byId, hit:hit, over:over, outs:outs, dim:dim, del:del, text:text, spread:spread, patch:patch, prompt:prompt, RULE:RULE, hold:function(on){ if (on) { info(); if (DI) DI.hold = 1; } else DI = null; }, now:now };
 }

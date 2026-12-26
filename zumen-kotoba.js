@@ -205,9 +205,13 @@ export function create(K){
     rows.push(row); }
 
   // 書き込みの「R30（上から 150）」の 数：削りの 前と 後を くらべて 出す（加工の 文・図の 文字）
-  function marks(){ var m = ctx.getM(), H = m.H; return figs().map(function(g){ return { S:[m.W, m.D, H], box:g.box, dia:g.dia, dp:g.dp, f:g.f, k:g.f + g.a + g.j, R:g.R, t:g.y0 != null && g.y1 >= H - 0.5 && g.y0 > 0.5 ? r1(H - g.y0) : null }; }); }
+  function marks(){ var m = ctx.getM(), H = m.H, L = figs().map(function(g){ return { S:[m.W, m.D, H], box:g.box, dia:g.dia, dp:g.dp, f:g.f, k:g.f + g.a + g.j, R:g.R, t:g.y0 != null && g.y1 >= H - 0.5 && g.y0 > 0.5 ? r1(H - g.y0) : null }; }); L.pf = { v:JSON.parse(JSON.stringify(Object.assign({}, K.view(), { ops:[] }))), S:[m.W, m.D, H] }; return L; }
   //   ＋穴・削りの 場所（mv）：2D の 寸法・引出線を ついて 行かせる ため。大きさが 変わった 分（近い 端からの mm の まま）は 図を 伸ばす 所で 動くので 引く
-  function pairs(a, b){ if (a.length !== b.length) return []; var o = [];
+  //   ＋外形の 段・角（pf）：前の 外形を 今の 大きさに 伸ばした 点と くらべ、動いた 点を 出す
+  function dist2(a, b){ return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+  function pairs(a, b){ var o = [], S = b.pf.S, BZ = ctx.getM().BZ, A = BZ.scaleViews(a.pf.v, S[0], S[1], S[2]), N = BZ.scaleViews(b.pf.v, S[0], S[1], S[2]), pf = {}, n = 0;
+    ['front', 'side', 'top'].forEach(function(f){ var p = A[f] && A[f].out, q = N[f] && N[f].out; if (p && q && p.length === q.length) { pf[f] = p.map(function(x, i){ if (dist2(x, q[i]) > 0.02) n++; return [x, q[i]]; }); } }); if (n) o.push({ R0:null, R1:null, t0:null, t1:null, mv:{ prof:pf, S:S } });
+    if (a.length !== b.length) return o;
     a.forEach(function(x, i){ var y = b[i], q = { R0:x.R, R1:y.R, t0:x.t, t1:y.t }, tx = x.R && y.R && x.R !== y.R || x.t != null && y.t != null && x.t !== y.t, B0 = x.box.map(function(c){ return endMove(c, x.S, y.S); });
       if (!tx) { q.t0 = q.t1 = null; } if (B0.some(function(c, w){ return dist(c, y.box[w]) > 0.15; }) || x.dp !== y.dp) q.mv = { S:y.S, f:x.f, b0:B0, b1:y.box, dia0:x.dia, dia1:y.dia, dp0:x.dp, dp1:y.dp,
         all:a.every(function(z, k){ return z.dia !== x.dia || z.dp !== x.dp || b[k].dia === y.dia && b[k].dp === y.dp; }), rest:b.filter(function(z, k){ return k !== i && a[k].box.every(function(c, w){ return dist(endMove(c, a[k].S, y.S), z.box[w]) < 0.15; }); }).map(function(z){ return z.box; }) };

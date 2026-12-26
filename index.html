@@ -3203,7 +3203,8 @@ function openPriceFromLink(id) {
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.3);z-index:1099;display:flex;align-items:center;justify-content:center';
   ov.innerHTML = '<div style="background:#fff;padding:20px 30px;border-radius:10px;font-size:14px;font-family:sans-serif">⏳ 読み込み中...</div>';
   document.body.appendChild(ov);
-  _fetchPriceListItems().then(function(items) {
+  Promise.all([_fetchPriceListItems(), _prColsLoad()]).then(function(rs) {
+    var items = rs[0];
     _priceItems = items;
     var target = null;
     for (var i = 0; i < items.length; i++) {
@@ -3221,6 +3222,9 @@ function openPriceFromLink(id) {
 function openPriceScreen() {
   document.getElementById('price-list-screen').classList.remove('hidden');
   document.getElementById('price-search').value = '';
+  _prTab = ''; _prCate = '';
+  document.getElementById('price-list-container').scrollTop = 0;
+  if (_priceItems.length) filterPriceList();
   loadPriceList();
 }
 
@@ -3231,10 +3235,13 @@ function closePriceScreen() {
 
 function loadPriceList() {
   var el = document.getElementById('price-list-container');
-  el.innerHTML = '<div style="text-align:center;padding:30px;color:#888">⏳ 読み込み中...</div>';
-  _fetchPriceListItems().then(function(items) {
+  var top0 = el.scrollTop;   // 保存の あとは 見て いた 所に 戻す
+  if (!_priceItems.length) el.innerHTML = '<div style="text-align:center;padding:30px;color:#888">⏳ 読み込み中...</div>';
+  Promise.all([_fetchPriceListItems(), _prColsLoad()]).then(function(rs) {
+    var items = rs[0];
     _priceItems = items;
     renderPriceList(_priceItems);
+    el.scrollTop = top0;
     // openPriceFromLink 経由 または URLパラメーターで特定アイテムを開く
     var scr = document.getElementById('price-list-screen');
     var _tid = scr.dataset.pendingId || '';
@@ -3255,37 +3262,172 @@ function loadPriceList() {
   });
 }
 
-function filterPriceList() {
-  var q = (document.getElementById('price-search').value || '').toLowerCase();
-  if (!q) { renderPriceList(_priceItems); return; }
-  renderPriceList(_priceItems.filter(function(it) {
-    return ((it.Title || '') + (it.choice || '') + (it.note || '')).toLowerCase().indexOf(q) !== -1;
-  }));
+/* 一覧（v1.9.784。本人「小売の商品・仕入れ・処分費が混ざって使いづらい」→ 案 OK）：
+   売る値段と 払う値段を 左右の 列に 分け、区分で 絞る。区分・単位・値段の日付は SP の 列（Kubun・Tani・PriceDate＝1 行テキスト）。
+   列が 無い・まだ 決めて いない 品の 区分は 名前などから 仮に 振る（点線の 札）。値段の日付が 無い ときは SP の 更新日 */
+var PR_KUBUN = [
+  { k: '商品',       s: '商品', c: '#1f5fa8', b: '#e6effa' },
+  { k: '工事・作業', s: '工事', c: '#2a7a4a', b: '#e4f3e9' },
+  { k: '外注',       s: '外注', c: '#7a4aa0', b: '#f1e8f8' },
+  { k: '処分・運搬', s: '処分', c: '#b0561a', b: '#fbeadd' }
+];
+var _prTab = '', _prCate = '';
+var _prCol = null, _prColP = null; // {kubun,unit,date}＝SP の 列の 内部名（無ければ ''）。null＝まだ わからない
+
+function _prColsLoad() {
+  if (_prColP) return _prColP;
+  var siteId = 'shojisekizai.sharepoint.com,c99bde29-d526-4356-9835-91d935ef69dc,68843c66-a8c6-40d6-8ea5-02505dc86c03';
+  _prColP = getToken().then(function(resp) {
+    return fetch('https://graph.microsoft.com/v1.0/sites/' + siteId + '/lists/' + PRICE_LIST_ID + '/columns?$select=name,displayName&$top=300',
+      { headers: { Authorization: 'Bearer ' + resp.accessToken } });
+  }).then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(d) {
+    var used = ['Title','choice','cost','supplier','PurchasePrice','supplier2','PurchasePrice2','choice_x2461_','choice3','note','note0'];
+    var cs = (d.value || []).filter(function(c) { return used.indexOf(c.name) < 0; });
+    function f(en, ja) {
+      var h = cs.filter(function(c) { return c.name === en; })[0] || cs.filter(function(c) { return c.displayName === en || c.displayName === ja; })[0];
+      return h ? h.name : '';
+    }
+    _prCol = { kubun: f('Kubun', '区分'), unit: f('Tani', '単位'), date: f('PriceDate', '値段の日付') };
+  }).catch(function(e) { _prColP = null; console.warn('価格表の 列を 読めません:', e.message); });
+  return _prColP;
+}
+function _prHas(v) { return v !== '' && v != null; }
+function _prYen(v) { return _prHas(v) ? Number(v).toLocaleString('ja-JP') + '円' : ''; }
+function _prKDef(k) { return PR_KUBUN.filter(function(x) { return x.k === k; })[0]; }
+function _prSaved(it) { var v = _prCol && _prCol.kubun ? String(it[_prCol.kubun] || '').trim() : ''; return _prKDef(v) ? v : ''; }
+function _prKubun(it) {
+  var s = _prSaved(it); if (s) return s;
+  var t = [it.Title, it.choice, it.choice_x2461_, it.choice3].join(' ');
+  var pay = _prHas(it.PurchasePrice) || _prHas(it.PurchasePrice2) || it.supplier || it.supplier2;
+  if (/処分|残土|ガラ(?!ス)|産廃|運搬|運賃|ダンプ|回送/.test(t)) return '処分・運搬';
+  if (/外注/.test(t) || (pay && /彫刻|字彫/.test(t))) return '外注';
+  if (/工事|作業|据付|据え付|施工|取付|クリーニング|洗浄|目地|撤去|解体|納骨|粉骨|工賃|人件|人工|彫刻|字彫|サービス/.test(t)) return '工事・作業';
+  return '商品';
+}
+function _prUnit(it) { return _prCol && _prCol.unit ? String(it[_prCol.unit] || '') : ''; }
+function _prDate(it) {   // YYYY-MM-DD
+  var v = (_prCol && _prCol.date && it[_prCol.date]) || it.Modified || it.Created || '';
+  v = String(v); var m = v.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  var d = new Date(v); return isNaN(d.getTime()) ? '' : _prYmd(d);
+}
+function _prYmd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function _prOld(ymd) { var d = new Date(); d.setFullYear(d.getFullYear() - 1); return !!ymd && ymd < _prYmd(d); }
+// 払う値段：①。① が 無ければ ②。両方 あれば「ほか1」
+function _prPay(it) {
+  var a = _prHas(it.PurchasePrice), b = _prHas(it.PurchasePrice2), s1 = it.supplier || '', s2 = it.supplier2 || '';
+  var two = !a && b;
+  return { v: two ? it.PurchasePrice2 : it.PurchasePrice, who: (two ? s2 : (s1 || s2)) + (!two && s1 && s2 ? ' ほか1' : ''),
+    tip: [s1 || a ? '① ' + s1 + ' ' + _prYen(it.PurchasePrice) : '', s2 || b ? '② ' + s2 + ' ' + _prYen(it.PurchasePrice2) : ''].filter(Boolean).join('\n') };
 }
 
-function renderPriceList(items) {
-  var el = document.getElementById('price-list-container');
-  if (!items || !items.length) {
-    el.innerHTML = '<div style="text-align:center;padding:30px;color:#888">データがありません</div>';
-    return;
-  }
-  var html = '<table style="width:100%;border-collapse:collapse;font-size:13px;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,0.07)">';
-  html += '<thead><tr style="background:#1a2535;color:#fff">';
-  html += '<th style="padding:9px 12px;text-align:left;font-weight:500">商品名</th>';
-  html += '<th style="padding:9px 12px;text-align:left;font-weight:500;white-space:nowrap">カテゴリ</th>';
-  html += '<th style="padding:9px 12px;text-align:right;font-weight:500;white-space:nowrap">販売価格(税抜)</th>';
-  html += '</tr></thead><tbody>';
-  items.forEach(function(it, i) {
-    var bg = i % 2 === 0 ? '#fff' : '#f9f9f9';
-    var price = (it.cost !== '' && it.cost != null) ? Number(it.cost).toLocaleString('ja-JP') + '円' : '';
-    html += '<tr style="background:' + bg + ';border-bottom:0.5px solid #f0f0f0;cursor:pointer" onclick="_openPriceById(\'' + _esc(String(it.id)) + '\')">';
-    html += '<td style="padding:9px 12px">' + _esc(it.Title) + (it.Attachments ? ' <span title="写真・資料あり" style="font-size:12px">📎</span>' : '') + '</td>';
-    html += '<td style="padding:9px 12px;color:#555;font-size:12px">' + _esc(it.choice) + '</td>';
-    html += '<td style="padding:9px 12px;text-align:right;color:#1a5a1a;font-weight:500;white-space:nowrap">' + price + '</td>';
-    html += '</tr>';
+function filterPriceList() { renderPriceList(_priceItems); }
+function setPriceTab(i) { _prTab = i < 0 ? '' : PR_KUBUN[i].k; _prCate = ''; filterPriceList(); document.getElementById('price-list-container').scrollTop = 0; }
+function setPriceCate(v) { _prCate = v; filterPriceList(); }
+function _prNorm(s) { s = String(s == null ? '' : s); if (s.normalize) s = s.normalize('NFKC'); return _msF(s).toLowerCase(); }
+
+function renderPriceList(all) {
+  var el = document.getElementById('price-list-container'), bar = document.getElementById('price-tabs');
+  var ws = _prNorm(document.getElementById('price-search').value).split(/\s+/).filter(Boolean);
+  var hit = (all || []).filter(function(it) {
+    if (!ws.length) return true;
+    var t = _prNorm([it.Title, it.choice, it.choice_x2461_, it.choice3, it.supplier, it.supplier2, it.note, it.note0, _prKubun(it), _prUnit(it)].join(' '));
+    return ws.every(function(w) { return t.indexOf(w) >= 0; });
   });
-  html += '</tbody></table>';
-  el.innerHTML = html;
+  var n = {}; hit.forEach(function(it) { var k = _prKubun(it); n[k] = (n[k] || 0) + 1; });
+  var items = hit.filter(function(it) { return !_prTab || _prKubun(it) === _prTab; });
+  var cates = []; items.forEach(function(it) { if (it.choice && cates.indexOf(it.choice) < 0) cates.push(it.choice); });
+  cates.sort(function(a, b) { return String(a).localeCompare(String(b), 'ja'); });
+  if (_prCate && cates.indexOf(_prCate) < 0) cates.unshift(_prCate);
+  if (_prCate) items = items.filter(function(it) { return it.choice === _prCate; });
+  bar.innerHTML = '<button type="button" class="pr-t' + (_prTab ? '' : ' on') + '" onclick="setPriceTab(-1)">すべて ' + hit.length + '</button>' +
+    PR_KUBUN.map(function(x, i) {
+      return '<button type="button" class="pr-t' + (_prTab === x.k ? ' on' : '') + '" onclick="setPriceTab(' + i + ')"><span class="pr-l">' + x.k + '</span><span class="pr-s">' + x.s + '</span> ' + (n[x.k] || 0) + '</button>';
+    }).join('') +
+    (cates.length ? '<select class="pr-cate" onchange="setPriceCate(this.value)"><option value="">カテゴリ：すべて</option>' + cates.map(function(c) {
+      return '<option value="' + _esc(c) + '"' + (c === _prCate ? ' selected' : '') + '>' + _esc(c) + '</option>'; }).join('') + '</select>' : '');
+
+  var html = '';
+  var miss = _prCol ? [['kubun', 'Kubun'], ['unit', 'Tani'], ['date', 'PriceDate']].filter(function(x) { return !_prCol[x[0]]; }).map(function(x) { return x[1]; }) : [];
+  if (miss.length) html += '<div class="pr-note">区分・単位・日付を 保存するには、SharePoint の 価格表に 列を 足してください（1 行テキスト）：<b>' + miss.join('・') + '</b></div>';
+  else if (_prCol) {
+    var kari = items.filter(function(it) { return !_prSaved(it); }).length;
+    if (kari) html += '<div class="pr-note">点線の 区分は 仮です（' + kari + ' 件）。札を 押すと 変えられます <button type="button" id="price-kari" onclick="fixPriceKubun()">いま 出ている 分を この 区分で 決める</button></div>';
+  }
+  if (!items.length) { el.innerHTML = html + '<div style="text-align:center;padding:30px;color:#888">' + (all && all.length ? '当てはまる ものが ありません' : 'データがありません') + '</div>'; return; }
+  var ord = {}; PR_KUBUN.forEach(function(x, i) { ord[x.k] = i; });
+  items = items.slice().sort(function(a, b) {
+    return ord[_prKubun(a)] - ord[_prKubun(b)] || String(a.choice || '').localeCompare(String(b.choice || ''), 'ja') || String(a.Title || '').localeCompare(String(b.Title || ''), 'ja');
+  });
+  var rows = '', cards = '';
+  items.forEach(function(it) {
+    var id = _esc(String(it.id)), K = _prKDef(_prKubun(it)), p = _prPay(it), u = _esc(_prUnit(it)), dt = _prDate(it), old = _prOld(dt);
+    var can = _prCol && _prCol.kubun;
+    var chip = '<span class="pr-k' + (_prSaved(it) ? '' : ' kari') + '" style="color:' + K.c + ';background:' + K.b + '"' +
+      (can ? ' title="押すと 区分を 変えます" onclick="event.stopPropagation();openPriceKubun(\'' + id + '\',this)"' : '') + '>' + K.k + '</span>';
+    var nm = _esc(it.Title) + (it.Attachments ? ' <span title="写真・資料あり" style="font-size:12px">📎</span>' : '');
+    var d = dt ? dt.slice(0, 7).replace('-', '/') + (old ? ' 古い' : '') : '', no = '<i>―</i>';
+    rows += '<tr onclick="_openPriceById(\'' + id + '\')"><td>' + chip + '</td><td class="n">' + nm + (it.choice ? '<small>' + _esc(it.choice) + '</small>' : '') + '</td><td class="u">' + u + '</td>' +
+      '<td class="p s">' + (_prYen(it.cost) || no) + '</td><td class="p b" title="' + _esc(p.tip) + '">' + (_prYen(p.v) || no) + '</td>' +
+      '<td class="u" title="' + _esc(p.tip) + '">' + _esc(p.who) + '</td><td class="u' + (old ? ' old' : '') + '">' + d + '</td></tr>';
+    cards += '<div class="pr-c" onclick="_openPriceById(\'' + id + '\')"><div>' + chip + '<b>' + nm + '</b></div><div class="pr-v">' +
+      (_prHas(it.cost) ? '<span class="s">売る ' + _prYen(it.cost) + '</span>' : '') + (_prHas(p.v) ? '<span class="b">払う ' + _prYen(p.v) + '</span>' : '') +
+      (!_prHas(it.cost) && !_prHas(p.v) ? '<span class="u">値段なし</span>' : '') +
+      '<span class="u">' + [u ? '／' + u : '', _esc(p.who), old ? '<em>' + d + '</em>' : ''].filter(Boolean).join('　') + '</span></div></div>';
+  });
+  el.innerHTML = html + '<table class="pr-tb"><thead><tr><th>区分</th><th>品名</th><th>単位</th><th class="s">お客様へ（売価・税抜）</th><th class="b">こちらが 払う</th><th>払い先</th><th>値段の 日付</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+    '<div class="pr-cs">' + cards + '</div>';
+}
+
+// 札を 押す → 区分を 選ぶ 小さな 一覧
+function openPriceKubun(id, at) {
+  closePriceKubun();
+  var r = at.getBoundingClientRect(), m = document.createElement('div');
+  m.id = 'price-kubun-menu';
+  m.style.cssText = 'position:fixed;z-index:1090;background:#fff;border:1px solid #bbb;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.25);padding:5px;left:' + Math.max(6, r.left) + 'px;top:' + Math.min(r.bottom + 4, window.innerHeight - 170) + 'px';
+  PR_KUBUN.forEach(function(x) {
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = x.k;
+    b.style.cssText = 'display:block;width:130px;margin:3px 0;padding:7px 10px;border:none;border-radius:6px;font-size:13px;font-weight:600;text-align:left;cursor:pointer;font-family:inherit;color:' + x.c + ';background:' + x.b;
+    b.onclick = function(e) { e.stopPropagation(); closePriceKubun(); _setPriceKubun(id, x.k); };
+    m.appendChild(b);
+  });
+  document.body.appendChild(m);
+  setTimeout(function() { document.addEventListener('click', closePriceKubun); }, 0);
+}
+function closePriceKubun() {
+  var m = document.getElementById('price-kubun-menu'); if (m) m.remove();
+  document.removeEventListener('click', closePriceKubun);
+}
+// 区分だけ 書く。SP の 更新日が 今日に なるので、値段の日付が 空なら いまの 日付を 残す
+function _prPatchKubun(it, k) {
+  var SP_SITE = 'shojisekizai.sharepoint.com,c99bde29-d526-4356-9835-91d935ef69dc,68843c66-a8c6-40d6-8ea5-02505dc86c03';
+  var f = {}; f[_prCol.kubun] = k;
+  if (_prCol.date && !it[_prCol.date] && _prDate(it)) f[_prCol.date] = _prDate(it);
+  return getToken().then(function(resp) {
+    return fetch('https://graph.microsoft.com/v1.0/sites/' + SP_SITE + '/lists/' + PRICE_LIST_ID + '/items/' + it.id + '/fields', {
+      method: 'PATCH', headers: { Authorization: 'Bearer ' + resp.accessToken, 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
+  }).then(function(r) {
+    if (!r.ok) return r.json().catch(function() { return {}; }).then(function(e) { throw new Error((e.error && e.error.message) || 'HTTP ' + r.status); });
+    Object.keys(f).forEach(function(x) { it[x] = f[x]; });
+  });
+}
+function _setPriceKubun(id, k) {
+  var it = _priceItems.filter(function(x) { return String(x.id) === String(id); })[0];
+  if (!it || !_prCol || !_prCol.kubun) return;
+  _prPatchKubun(it, k).then(function() { filterPriceList(); showSaveToast(true, '「' + it.Title + '」を ' + k + ' に しました'); })
+    .catch(function(e) { showSaveToast(false, '保存失敗: ' + e.message); });
+}
+function fixPriceKubun() {
+  var ids = {}; document.querySelectorAll('#price-list-container .pr-tb tr[onclick]').forEach(function(tr) { var m = tr.getAttribute('onclick').match(/'([^']+)'/); if (m) ids[m[1]] = 1; });
+  var L = _priceItems.filter(function(it) { return ids[String(it.id)] && !_prSaved(it); });
+  if (!L.length || !confirm(L.length + ' 件の 区分を、いま 出ている とおりに 決めます。\nあとから 1 件ずつ 変えられます。')) return;
+  var b = document.getElementById('price-kari'), ok = 0, ng = 0, err = '';
+  function next(i) {
+    if (i >= L.length) { filterPriceList(); showSaveToast(!ng, ok + ' 件を 決めました' + (ng ? '・' + ng + ' 件 失敗（' + err + '）' : '')); return; }
+    if (b) { b.disabled = true; b.textContent = '保存中 ' + (i + 1) + ' / ' + L.length; }
+    _prPatchKubun(L[i], _prKubun(L[i])).then(function() { ok++; }, function(e) { ng++; err = e.message; }).then(function() { next(i + 1); });
+  }
+  next(0);
 }
 
 function _openPriceById(id) {
@@ -3296,24 +3438,15 @@ function _openPriceById(id) {
 }
 
 var _editingPriceItem = null;
+function pickPriceKubun(b) {
+  document.getElementById('pef-kubun').value = b.textContent;
+  b.parentNode.querySelectorAll('.pr-t').forEach(function(x) { x.classList.toggle('on', x === b); });
+}
 
 function openPriceItemEdit(item) {
   _editingPriceItem = item;
   var isNew = !item;
   document.getElementById('price-edit-title').textContent = isNew ? '＋ 新規追加' : '✏️ 編集: ' + (item.Title || '');
-  var FIELDS = [
-    { key: 'Title',         label: '商品名',           type: 'text',     required: true },
-    { key: 'choice',        label: 'カテゴリ（選択①）',  type: 'text'  },
-    { key: 'cost',          label: '販売価格（税抜）',   type: 'number' },
-    { key: 'supplier',      label: '仕入先①',           type: 'text'  },
-    { key: 'PurchasePrice', label: '仕入価格①',         type: 'number' },
-    { key: 'supplier2',     label: '仕入先②',           type: 'text'  },
-    { key: 'PurchasePrice2',label: '仕入価格②',         type: 'number' },
-    { key: 'choice_x2461_', label: '選択②',             type: 'text'  },
-    { key: 'choice3',       label: '選択③',             type: 'text'  },
-    { key: 'note',          label: '備考',               type: 'textarea' },
-    { key: 'note0',         label: '備考（仕入外注用）', type: 'textarea' }
-  ];
   var html = '';
   // 写真・資料（SharePoint の 添付。保存ずみの 品だけ）。いちばん上に 出す
   html += '<div style="border-bottom:1px solid #eee;padding-bottom:12px;margin-bottom:14px">';
@@ -3329,17 +3462,26 @@ function openPriceItemEdit(item) {
     html += '<div style="font-size:11px;color:#999;margin-top:4px">写真・PDF・Excel など。何件でも</div>';
   }
   html += '</div>';
-  FIELDS.forEach(function(f) {
-    var val = item ? (item[f.key] != null ? item[f.key] : '') : '';
-    html += '<div style="margin-bottom:12px">';
-    html += '<label style="display:block;font-size:11px;color:#888;margin-bottom:3px">' + f.label + (f.required ? ' <span style="color:#c00">*</span>' : '') + '</label>';
-    if (f.type === 'textarea') {
-      html += '<textarea id="pef-' + f.key + '" rows="3" style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;font-family:inherit;resize:vertical">' + _esc(String(val)) + '</textarea>';
-    } else {
-      html += '<input id="pef-' + f.key + '" type="' + f.type + '" value="' + _esc(String(val)) + '" style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid #ddd;border-radius:6px;font-size:13px;font-family:inherit">';
-    }
-    html += '</div>';
-  });
+  // 区分（押して 選ぶ）→ 品名・単位 → 売る → 払う → 備考（v1.9.784）
+  function fld(key, label, type, cls) {
+    var val = item && item[key] != null ? item[key] : '';
+    var h = '<div class="' + (cls || '') + '"><label>' + label + '</label>';
+    if (type === 'textarea') return h + '<textarea id="pef-' + key + '" rows="3">' + _esc(String(val)) + '</textarea></div>';
+    return h + '<input id="pef-' + key + '" type="' + type + '" value="' + _esc(String(val)) + '"></div>';
+  }
+  var C = _prCol || {}, kNow = item ? _prKubun(item) : (_prTab || '商品');
+  html += '<div class="pr-f">';
+  if (C.kubun) html += '<div class="w pr-ks"><input type="hidden" id="pef-kubun" value="' + kNow + '">' + PR_KUBUN.map(function(x) {
+    return '<button type="button" class="pr-t' + (x.k === kNow ? ' on' : '') + '" onclick="pickPriceKubun(this)">' + x.k + '</button>'; }).join('') + '</div>';
+  html += fld('Title', '品名 <span style="color:#c00">*</span>', 'text', C.unit ? '' : 'w');
+  if (C.unit) html += '<div><label>単位（1対・1t・一式 など）</label><input id="pef-unit" type="text" value="' + _esc(item ? _prUnit(item) : '') + '"></div>';
+  html += fld('cost', 'お客様へ（売価・税抜）', 'number', 's' + (C.date ? '' : ' w'));
+  if (C.date) html += '<div><label>値段の 日付</label><input id="pef-pdate" type="date" value="' + (item ? _prDate(item) : _prYmd(new Date())) + '"></div>';
+  html += fld('supplier', '払い先①', 'text', 'b') + fld('PurchasePrice', '払う値段①', 'number', 'b');
+  html += fld('supplier2', '払い先②', 'text', 'b') + fld('PurchasePrice2', '払う値段②', 'number', 'b');
+  html += fld('note', '備考', 'textarea', 'w') + fld('note0', '備考（仕入・外注用）', 'textarea', 'w');
+  html += fld('choice', 'カテゴリ（選択①）', 'text', 'w') + fld('choice_x2461_', '選択②', 'text') + fld('choice3', '選択③', 'text');
+  html += '</div>';
   document.getElementById('price-edit-fields').innerHTML = html;
   if (!isNew) setTimeout(function(){ loadPriceAttachments(item.id); }, 50);
   var delBtn = document.getElementById('price-edit-delete');
@@ -3367,8 +3509,17 @@ function savePriceItem() {
       body[k] = v;
     }
   });
-  if (!body.Title) { alert('商品名は必須です'); return; }
+  if (!body.Title) { alert('品名は必須です'); return; }
   var isNew = !_editingPriceItem;
+  if (_prCol) {
+    var kE = document.getElementById('pef-kubun'), uE = document.getElementById('pef-unit'), dE = document.getElementById('pef-pdate');
+    if (kE) body[_prCol.kubun] = kE.value;
+    if (uE) body[_prCol.unit] = uE.value.trim();
+    if (dE) {
+      var chg = !isNew && NUM_FIELDS.some(function(k) { var o = _editingPriceItem[k]; return (_prHas(o) ? Number(o) : null) !== body[k]; });
+      body[_prCol.date] = chg && dE.value === _prDate(_editingPriceItem) ? _prYmd(new Date()) : dE.value;   // 日付を 手で 直した ときは そのまま
+    }
+  }
   var saveBtn = document.getElementById('price-edit-save');
   if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '⏳ 保存中...'; }
   var url = 'https://graph.microsoft.com/v1.0/sites/' + SP_SITE + '/lists/' + PRICE_LIST_ID + '/items';
@@ -5986,12 +6137,12 @@ var AI_TABLE_DEFS = [
     label: '部材価格',                    // observation に出る見出し
     name:  '部材・工事の価格表',
     typeWords: /部材|部品|工事|作業|サービス|part/i,
-    fetch:  function () { return _fetchPriceListItems(); },
+    fetch:  function () { return Promise.all([_fetchPriceListItems(), _prColsLoad()]).then(function (r) { return r[0]; }); },
     search: ['Title', 'choice', 'choice_x2461_', 'choice3', 'note', 'note0'],
     facets: ['choice', 'choice_x2461_', 'choice3'],
     row: function (it) {
       return {
-        id: it.id, 商品名: it.Title || '', カテゴリ: it.choice || '',
+        id: it.id, 商品名: it.Title || '', 区分: _prKubun(it), 単位: _prUnit(it), カテゴリ: it.choice || '',
         選択2: it.choice_x2461_ || '', 選択3: it.choice3 || '',
         販売価格税抜: (it.cost != null && it.cost !== '') ? it.cost : null,
         仕入先1: it.supplier || '', 仕入価格1: (it.PurchasePrice != null && it.PurchasePrice !== '') ? it.PurchasePrice : null,
@@ -8720,7 +8871,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.783';
+var APP_VERSION = 'v1.9.784';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -42557,6 +42708,31 @@ input.crm3-ro{background:#f4f4f4;border-color:#e0e0e0;color:#666;cursor:default;
 </div>
 
 <!-- ===== 価格表画面 ===== -->
+<style>
+/* 価格表（v1.9.784） */
+#price-tabs{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;align-items:center}
+.pr-t{padding:6px 14px;border-radius:17px;border:1px solid #ccd;background:#fff;color:#222;font-size:13px;white-space:nowrap;cursor:pointer;font-family:inherit}
+.pr-t.on{background:#1a2535;color:#fff;border-color:#1a2535}.pr-s{display:none}
+.pr-cate{margin-left:auto;padding:6px 8px;border:1px solid #ccd;border-radius:8px;font-size:13px;font-family:inherit;max-width:220px;background:#fff}
+.pr-note{background:#fff8e6;border:1px solid #ecd9a4;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-bottom:10px;color:#5a4510}
+.pr-note button{margin-left:8px;padding:4px 10px;border:1px solid #b08a2a;background:#fff;border-radius:6px;font-size:12px;cursor:pointer;font-family:inherit}
+.pr-tb{width:100%;border-collapse:collapse;background:#fff;font-size:14px;box-shadow:0 1px 4px rgba(0,0,0,.07)}
+.pr-tb th{position:sticky;top:-14px;z-index:1;background:#e9edf2;font-size:12.5px;font-weight:600;text-align:left;padding:9px 12px;white-space:nowrap}
+.pr-tb th.s,.pr-tb th.b{text-align:right}.pr-tb th.s{color:#1a5a8a}.pr-tb th.b{color:#a0451a}
+.pr-tb td{padding:9px 12px;border-top:1px solid #eee}.pr-tb tbody tr{cursor:pointer}.pr-tb tbody tr:hover td{background:#eef3f8}
+.pr-tb .n{font-weight:600}.pr-tb .n small{display:block;font-weight:400;color:#888;font-size:11.5px}
+.pr-tb .u{color:#555;font-size:13px}.pr-tb .p{text-align:right;font-weight:700;font-size:15px;white-space:nowrap}.pr-tb i{color:#bbb;font-style:normal;font-weight:400}
+.pr-tb td.s{color:#1a5a8a;background:#f3f8fd}.pr-tb td.b{color:#a0451a;background:#fdf6f1}.pr-tb .old{color:#c25a00;font-weight:700;white-space:nowrap}
+.pr-k{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;white-space:nowrap;border:1px solid transparent}.pr-k.kari{border:1px dashed currentColor}
+.pr-cs{display:none}.pr-c{background:#fff;border-bottom:1px solid #e6e6e6;padding:10px 12px;cursor:pointer;font-size:14px}
+.pr-c>div:first-child{display:flex;gap:8px;align-items:center}.pr-v{margin-top:5px;font-weight:700}.pr-v .s{color:#1a5a8a;margin-right:10px}.pr-v .b{color:#a0451a;margin-right:6px}.pr-v .u{color:#666;font-size:12.5px;font-weight:400}.pr-v em{color:#c25a00;font-style:normal;font-weight:700}
+.pr-f{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.pr-f .w{grid-column:1/3}
+.pr-f label{display:block;font-size:11px;color:#777;margin-bottom:3px}
+.pr-f input,.pr-f textarea{width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid #ddd;border-radius:6px;font-size:14px;font-family:inherit;resize:vertical}
+.pr-f .s input{background:#eef5fc;color:#1a5a8a;font-weight:700}.pr-f .b input{background:#fdf1e9;color:#a0451a}
+.pr-ks{display:flex;flex-wrap:wrap;gap:6px}
+@media(max-width:700px){.pr-tb{display:none}.pr-cs{display:block}.pr-l{display:none}.pr-s{display:inline}.pr-t{padding:6px 10px}.pr-ks .pr-t{padding:6px 9px;font-size:12.5px}.pr-cate{margin-left:0}}
+</style>
 <div id="price-list-screen" class="hidden" style="position:fixed;inset:0;background:#f0f2f5;z-index:1000;display:flex;flex-direction:column">
   <div style="background:#1a2535;color:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px;flex-shrink:0">
     <button onclick="closePriceScreen()" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;padding:0;line-height:1">←</button>
@@ -42564,8 +42740,9 @@ input.crm3-ro{background:#f4f4f4;border-color:#e0e0e0;color:#666;cursor:default;
     <button onclick="openPriceItemEdit(null)" style="font-size:12px;padding:5px 12px;background:#2a7a4a;color:#fff;border:none;border-radius:8px;cursor:pointer;font-family:inherit">＋ 新規</button>
   </div>
   <div style="padding:10px 14px;background:#fff;border-bottom:1px solid #e8e8e8;flex-shrink:0">
-    <input id="price-search" type="text" oninput="filterPriceList()" placeholder="🔍 商品名・カテゴリで検索..."
+    <input id="price-search" type="text" oninput="filterPriceList()" placeholder="🔍 品名・カテゴリ・払い先・備考で さがす"
       style="width:100%;box-sizing:border-box;padding:9px 14px;border:1px solid #ddd;border-radius:10px;font-size:14px;font-family:inherit;outline:none">
+    <div id="price-tabs"></div>
   </div>
   <div id="price-list-container" style="flex:1;overflow-y:auto;padding:14px"></div>
 </div>

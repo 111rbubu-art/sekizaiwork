@@ -423,7 +423,13 @@ export function hlr(shape, view, L){
   var keep = function(Q, S){ if (!S.length) return Q; var on = mkOn(S); return Q.filter(function(g){ return !(on(g.a) && on(g.b) && on([(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2])); }); };
   var dup = function(Q){ var seen = {}, k = function(q){ return Math.round(q[0] * 50) + ',' + Math.round(q[1] * 50); };   // 重なった 同じ 線（輪郭と つなぎ目）は 1 本に
     return Q.filter(function(g){ var a = k(g.a), b = k(g.b), key = a < b ? a + '|' + b : b + '|' + a; if (seen[key]) return false; seen[key] = 1; return true; }); };
-  var vis = dup(keep(segs(p.visible), SV)), hid = dup(keep(segs(p.hidden), SH));
+  // 真横から 見た 曲線（途中で 止まる R の 棚 など）は 投影の 計算で 端が 立体の 外へ 1 mm ほど はみ出す → 立体の 幅に 収める（v0.9.237：外形の 枠が ずれて、手順を 戻した とき 寸法が ついて 来なかった）
+  var fitB = function(Q){ return Q; };
+  if (!L) try { var mv = shape.mesh({ tolerance:0.2, angularTolerance:0.3 }).vertices, b0 = [Infinity, Infinity], b1 = [-Infinity, -Infinity];
+    for (var i = 0; i + 2 < mv.length; i += 3) { var q0 = pj([mv[i], mv[i + 1], mv[i + 2]]); for (var k0 = 0; k0 < 2; k0++) { if (q0[k0] < b0[k0]) b0[k0] = q0[k0]; if (q0[k0] > b1[k0]) b1[k0] = q0[k0]; } }
+    var cl = function(q){ return [0, 1].map(function(k){ return q[k] < b0[k] - 0.2 ? b0[k] : q[k] > b1[k] + 0.2 ? b1[k] : q[k]; }); };
+    if (isFinite(b0[0])) fitB = function(Q){ return Q.map(function(g){ return Object.assign({}, g, { a:cl(g.a), b:cl(g.b) }); }).filter(function(g){ return Math.hypot(g.a[0] - g.b[0], g.a[1] - g.b[1]) > 1e-3; }); }; } catch (e) { console.warn('hlr fit', e); }
+  var vis = dup(keep(fitB(segs(p.visible)), SV)), hid = dup(keep(fitB(segs(p.hidden)), SH));
   // 見える 線と 重なる 隠れ線は 出さない
   if (hid.length && vis.length) { var onV = mkOn(vis.map(function(g){ return [g.a, g.b]; })); hid = hid.filter(function(g){ return !(onV(g.a) && onV(g.b) && onV([(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2])); }); }
   return { vis:vis, hid:hid };

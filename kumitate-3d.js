@@ -409,6 +409,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     scene.updateMatrixWorld(true);
     if (!fitted || refit) { fit(); fitted = true; }
     dirty = true;
+    if (ptL.length) setPoints(ptL);   // 石を かき直した あとも 指した 色を 残す
   }
   // 写実の 影の 範囲（v0.8.165 で 基礎の コンクリートは やめた）
   function realBase(){ while (baseG.children.length) { var o = baseG.children.pop(); o.geometry.dispose(); [].concat(o.material).forEach(function(mt){ if (mt.map) mt.map.dispose(); mt.dispose(); }); }
@@ -433,7 +434,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
   renderer.domElement.addEventListener('pointerdown', function(e){ down = e.button === 0 ? { x:e.clientX, y:e.clientY, mouse:e.pointerType === 'mouse' } : null; });   // 左で 押した ときだけ 選ぶ
   // 窓で 選ぶ（マウスの 左で 引く。v0.8.48）：左から 右＝囲んだ 部材（青の 実線）、右から 左＝かかった 部材（緑の 破線）。AutoCAD・Fusion と 同じ
   renderer.domElement.addEventListener('pointermove', function(e){
-    if (!down || !down.mouse || !onBox || PM || MS || SZ || szDrag || !(e.buttons & 1)) return;
+    if (!down || !down.mouse || !onBox || PT || PM || MS || SZ || szDrag || !(e.buttons & 1)) return;
     if (!selRect && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6) return;
     if (!selRect) { selRect = document.createElement('div'); selRect.style.cssText = 'position:fixed;z-index:40;pointer-events:none'; document.body.appendChild(selRect); try { renderer.domElement.setPointerCapture(e.pointerId); } catch (er) {} }
     var cross = e.clientX < down.x;
@@ -455,6 +456,7 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     down = null;
     var rc = renderer.domElement.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1), cam);
+    if (PT) { var pth = ptHit(e); if (pth && PT.onClick) PT.onClick(pth); return; }   // 言葉で直す：石や R を 指す（v0.8.326）
     if (JM) { var jh = ray.intersectObjects(jMeshes.concat(meshes), false); if (jh.length && jh[0].object.userData.jari) JM(jh[0].object.userData.jari); return; }   // 砂利を 外す・戻す
     if (PM) { var inf = pmHit(e); if (inf && PM.onClick) PM.onClick(inf); return; }
     if (MS) { var mi = msHit(e); if (MS.onClick) MS.onClick(mi ? msOut(mi) : null); return; }
@@ -462,10 +464,24 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     if (onPick) onPick(hits.length ? hits[0].object.userData.key : null, e);
   });
   // ダブルクリック＝onDbl（モデリングは v0.8.103 から 渡さない＝何も しない）
-  if (onDbl) renderer.domElement.addEventListener('dblclick', function(e){ if (PM || MS || e.button !== 0) return;
+  if (onDbl) renderer.domElement.addEventListener('dblclick', function(e){ if (PT || PM || MS || e.button !== 0) return;
     var rc = renderer.domElement.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1), cam);
     var hits = ray.intersectObjects(meshes, false); if (hits.length) onDbl(hits[0].object.userData.key); });
+  // ── 石や その 一部（角の R など）を 指す（v0.8.326・「言葉で直す」）。opts = { onHover(info|null), onClick(info) }、info = { key, p:{x,y,z} }
+  var PT = null, ptL = [], ptT = 0, ptG = new THREE.Group(); scene.add(ptG);
+  function ptHit(e){ var rc = renderer.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1), cam);
+    var h = ray.intersectObjects(meshes, false)[0]; return h ? { key:h.object.userData.key, p:{ x:h.point.x, y:h.point.y, z:h.point.z }, x:e.clientX, y:e.clientY } : null; }
+  renderer.domElement.addEventListener('pointermove', function(e){ if (!PT || e.buttons) return; var now = performance.now(); if (now - ptT < 30) return; ptT = now;
+    var i = ptHit(e); renderer.domElement.style.cursor = i ? 'pointer' : 'crosshair'; if (PT.onHover) PT.onHover(i); });
+  renderer.domElement.addEventListener('pointerleave', function(){ if (PT && PT.onHover) PT.onHover(null); });
+  function pointMode(opts){ PT = opts || null; renderer.domElement.style.cursor = PT ? 'crosshair' : ''; }
+  // 指した 所の 色：[{ key, color, box:{x0,x1,y0,y1,z0,z1}（あれば その 中の 面だけ） }]
+  function setPoints(list){ ptL = list || []; clearDeep(ptG); ptL.forEach(function(q){ meshes.forEach(function(m){ if (m.userData.key !== q.key) return; var w = wtris(m), B = q.box, a = [];
+        for (var i = 0; i < w.length; i += 9) { if (B) { var on = true; for (var j = 0; j < 9 && on; j += 3) on = w[i + j] > B.x0 - 0.6 && w[i + j] < B.x1 + 0.6 && w[i + j + 1] > B.y0 - 0.6 && w[i + j + 1] < B.y1 + 0.6 && w[i + j + 2] > B.z0 - 0.6 && w[i + j + 2] < B.z1 + 0.6; if (!on) continue; }
+          var tn = triN(w, i / 9); if (!tn) continue; for (var n = 0; n < 9; n++) a.push(w[i + n] + tn.n.getComponent(n % 3) * 0.8); }   // 石の 面と 重なって まだらに ならない ように 0.8 mm 外
+        if (!a.length) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(a, 3));
+        var o = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color:new THREE.Color(q.color), transparent:true, opacity:B ? 0.9 : 0.4, depthWrite:false, side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3 })); o.renderOrder = 995; ptG.add(o); }); }); dirty = true; }
   // ── 支点を 選ぶ（足した 部材の 置き方）。マウスを 当てた 部材の 面の 角・辺の 中点・面の 中心に 吸い付く。そこから 外れたら 面の 上の 点 ──
   // opts = { ok:function(鍵)→押せるか, onHover(info|null), onClick(info) }。info = { key, face, f:[fx,fy,fz], snap:'corner'|'edge'|'center'|'', p:{x,y,z} }
   var siteBands = [], PM = null, marks = new THREE.Group(), hoverG = new THREE.Group(); marks.renderOrder = 999; hoverG.renderOrder = 999; scene.add(marks); scene.add(hoverG);
@@ -770,5 +786,5 @@ export function create(box, onPick, onDbl, onCtx, onBox){
     ground.visible = mode !== 'off' && MODE !== 'real';
     gm.transparent = mode === 'half'; gm.opacity = mode === 'half' ? 0.35 : 1; gm.depthWrite = mode !== 'half'; gm.needsUpdate = true; dirty = true;
   }
-  return { update:update, setMode:setMode, setGloss:setGloss, setRealEdge:setRealEdge, mode:function(){ return MODE; }, fit:fit, look:look, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ var off = MODE === 'real' ? reflRender() : null; renderer.render(scene, cam); var u = renderer.domElement.toDataURL('image/png'); if (off) { off(); renderer.render(scene, cam); } return u; }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
+  return { update:update, setMode:setMode, setGloss:setGloss, setRealEdge:setRealEdge, mode:function(){ return MODE; }, fit:fit, look:look, setGround:setGround, setTexture:setTexture, setTexScale:setTexScale, setLight:setLight, jariMode:function(cb){ JM = cb || null; renderer.domElement.style.cursor = JM ? 'pointer' : ''; }, pickMode:pickMode, pointMode:pointMode, setPoints:setPoints, setMarks:setMarks, measureMode:measureMode, setMeasures:setMeasures, sizeMode:sizeMode, dragging:function(){ return !!szDrag; }, project:function(p){ var rc = renderer.domElement.getBoundingClientRect(), q = scr(new THREE.Vector3(p.x, p.y, p.z), rc); return { x:rc.left + q.x, y:rc.top + q.y }; }, png:function(){ var off = MODE === 'real' ? reflRender() : null; renderer.render(scene, cam); var u = renderer.domElement.toDataURL('image/png'); if (off) { off(); renderer.render(scene, cam); } return u; }, dispose:function(){ alive = false; clear(); cache.forEach(function(pg){ pg.traverse(function(o){ if (o.geometry) o.geometry.dispose(); }); }); cache.clear(); renderer.dispose(); } };
 }

@@ -938,19 +938,26 @@ var KM = (function(){
     return { hk:hk, glH:gh, H:H, bury:bury, step0:step0, step:step, stepGL:step0 != null ? r1(step - bury) : null, ideal:r1(gh / 2) };
   }
   // ── 角の R・段の 削りの 始まりの 高さ（v0.8.325・2026-12-26 本人「階段の 高さを 上げたら 腰石の R部分が 階段と ずれた。指示して 変更できる ように」）──
-  // st.cutY[鍵] ＝ { to:合わせる 石の 鍵, y:石の 下から mm, from:元の 始まり（図の 座標） }。to の 石が あれば その 上に いつも 合う（無ければ y の 高さ）
-  // 天面から 見た 削り（top.cuts）で、途中の 高さから 石の 上まで 削る もの だけ。変えた 所は shape.__cut（[{ a:前, b:後 }]＝図の 座標）に 残す（加工図面を 合わせる ため）
+  // st.cutY[鍵] ＝ { 削りの 番号（部品.削り。例 '0.0'）:{ to:合わせる 石の 鍵, y:石の 下から mm, from:元の 始まり（図の 座標） } }。to の 石が あれば その 上に いつも 合う（無ければ y の 高さ）
+  // 天面から 見た 削り（top.cuts）で、途中の 高さから 石の 上まで 削る もの だけ。1 つの 石に いくつ あっても 1 か所ずつ（v0.8.326）
+  // 変えた 所は shape.__cut（[{ a:前, b:後, … }]＝図の 座標）に 残す（加工図面を 合わせる ため）。x0〜x1 は 左右（石の 真ん中が 0）、z0〜z1 は 前から
   function cutStarts(def, w, d, h){ var out = []; ((def && def.components) || []).forEach(function(c, ci){ var v = c.shape && c.shape.views, tc = v && v.top && v.top.cuts, bs = v && v.base; if (!tc || !tc.length || !v.front || !bs) return;
-      var sv = BZ.scaleViews(v, w, d, h).top.cuts, ay = +(c.at && c.at.y) || 0; tc.forEach(function(ct, i){ if (ct.anc || !(ct.y0 > 1) || ct.y1 < bs.H - 1 || ct.y0 >= bs.H) return; out.push({ ci:ci, i:i, from:ct.y0, y:r1(sv[i].y0 + ay), ay:ay, pts:ct.pts, base:bs }); }); }); return out; }
+      var sv = BZ.scaleViews(v, w, d, h).top.cuts, ay = +(c.at && c.at.y) || 0; tc.forEach(function(ct, i){ if (ct.anc || !(ct.y0 > 1) || ct.y1 < bs.H - 1 || ct.y0 >= bs.H) return;
+        var X = sv[i].pts.map(function(q){ return Math.max(-w / 2, Math.min(w / 2, q[0])); }), Z = sv[i].pts.map(function(q){ return Math.max(0, Math.min(d, q[1])); }), mn = function(L){ return Math.min.apply(null, L); }, mx = function(L){ return Math.max.apply(null, L); };
+        out.push({ id:ci + '.' + i, ci:ci, i:i, from:ct.y0, y:r1(sv[i].y0 + ay), ay:ay, n:ct.pts.length, base:bs, x0:mn(X), x1:mx(X), z0:mn(Z), z1:mx(Z) }); }); }); return out; }
   function cutRule(st, p, boxes, ng){ Object.keys(st.cutY || {}).forEach(function(k){
-      var C = st.cutY[k], q = p[k], b = boxes[k], t = C && C.to && boxes[C.to]; if (!C || !q || !b || !q.shape) return;
-      var y = r1(t ? t.y1 - b.y0 : +C.y), L = cutStarts(q.shape, q.w, q.d, q.h), M = L.filter(function(x){ return Math.abs(x.from - C.from) < 1; }); if (!M.length) M = L; if (!M.length || !isFinite(y)) return;
-      if (y < 5 || y > q.h - 5) { ng.push(q.name + 'の 削りの 始まり ' + y + ' が 石（高さ ' + q.h + '）の 外'); return; }
-      M = M.filter(function(x){ return Math.abs(x.y - y) > 0.05; }); if (!M.length) return;
-      var nd = clone(q.shape), log = [];
-      M.forEach(function(x){ var ct = nd.components[x.ci].shape.views.top.cuts[x.i], vv = nd.components[x.ci].shape.views, lo = 0, hi = x.base.H, m;   // 伸び縮みの 後で y に なる 図の 高さ（二分法）
+      var C = st.cutY[k], q = p[k], b = boxes[k]; if (!C || !q || !b || !q.shape) return;
+      var L = cutStarts(q.shape, q.w, q.d, q.h), nd = null, log = [];
+      Object.keys(C).forEach(function(id){ var c = C[id], t = c && c.to && boxes[c.to], x = L.filter(function(o){ return o.id === id && Math.abs(o.from - c.from) < 1; })[0]; if (!x) return;
+        var y = r1(t ? t.y1 - b.y0 : +c.y); if (!isFinite(y)) return;
+        if (y < 5 || y > q.h - 5) { ng.push(q.name + 'の 削りの 始まり ' + y + ' が 石（高さ ' + q.h + '）の 外'); return; }
+        if (Math.abs(x.y - y) <= 0.05) return;
+        nd = nd || clone(q.shape); var vv = nd.components[x.ci].shape.views, ct = vv.top.cuts[x.i], lo = 0, hi = x.base.H, m;   // 伸び縮みの 後で y に なる 図の 高さ（二分法）
         for (var n = 0; n < 40; n++) { m = (lo + hi) / 2; ct.y0 = m; if (BZ.scaleViews(vv, q.w, q.d, q.h).top.cuts[x.i].y0 + x.ay < y) lo = m; else hi = m; }
-        ct.y0 = Math.round(m * 100) / 100; if (!log.some(function(o){ return o.a === x.from; })) log.push({ a:x.from, b:ct.y0, H:x.base.H, ya:x.y, yb:y }); });
+        ct.y0 = Math.round(m * 100) / 100; log.push({ a:x.from, b:ct.y0, H:x.base.H, ya:x.y, yb:y, fx:[x.x0 / q.w + 0.5, x.x1 / q.w + 0.5], fz:[x.z0 / q.d, x.z1 / q.d] }); });
+      if (!nd) return;
+      // 同じ 高さから 始まる 削りが ぜんぶ 同じ 高さへ 動いた ときだけ 図の 線を 丸ごと 動かす（all）。1 か所だけの ときは その 場所の 線だけ
+      log.forEach(function(g){ g.all = log.filter(function(o){ return o.a === g.a && o.b === g.b; }).length === L.filter(function(o){ return Math.abs(o.from - g.a) < 0.05; }).length; });
       nd.__cut = log; p[k] = Object.assign({}, q, { shape:nd }); }); }
   function fitFence(data, st, p, ng){
     var v = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], fs = v && v.set; if (!fs || !fs.fit) return null;

@@ -252,7 +252,7 @@ function kmSheetInfo(g){ var p = kmPart(g.ks[0]), sk = p && p.shape && p.shape.s
   var z = kmSheetWdh(fr), lk = (p.shape && p.shape.lock) || {}, m = kmBaseWdh(g), diff = [];
   if (z) KM_AX.forEach(function(a, i){ if (Math.abs(+m[i] - z[i]) > 0.5) diff.push({ ax:a[0], n:a[1], sheet:z[i], model:+m[i], lock:+lk[a[0]] > 0 && Math.abs(+lk[a[0]] - z[i]) < 0.5 }); });
   // 角の R・削りの 始まりを モデリングで 変えた（shape.__cut・v0.9.236）：図の 線は モデリングが 動かして 渡す。立体の 絵を 今の 形で かき直す ため ちがいに 入れる
-  if (z) ((p.shape && p.shape.__cut) || []).forEach(function(c){ diff.push({ ax:'C', n:'削りの 始まり', sheet:c.ya, model:c.yb }); });
+  if (z) ((p.shape && p.shape.__cut) || []).forEach(function(c){ if (!diff.some(function(x){ return x.ax === 'C' && x.sheet === c.ya && x.model === c.yb; })) diff.push({ ax:'C', n:'削りの 始まり', sheet:c.ya, model:c.yb }); });
   return { fr:fr, sk:sk, paper:fr.sheet.paper === 'A4h' ? 'A4h' : 'A4', n:fr.sheet.n, wdh:z, diff:diff, ver:p.shape.version || 0,
     from:p.shape.__from === 'job' ? 'job' : 'master' }; }
 // 大きさ違いの とき：鍵の ちがい だけ なら そのまま 使う。ほかは 保存した 加工図面を もとに モデリングの 大きさに 合わせた 図（kmStretchSheet）を 使う

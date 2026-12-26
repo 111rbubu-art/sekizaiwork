@@ -495,6 +495,7 @@ var KM = (function(){
     });
     areaSub(st, p, boxes, gaps, ng, data);
     followHost(st, p, p0, boxes);
+    cutRule(st, p, boxes, ng);
     Object.keys(p).forEach(function(k){ p[k].nck = nochkOf(st.nochk, k, p[k]) ? 1 : 0; });
     var jerr = jointCheck(data, st, p, ng), waku = areaWaku(st, wakuOf(data, st, p, boxes)), A0 = areaOf(st), fen0 = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence];
     return { parts:p, p0:p0, boxes:boxes, hits:interferences(p, boxes, 1, p0), nochkM:st.nochk || {}, errs:errs, notes:notes, ng:ng, fit:ff, gaps:gaps, chg:chg, gl:gl, jerr:jerr, waku:waku, haiS:setHai(st, data) ? haiRect(setHai(st, data), p, boxes, Object.keys(boxes).filter(function(k){ return p[k].visible !== false && (p[k].role === '拝石' || /^拝石(?!台)/.test(p[k].name || '')); })[0]) : null, tsite:tin ? tin.site : A0 && !(fen0 && fen0.set) ? { x0:A0.x0, x1:A0.x1, z0:A0.z0, z1:A0.z1 } : null };
@@ -936,6 +937,21 @@ var KM = (function(){
     });
     return { hk:hk, glH:gh, H:H, bury:bury, step0:step0, step:step, stepGL:step0 != null ? r1(step - bury) : null, ideal:r1(gh / 2) };
   }
+  // ── 角の R・段の 削りの 始まりの 高さ（v0.8.325・2026-12-26 本人「階段の 高さを 上げたら 腰石の R部分が 階段と ずれた。指示して 変更できる ように」）──
+  // st.cutY[鍵] ＝ { to:合わせる 石の 鍵, y:石の 下から mm, from:元の 始まり（図の 座標） }。to の 石が あれば その 上に いつも 合う（無ければ y の 高さ）
+  // 天面から 見た 削り（top.cuts）で、途中の 高さから 石の 上まで 削る もの だけ。変えた 所は shape.__cut（[{ a:前, b:後 }]＝図の 座標）に 残す（加工図面を 合わせる ため）
+  function cutStarts(def, w, d, h){ var out = []; ((def && def.components) || []).forEach(function(c, ci){ var v = c.shape && c.shape.views, tc = v && v.top && v.top.cuts, bs = v && v.base; if (!tc || !tc.length || !v.front || !bs) return;
+      var sv = BZ.scaleViews(v, w, d, h).top.cuts, ay = +(c.at && c.at.y) || 0; tc.forEach(function(ct, i){ if (ct.anc || !(ct.y0 > 1) || ct.y1 < bs.H - 1 || ct.y0 >= bs.H) return; out.push({ ci:ci, i:i, from:ct.y0, y:r1(sv[i].y0 + ay), ay:ay, pts:ct.pts, base:bs }); }); }); return out; }
+  function cutRule(st, p, boxes, ng){ Object.keys(st.cutY || {}).forEach(function(k){
+      var C = st.cutY[k], q = p[k], b = boxes[k], t = C && C.to && boxes[C.to]; if (!C || !q || !b || !q.shape) return;
+      var y = r1(t ? t.y1 - b.y0 : +C.y), L = cutStarts(q.shape, q.w, q.d, q.h), M = L.filter(function(x){ return Math.abs(x.from - C.from) < 1; }); if (!M.length) M = L; if (!M.length || !isFinite(y)) return;
+      if (y < 5 || y > q.h - 5) { ng.push(q.name + 'の 削りの 始まり ' + y + ' が 石（高さ ' + q.h + '）の 外'); return; }
+      M = M.filter(function(x){ return Math.abs(x.y - y) > 0.05; }); if (!M.length) return;
+      var nd = clone(q.shape), log = [];
+      M.forEach(function(x){ var ct = nd.components[x.ci].shape.views.top.cuts[x.i], vv = nd.components[x.ci].shape.views, lo = 0, hi = x.base.H, m;   // 伸び縮みの 後で y に なる 図の 高さ（二分法）
+        for (var n = 0; n < 40; n++) { m = (lo + hi) / 2; ct.y0 = m; if (BZ.scaleViews(vv, q.w, q.d, q.h).top.cuts[x.i].y0 + x.ay < y) lo = m; else hi = m; }
+        ct.y0 = Math.round(m * 100) / 100; if (!log.some(function(o){ return o.a === x.from; })) log.push({ a:x.from, b:ct.y0, H:x.base.H, ya:x.y, yb:y }); });
+      nd.__cut = log; p[k] = Object.assign({}, q, { shape:nd }); }); }
   function fitFence(data, st, p, ng){
     var v = (data.partsData.FENCE_VARIANTS || {})[st.sel.fence], fs = v && v.set; if (!fs || !fs.fit) return null;
     var F = fs.fit, c = fitCur(fs, st), dW = r1(c.W - F.W.std), dD = r1(c.D - F.D.std), dH = r1(c.H - F.H.std);
@@ -1736,6 +1752,6 @@ var KM = (function(){
   }
 
   return { SHAKU:SHAKU, sai:sai, shapeSize:shapeSize, growOf:growOf, setSize:setSize, glOf:glOf, fixJoints:fixJoints, evalExpr:evalExpr, formula:formula, KINDS:KINDS, variants:variants, gather:gather, pos:pos,
-    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, areaOf:areaOf, areaOfK:areaOfK, tobaLim:tobaLim, jointOf:jointOf, addSets:addSets, normFit:normFit, towerExt:towerExt, towerExtSt:towerExtSt, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, nochkOf:nochkOf, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
+    applyDim:applyDim, applyPos:applyPos, towerNeed:towerNeed, wakuJudge:wakuJudge, areaOf:areaOf, areaOfK:areaOfK, tobaLim:tobaLim, jointOf:jointOf, addSets:addSets, normFit:normFit, towerExt:towerExt, towerExtSt:towerExtSt, fitMove:fitMove, fitCur:fitCur, setSelId:setSelId, setToVariant:setToVariant, interferences:interferences, compute:compute, placeFree:placeFree, shapeOver:shapeOver, solidBox:solidBox, cutStarts:cutStarts, anchorHoles:anchorHoles, stripAnc:stripAnc, oriSize:oriSize, oriPt:oriPt, frameOf:frameOf, framePt:framePt, rotY:rotY, nochkOf:nochkOf, autoDesign:autoDesign, saiGroups:saiGroups, estimate:estimate, newState:newState };
 })();
 if (typeof module !== 'undefined') module.exports = KM;

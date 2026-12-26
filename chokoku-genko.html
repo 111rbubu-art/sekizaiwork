@@ -3010,7 +3010,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v60.0";
+var APP_VER = "v60.1";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -13881,7 +13881,7 @@ function rubLineStats(items, q, mpp){
     hMm: _med(hs) * mpp,
     wMm: _med(items.map(function(it){ return it.w; })) * (mmPerPxX() || mpp),
     inkMm: _med(items.map(function(it){ return it.ink; })) * mpp,
-    pitchMm: (pitches.length ? _med(pitches) : pitch) * mpp,
+    pitchMm: (pitches.length ? _med(pitches) : _med(hs)) * mpp,   /* 字が 1 つだけの 列は 字の高さ（v60.1） */
     gapMm: _med(gaps) * mpp,
     cxMm: mx * (mmPerPxX() || mpp),
     topMm: items[0].y0 * mpp,
@@ -14444,7 +14444,7 @@ function _rubShotChar(img, side){
   return { w: w * side / N, h: h * side / N, edge: edge,
            full: (edge > 0.3 && w >= N*0.8 && h >= N*0.8) };
 }
-function rubAiPlan(trusted, quiet){
+function rubAiPlan(trusted, quiet, noAsk){
   if (!RUB.data) return { err: "先に拓本を読み込んでください。" };
   var q = rubBandQ(), t = thr(), mpp = mmPerPx();      /* 下の列なら境目から下だけ（v25.8） */
   if (!trusted && rubBandKnown()) trusted = true;      /* 調べた列に合わせた帯（v26.2） */
@@ -14884,7 +14884,7 @@ async function rubAiBand(noAsk, trusted){
   var base = takuApiBase();
   RUB.aiWhy = "";
   if (!base){ aiBandNo("［設定］に拓本AIの住所を入れてください。"); return; }
-  var PL = rubAiPlan(trusted, false);
+  var PL = rubAiPlan(trusted, false, noAsk);
   if (PL.err){ aiBandNo(PL.err); return; }
   var q = PL.q, t = PL.t, mpp = PL.mpp, pitch = PL.pitch, pitFrom = PL.pitFrom;
   var side = PL.side, cx0 = PL.cx0, ys = PL.ys, stepY = PL.stepY;
@@ -18660,6 +18660,25 @@ function rubLineIsLow(L){
     return y0 > 0 && T >= y0 - 8;
   });
 }
+/* ───── **年齢の数字は どこから か**（v60.1。本人の報告「年齢と俗名のくくりが間違ってます」）─────
+   才・歳から 数字のあいだ さかのぼるだけだと、名前の おわりが 数字の字（八・三・一 など）の とき、
+   「○八 六十八才」が「○」＋「八六十八才」に なっていた。a〜b（b は 数字の すぐ下）の 数字の並びのうち、
+   ① 年齢として 読める（百・十・一の 位の 順。六八 のような 位取りも）いちばん 長い おわりの部分だけを とり、
+   ② その中に ほかの 字送りの 1.4 倍より 広い 空きが あれば、いちばん 広い 空きの 下からに する。 */
+var RUBAGE = /^(?:(?:一?百)?(?:[二三四五六七八九]?十|廿|卅)?[一二三四五六七八九]?|[一二三四五六七八九][〇零一二三四五六七八九]|一[〇零一二][〇零一二三四五六七八九]|[0-9０-９]{1,3})$/;
+function rubAgeHead(L, chs, a, b){
+  var s = "", i, h = -1;
+  for (i = a; i < b; i++) s += (chs[i] || "").charAt(0) || "?";
+  for (i = 0; i < s.length && h < 0; i++) if (RUBAGE.test(s.slice(i))) h = a + i;
+  if (h < 0) return a;                                 /* 読めない字が まじる など：前のまま */
+  var d = [], k;
+  function cy(j){ var q = L.items[j] && L.items[j].px; return q ? q.y + q.h / 2 : NaN; }
+  for (i = h + 1; i <= b && i < L.items.length; i++) d.push(cy(i) - cy(i - 1));
+  if (d.length < 2 || !d.every(function(v){ return v > 0; })) return h;
+  for (i = 0, k = 0; i < d.length - 1; i++) if (d[i] > d[k]) k = i;       /* 才・歳の すぐ上では 切らない */
+  var rest = d.filter(function(v, j){ return j !== k; });
+  return (k < d.length - 1 && d[k] > _med(rest) * 1.4 && RUBAGE.test(s.slice(h - a + k + 1))) ? h + k + 1 : h;
+}
 function rubGrpApply(L, hit, ch, isNum, chs){
   chs = chs || {};
   var nIt9 = (L.items || []).length;
@@ -19060,7 +19079,7 @@ function rubGrpApply(L, hit, ch, isNum, chs){
          数字が見つからなければ、大きな空き／5 字手前を使う。 */
       var nw = nB;
       while (nw - 1 >= 0 && isNum[nw - 1] && nB - (nw - 1) <= 5) nw--;
-      if (nw < nB) nA = nw;
+      if (nw < nB) nA = rubAgeHead(L, chs, nw, nB);     /* 名前の おわりの 数字は 年齢に 入れない（v60.1） */
       else {
         var gp = rubGrpGapAt(L);                  /* 大きく空いた所から下 */
         nA = (gp > 0 && gp <= nB) ? gp : Math.max(0, nB - 4);
@@ -19135,10 +19154,16 @@ function rubGrpApply(L, hit, ch, isNum, chs){
       if (isNum[t8] || (c8n && RUBANCH.nHead.indexOf(c8n) >= 0)){ fN8 = t8; break; }
     }
     if (fN8 > restA) restA = fN8;
-    for (t8 = restA; t8 <= restB; t8++) if (isNum[t8]) nNum++;
+    if (fN8 >= 0 && isNum[fN8]){                       /* 名前の おわりの 数字は 年齢に 入れない（v60.1） */
+      for (t8 = fN8; t8 <= restB && isNum[t8];) t8++;
+      restA = rubAgeHead(L, chs, fN8, t8);
+      /* 列の いちばん下の 数字 1 字だけ（才・歳の 枠が 無い）は 名前の おわり（「寅八」など） */
+      if (restA === restB && restA > mtEnd + 1 && !L.items[restA].g) restA = mtEnd + 1, nNum = -1;
+    }
+    if (nNum >= 0) for (t8 = restA; t8 <= restB; t8++) if (isNum[t8]) nNum++;
     var allFree = true;
     for (t8 = restA; t8 <= restB; t8++) if (L.items[t8].g) allFree = false;
-    if (allFree && (nNum >= 1 || (restB - restA + 1) <= 6)){
+    if (allFree && nNum >= 0 && (nNum >= 1 || (restB - restA + 1) <= 6)){
       gR9 = "nenaft";
       /* 数字が 2 つ以上あれば 字の大きさは見ない（v42.3。上の 年齢 と同じ理由） */
       if (nNum >= 2){
@@ -31152,7 +31177,7 @@ async function awAna(only){
       awRun("墨を出しています（社内の拓本AI）"); await rubAnalyzeBU();
       if (dead()) return;
       if (AIPROG_STOP || C.stop) throw new Error("解析を 止めました");
-      C.why = awLines().length ? "" : $("msg").textContent;       /* 解析が 止まった わけ（知らせの 文） */
+      C.why = awLines().length ? "" : $("msg").textContent.split("ここまで：")[0];       /* 解析が 止まった わけ（知らせの 文） */
     }
     /* 社内AI が 字を ほとんど 見つけられなかった ときは、列に たよらず 拓本ぜんたいを Claude に 読ませる（v60.0） */
     var nC = awLines().reduce(function(a, L){ return a + L.items.length; }, 0), whole = nC < 6;

@@ -5744,9 +5744,29 @@ function d3SzDif(){ var a = d3SzNow(), m = PD && PD.m; return !!(a && m && [m.W,
 function d3SzFit(){ var tx = PD.tx || [], z = d3SzDif(); PD.tx = [];
   if (z) { var to = [PD.m.W, PD.m.D, PD.m.H]; skStretch(D, d3SzNow(), to); if (!D.info) D.info = {}; D.info.d3sz = to; }
   if (tx.length && D3) D.ents.forEach(function(e){ if (e.t === 'text' && !e.frame && e.s) e.s = D3.swap(e.s, tx); });
+  PD.txm = tx.filter(function(q){ return q.mv; }).map(function(q){ return q.mv; });
   return z || tx.length > 0; }
+// 図に ある 穴・削りを 言葉で 動かした（v0.9.237）：前の 場所（まん中・端）に ある 寸法の 端・引出線・穴の 文字を 新しい 場所へ。同じ 所に 動いて いない 穴も ある ときは 触らない。🔒（d.lock）は 数えて 残す
+function d3FigFollow(){ var L = PD.txm || [], res = { n:0, lock:0 }; PD.txm = []; if (!L.length || !D3 || !PD.mod.camOf) return res; var S1 = [PD.m.W, PD.m.D, PD.m.H], EM = D3.endMove, seen = new Set(), lk = new Set();
+  var views = {}; D.ents.forEach(function(e){ if (e.pv && SK_HV[e.pv] && !e.iso) views[e.pv] = 1; });
+  Object.keys(views).forEach(function(v){ var M = null; try { M = d3ViewMap(v); } catch (e) {} if (!M) return; var E = M.E;
+    var B2 = function(b){ var p = M.to(b[0]), q = M.to(b[1]); return { x:[Math.min(p.x, q.x), (p.x + q.x) / 2, Math.max(p.x, q.x)], y:[Math.min(p.y, q.y), (p.y + q.y) / 2, Math.max(p.y, q.y)] }; };
+    L.forEach(function(m){ var fit = function(b){ return B2(b.map(function(c){ return EM(c, m.S, S1); })); }, o = fit(m.b0), w = fit(m.b1), R = m.rest.map(fit);
+      var to = function(ax, u){ for (var i of [1, 0, 2]) if (Math.abs(o[ax][i] - u) < 0.6) return R.some(function(r){ return r[ax].some(function(t){ return Math.abs(t - u) < 0.6; }); }) ? 'both' : w[ax][i] - o[ax][i]; return 0; };
+      var inn = function(p, t){ return p.x > o.x[0] - t && p.x < o.x[2] + t && p.y > o.y[0] - t && p.y < o.y[2] + t; }, dx = w.x[1] - o.x[1], dy = w.y[1] - o.y[1], face = Math.abs(M.dt(m.f === 'top' ? [0, 0, 1] : m.f === 'front' ? [0, 1, 0] : [1, 0, 0], M.cam.d)) > 0.99, k = face && m.dia0 && m.dia1 ? m.dia1 / m.dia0 : 1;
+      D.dims.forEach(function(d){ if (d.iso || d.a3 || !d.a || !d.b || d.pv && d.pv !== v) return; var P0 = d.a, Q0 = d.b; if (!d.pv && [P0, Q0].some(function(q){ return q.x < E.x0 - 2 || q.x > E.x1 + 2 || q.y < E.y0 - 2 || q.y > E.y1 + 2; })) return;
+        if (d.mode === 'hole' || d.mode === 'dia' || d.mode === 'rad') { var c = d.mode === 'dia' ? P((P0.x + Q0.x) / 2, (P0.y + Q0.y) / 2) : P0; if (!face || !inn(c, 1) || !dx && !dy && k === 1) return; if (d.lock) { lk.add(d); return; }
+          [d.a, d.b].forEach(function(q){ q.x = w.x[1] + (q.x - o.x[1]) * (inn(q, 1) ? k : 1); q.y = w.y[1] + (q.y - o.y[1]) * (inn(q, 1) ? k : 1); }); if (d.off) { d.off.x += dx; d.off.y += dy; } if (d.r) d.r *= k; if (d.text && D3.holeText) d.text = D3.holeText(d.text, m); seen.add(d); return; }
+        if (d.mode !== 'h' && d.mode !== 'v') return; var ax = d.mode === 'h' ? 'x' : 'y', cx = ax === 'x' ? 'y' : 'x', mvd = [d.a, d.b].map(function(q){ var t = to(ax, q[ax]); if (t === 'both') { var hit = Math.abs(q.x - o.x[1]) < 0.6 && Math.abs(q.y - o.y[1]) < 0.6; t = hit ? w[ax][1] - o[ax][1] : 0; } return t; });
+        // 外形の 端に ある 点（全体の 幅 など）は 動かさない
+        mvd = mvd.map(function(t, i){ var u = [d.a, d.b][i][ax]; return Math.abs(u - E[ax + '0']) < 0.3 || Math.abs(u - E[ax + '1']) < 0.3 ? 0 : t; }); if (!mvd[0] && !mvd[1]) return; if (d.lock) { lk.add(d); return; }
+        d.a[ax] += mvd[0]; d.b[ax] += mvd[1]; if (d.off) d.off[ax] += (mvd[0] + mvd[1]) / 2; seen.add(d); });
+      if (face) D.ents.forEach(function(e){ if (e.t !== 'text' || e.iso || e.frame || e.pv !== v || !/[φΦ⌀]|\d\s*[×xX]\s*\d|深/.test(e.s || '')) return; var ds = function(b){ return Math.hypot(e.p.x - b.x[1], e.p.y - b.y[1]); }, a = ds(o); if (a > 120 + (o.x[2] - o.x[0]) || R.some(function(r){ return ds(r) < a; })) return;
+        e.p.x += dx; e.p.y += dy; if (D3.holeText) e.s = D3.holeText(e.s, m); }); }); });
+  res.n = seen.size; res.lock = lk.size; return res; }
 function d3Redraw(){ setMsg('3D の 形から 図の 線を かき直して います…'); pushUndo(); PD.m = BZ.model(PD.def, BZ.solve(PD.def)); var szf = d3SzFit(); var now = d3OpsNow(), was = (D.info && D.info.d3ops) || '[]';
   var go = function(){ var fw = null; try { fw = d3DimFollow(was, now); } catch (e) { console.error(e); }
+    try { var ff = d3FigFollow(); if (ff.n || ff.lock) fw = { n:(fw && fw.n || 0) + ff.n, lock:(fw && fw.lock || 0) + ff.lock }; } catch (e) { console.error(e); }
     return skPrep(false).then(function(er){ if (er === 'err') return; if (!D.info) D.info = {}; D.info.d3ops = now; if (szf) { var fr0 = skSheet(); if (fr0 && fr0.sheet) fr0.sheet.inf = skSheetInfo(fr0.sheet.n); skSheetUi(); } pdSaiShow(); var hd = null; try { hd = d3HoleDims(); } catch (e) { console.error(e); } if (hd && (hd.add || hd.upd || hd.del)) redraw(); changed();
       var lk = (fw && fw.lock || 0) + (hd && hd.lock || 0);
       setMsg('3D の 形から 図の 線を かき直しました（' + (fw && fw.n ? '動いた 面の 寸法 ' + fw.n + ' 本も 合わせました・' : '') + (hd && hd.add ? '掘った 穴に 寸法 ' + hd.add + ' 本を 付けました・' : '') + (hd && hd.upd ? '穴の 寸法 ' + hd.upd + ' 本を 合わせました・' : '') + (hd && hd.del ? '消した 穴の 寸法 ' + hd.del + ' 本を 外しました・' : '') + (lk ? '⚠ 🔒 の 寸法 ' + lk + ' 本は 動かして いません・' : '') + 'Ctrl+Z で 戻す）'); }); };
@@ -6231,6 +6251,14 @@ function skInner(only){
         for (var si = 0; si <= nS; si++) { var cov = on(pt(si / nS)); if (!cov && run < 0) run = si; if (cov && run >= 0) { flush(Math.max(0, run - 1), si); run = -1; } } if (run >= 0) flush(Math.max(0, run - 1), nS); return; }
       if ([0, 0.25, 0.5, 0.75, 1].every(function(t){ return on(pt(t)); })) return;
       put(a, b); }); };
+    // 小さな 丸（φ20 まで）は 円で かく（v0.9.237）：1 mm より 短い 線の 集まり なので 切れ端と 見られて 消えて いた（φ8 の 穴）
+    var rings = function(list){ var K0 = function(q){ return Math.round(q[0] * 20) + ',' + Math.round(q[1] * 20); }, G = {}, par = list.map(function(_, i){ return i; }), fd = function(i){ while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+      list.forEach(function(sg, i){ if (Math.hypot(sg.a[0] - sg.b[0], sg.a[1] - sg.b[1]) > 3) return; [sg.a, sg.b].forEach(function(q){ var k = K0(q); if (G[k] == null) G[k] = i; else par[fd(i)] = fd(G[k]); }); });
+      var C = {}, out = {}; list.forEach(function(sg, i){ (C[fd(i)] = C[fd(i)] || []).push(i); });
+      Object.keys(C).forEach(function(k){ var I = C[k]; if (I.length < 8) return; var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, len = 0; I.forEach(function(i){ var s = list[i]; len += Math.hypot(s.a[0] - s.b[0], s.a[1] - s.b[1]); [s.a, s.b].forEach(function(q){ x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }); });
+        var R = (x1 - x0 + y1 - y0) / 4, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2; if (!(R > 0.5 && R <= 10) || Math.abs(x1 - x0 - y1 + y0) > 0.2 || len < 2 * Math.PI * R * 0.95 || I.some(function(i){ return [list[i].a, list[i].b].some(function(q){ return Math.abs(Math.hypot(q[0] - cx, q[1] - cy) - R) > 0.12; }); })) return;
+        I.forEach(function(i){ out[i] = 1; }); var e = { id:SEQ++, t:'circle', c:M([cx, cy]), r:R, layer:SK_IN, css:null, aci:256, inner:1, pv:v }; D.ents.push(e); own.push(e); });
+      return list.filter(function(_, i){ return !out[i]; }); };
     var W2 = PD.m.W, D2 = PD.m.D, X = { front:function(x, d){ return x + W2 / 2; }, back:function(x, d){ return W2 / 2 - x; }, side:function(x, d){ return d; }, left:function(x, d){ return D2 - d; } }[v];
     var OPV = { side:'r', left:'l', front:'f', back:'b' }[v];
     var TH = skTopHoles(), PJ = function(h){ return v === 'side' || v === 'left' ? [Math.min(X(0, h.d0), X(0, h.d1)), Math.max(X(0, h.d0), X(0, h.d1))] : [Math.min(X(h.x0, 0), X(h.x1, 0)), Math.max(X(h.x0, 0), X(h.x1, 0))]; };
@@ -6248,7 +6276,7 @@ function skInner(only){
     if (o3) { if (!ob) { D.info = D.info || {}; D.info.o3b = D.info.o3b || {}; D.info.o3b[v] = { x0:sb.x0, y0:sb.y0, x1:sb.x1, y1:sb.y1 }; }
       // 図（views）から かいた 隠れ線（点線）も 外す：3D で 穴・欠きを 動かした／大きさを 変えた 部材では 前の 位置に 残り、穴と ずれた（v0.9.164 本人「破線の 位置が 違います」）。点線は 3D から かく
       D.ents = D.ents.filter(function(e){ return !(e.pv === v && !e.iso && !e.frame && (e.layer === '部材_外形' || (e.layer === '部材_隠れ線' && !e.inner))); }); own = own.filter(function(e){ return e.layer !== '部材_外形' && !(e.layer === '部材_隠れ線' && !e.inner); });
-      add(r.vis.filter(function(g){ return g.o; }), '部材_外形'); add(r.vis.filter(function(g){ return !g.o; }), SK_IN);
+      add(r.vis.filter(function(g){ return g.o; }), '部材_外形'); add(rings(r.vis.filter(function(g){ return !g.o; })), SK_IN);
       // 全体の 幅・奥行・高さの 寸法は 3D の 形に ついて 行く（前の 外形の 端から 端 まで の 横／縦の 寸法・🔒 と 改訂△ は さわらない・v0.9.139 本人「縦横高さ しか 見て いない ので 3D で 直しても 変更 できる」）
       var nb = skBox(D.ents.filter(function(e){ return e.pv === v && e.layer === '部材_外形' && !e.iso; })), pb = (D.info.o3e && D.info.o3e[v]) || sb;
       if (isFinite(nb.x0)) { o3Dims(pb, nb); D.info.o3e = D.info.o3e || {}; D.info.o3e[v] = { x0:nb.x0, y0:nb.y0, x1:nb.x1, y1:nb.y1 }; } }

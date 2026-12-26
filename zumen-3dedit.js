@@ -751,10 +751,15 @@ export function create(ctx){
     xFaces(x); xPrev(true); panel(); ctx.prompt('押し出し（' + x.nm + '）：面を 押すと 足す・外す → ● を ドラッグ か 数 → Enter／OK'); }
 
   // 言葉で直す（v0.9.237・zumen-kotoba.js）
-  function swap(t, ps){ ps.forEach(function(p){ t = String(t).replace(/R\s*(\d+(?:\.\d+)?)(\s*[（(]?\s*上から\s*)(\d+(?:\.\d+)?)/g, function(m, r, a, n){ return p.t0 != null && Math.abs(+n - p.t0) < 1 && (p.R0 == null || Math.abs(+r - p.R0) < 0.6) ? 'R' + (p.R1 || r) + a + p.t1 : m; }); }); return t; }
+  function swap(t, ps){ ps.forEach(function(p){ t = String(t).replace(/R\s*(\d+(?:\.\d+)?)(\s*[（(]?\s*上から\s*)(\d+(?:\.\d+)?)/g, function(m, r, a, n){ return p.t0 != null && Math.abs(+n - p.t0) < 1 && (p.R0 == null || Math.abs(+r - p.R0) < 0.6) ? 'R' + (p.R1 || r) + a + p.t1 : m; });
+    var v = p.mv; if (v && v.all && v.dia0 && v.dia1 && (v.dia0 !== v.dia1 || v.dp0 !== v.dp1)) t = holeText(t, v); }); return t; }
+  // 「Φ8 深55」「8×8 深 55」の 数を 今の 穴に
+  function holeText(t, v){ var n = '(\\d+(?:\\.\\d+)?)', eq = function(a, b){ return b != null && Math.abs(+a - b) < 0.6; }, z = function(x){ return String(Math.round(x * 10) / 10); };
+    return String(t).replace(new RegExp('(?:([φΦ⌀]\\s*)' + n + '|' + n + '(\\s*[×xX]\\s*)' + n + ')(?:(\\s*深さ?\\s*)' + n + ')?', 'g'), function(m, a, d, w, x, h, k, e){ var dd = d || w; if (!eq(dd, v.dia0) || h && !eq(h, v.dia0) || k && !eq(e, v.dp0)) return m; var c = z(v.dia1);
+      return (a ? a + c : c + x + c) + (k ? v.dp1 >= 9999 ? '　貫通' : k + z(v.dp1) : ''); }); }
   var kb = KB.create({ ctx:ctx, st:st, dom:dom, over:over, view:view, ops:ops, info:info, build:build, panel:panel, tryBuild:tryBuild, snapU:snapU, restU:restU, pickFace:pickFace, pickEdge:pickEdge, edges:edges, fat:fat, faceHi:faceHi, lineOf:lineOf, faceIt:faceIt, faceName:faceName, plFrame:plFrame, ev:ev, label:label, delFace:delFace, skSync:skSync, drawSel:drawSel, end:end, swap:swap, texts:function(ps){ if (ps.length && ctx.texts) ctx.texts(ps); } });
   build(); panel(); ctx.prompt('3D：左の［押し出し］［✎ スケッチ］［R］［面取り］［鏡像］か、E（Q）・SK・F・CHA・MI を 打って Enter');
   return { delFace:delFace, start:start, key:key, panel:panel, resize:function(){ V.resize(); }, refit:function(){ V.refit(); }, rebuild:build, busy:function(){ return !!st.cmd; },
-    dispose:function(){ tlClose(); V.dispose(); if (eyeB.parentNode) eyeB.remove(); }, cancel:function(){ end(); }, swap:swap, kbDrop:function(){ kb.drop(); },
+    dispose:function(){ tlClose(); V.dispose(); if (eyeB.parentNode) eyeB.remove(); }, cancel:function(){ end(); }, swap:swap, holeText:holeText, endMove:KB.endMove, kbDrop:function(){ kb.drop(); },
     dbg:{ kb:kb, cam:cam, dom:dom, edges:function(){ return edges(); }, ops:ops, info:info, st:st, setAt:setAt, put1:put1, apply:apply, regsOf:regsOf, xFromSk:xFromSk, xOk:xOk, scr:function(p){ return scr(p, info()); }, end:end, pickK:function(k){ var I = info(); st.pick = { fg:I.fg[k], tri:{ normal:new THREE.Vector3(0, 1, 0) }, pt:new THREE.Vector3() }; drawSel(); } } };   // ためしの 道具（画面の テスト 用）
 }

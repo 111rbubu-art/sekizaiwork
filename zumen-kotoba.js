@@ -27,6 +27,8 @@ function boxOf(P){ var b = [[Infinity, Infinity, Infinity], [-Infinity, -Infinit
 function number(L){ var M = {}; L.forEach(function(x){ (M[x.nm] = M[x.nm] || []).push(x); }); Object.keys(M).forEach(function(n){ var G = M[n]; if (G.length < 2) return;
   G.sort(function(a, b){ return Math.round(b.at[2] - a.at[2]) || Math.round(a.at[1] - b.at[1]) || a.at[0] - b.at[0]; }).forEach(function(x, i){ x.nm += CIRC[i] || '（' + (i + 1) + '）'; }); }); return L; }
 
+// 大きさが S0 → S1 に なった とき 近い 端からの mm の まま 動く 点（x は まん中 0、y・z は 0〜奥行・高さ）
+export function endMove(p, S0, S1){ return p.map(function(q, i){ var d = S1[i] - S0[i]; return i === 0 ? q + (Math.abs(q) < 1 ? 0 : Math.sign(q) * d / 2) : Math.abs(q - S0[i] / 2) < 1 ? q + d / 2 : q > S0[i] / 2 ? q + d : q; }); }
 export function create(K){
   var ctx = K.ctx, st = K.st, T = null, Q = [], O = null, A = null, PT = null, PS = [], GEO = null, busy = false;
   var css = document.createElement('style'); css.textContent = CSS; document.head.appendChild(css);
@@ -100,7 +102,11 @@ export function create(K){
 
   // ── 形を 変える ──
   function occ(v){ var m = ctx.getM(), s = m.BZ.scaleViews(v, m.W, m.D, m.H); return ctx.mod.occBuild(s, m.W, m.D, m.H); }
-  function setSize(ax, val){ var d = ctx.getDef(), k = 'WDH'[ax]; if (!d.params || !d.params[k]) throw new Error('この 部材は 大きさを 変えられません'); ctx.getM().BZ.setValue(d, k, val); if (d.lock && d.lock[k] != null) d.lock[k] = val; ctx.refreshM(); }
+  function setSize(ax, val){ var d = ctx.getDef(), k = 'WDH'[ax]; if (!d.params || !d.params[k]) throw new Error('この 部材は 大きさを 変えられません');
+    rebase(); var m0 = ctx.getM(), S0 = [m0.W, m0.D, m0.H], F0 = figs(), P0 = F0.map(function(g){ return JSON.parse(JSON.stringify(K.view()[g.f][g.a][g.j].pts)); }); ctx.getM().BZ.setValue(d, k, val); if (d.lock && d.lock[k] != null) d.lock[k] = val; ctx.refreshM();
+    // 図の 穴・削りも 近い 端からの mm の まま（2D の 図の 伸ばし方 skStretch と 同じ）。端を 決めて ある 穴（fit）・石の 半分より 大きい 形は 前からの 伸び縮み
+    var m1 = ctx.getM(), S1 = [m1.W, m1.D, m1.H]; rebase(); F0.forEach(function(g, n){ var h = K.view()[g.f][g.a][g.j], AX = { top:[0, 1], front:[0, 2], side:[1, 2] }[g.f], c1 = endMove(g.at, S0, S1); if (!g.free || h.fit) return;
+      AX.forEach(function(i, q){ if (Math.abs(S1[i] - S0[i]) < 1e-9 || g.box[1][i] - g.box[0][i] > S0[i] * 0.5) return; h.pts.forEach(function(x, w){ if (P0[n][w]) x[q] = Math.round((P0[n][w][q] + c1[i] - g.at[i]) * 1000) / 1000; }); }); }); ctx.refreshM(); }
   // 前の 辺（R・面取りの 手順）が 形の 変わった あとも 同じ 辺を 指す ように：手順の 直前の 形どうしで くらべる。
   //   辺の 数が 同じ＝同じ 番号の 辺。違う（円弧の 分け方が 変わる など）＝両端を 近い 端からの mm で 動かした 所に いちばん 近い、同じ 向きの 辺
   function refit(u0){ var v = K.view(), L = v.ops || [], ov = u0.v, oL = ov.ops || [], P = u0.p, m1 = ctx.getM(), S0 = ['W', 'D', 'H'].map(function(k){ return +(P[k].value != null ? P[k].value : P[k]['default']); }), S1 = [m1.W, m1.D, m1.H]; if (L.length !== oL.length) return;
@@ -185,8 +191,13 @@ export function create(K){
     rows.push(row); }
 
   // 書き込みの「R30（上から 150）」の 数：削りの 前と 後を くらべて 出す（加工の 文・図の 文字）
-  function marks(){ var H = ctx.getM().H; return figs().map(function(g){ return { k:g.f + g.a + g.j, R:g.R, t:g.y0 != null && g.y1 >= H - 0.5 && g.y0 > 0.5 ? r1(H - g.y0) : null }; }); }
-  function pairs(a, b){ if (a.length !== b.length) return []; var o = []; a.forEach(function(x, i){ var y = b[i]; if (x.R && y.R && x.R !== y.R || x.t != null && y.t != null && x.t !== y.t) o.push({ R0:x.R, R1:y.R, t0:x.t, t1:y.t }); }); return o; }
+  function marks(){ var m = ctx.getM(), H = m.H; return figs().map(function(g){ return { S:[m.W, m.D, H], box:g.box, dia:g.dia, dp:g.dp, f:g.f, k:g.f + g.a + g.j, R:g.R, t:g.y0 != null && g.y1 >= H - 0.5 && g.y0 > 0.5 ? r1(H - g.y0) : null }; }); }
+  //   ＋穴・削りの 場所（mv）：2D の 寸法・引出線を ついて 行かせる ため。大きさが 変わった 分（近い 端からの mm の まま）は 図を 伸ばす 所で 動くので 引く
+  function pairs(a, b){ if (a.length !== b.length) return []; var o = [];
+    a.forEach(function(x, i){ var y = b[i], q = { R0:x.R, R1:y.R, t0:x.t, t1:y.t }, tx = x.R && y.R && x.R !== y.R || x.t != null && y.t != null && x.t !== y.t, B0 = x.box.map(function(c){ return endMove(c, x.S, y.S); });
+      if (!tx) { q.t0 = q.t1 = null; } if (B0.some(function(c, w){ return dist(c, y.box[w]) > 0.15; }) || x.dp !== y.dp) q.mv = { S:y.S, f:x.f, b0:B0, b1:y.box, dia0:x.dia, dia1:y.dia, dp0:x.dp, dp1:y.dp,
+        all:a.every(function(z, k){ return z.dia !== x.dia || z.dp !== x.dp || b[k].dia === y.dia && b[k].dp === y.dp; }), rest:b.filter(function(z, k){ return k !== i && a[k].box.every(function(c, w){ return dist(endMove(c, a[k].S, y.S), z.box[w]) < 0.15; }); }).map(function(z){ return z.box; }) };
+      if (tx || q.mv) o.push(q); }); return o; }
 
   // ── Claude へ ──
   function prompt(text){ var g = geo(), m = ctx.getM(), p3 = function(q){ return q.map(r1).join(','); }, d = ctx.getDef();

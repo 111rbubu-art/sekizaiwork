@@ -134,6 +134,9 @@ namespace SekizaiWaku
             var name = await g.Web.CoreWebView2.ExecuteScriptAsync("document.getElementById('nT').textContent");
             Ok("別ウィンドウに 宛先が 渡る", name.Contains("試験 花子"), name);
 
+            /* 本人の 画面で「初回だけ ふつうの 印刷」に なった（v1.2.0）。開いた 直後から 枠が 受けて いるか */
+            const string own = "String(window.print).indexOf('postMessage')>0";
+            Ok("別ウィンドウの 1 回目から 枠が 受ける", (await g.Web.CoreWebView2.ExecuteScriptAsync(own)) == "true", await g.Web.CoreWebView2.ExecuteScriptAsync("location.href+' '+String(window.print).slice(0,60)"));
             var pages = await g.ToPages(DocKind.Futo);
             pages[0].Save(Path.Combine(dir, "futo.png"), ImageFormat.Png);
             Ok("封筒の 絵の 大きさ", Math.Abs(pages[0].Width - 2835) < 8 && Math.Abs(pages[0].Height - 5551) < 8, pages[0].Size.ToString());

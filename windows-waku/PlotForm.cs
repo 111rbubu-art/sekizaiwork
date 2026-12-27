@@ -23,7 +23,7 @@ namespace SekizaiWaku
             Text = "印刷先の設定（プロッター・この PC）";
             Font = new Font("Yu Gothic UI", 10.5f); AutoScaleMode = AutoScaleMode.Font;
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(600, 350); BackColor = Color.White;
+            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(640, 350); BackColor = Color.White;
 
             var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(18, 14, 18, 10), AutoSize = true };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150)); t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -54,7 +54,7 @@ namespace SekizaiWaku
 
         void Show2()
         {
-            void One(Label l, string v) { l.Text = v == null ? "まだ決めていません" : "✓ 設定済み"; l.ForeColor = v == null ? Color.FromArgb(180, 83, 9) : Color.FromArgb(22, 101, 52); }
+            void One(Label l, string v) { l.Text = v == null ? "未設定" : "✓ 設定済み"; l.ForeColor = v == null ? Color.FromArgb(180, 83, 9) : Color.FromArgb(22, 101, 52); }
             One(_redSt, _red); One(_blkSt, _blk);
         }
         void Warn(string s) => MessageBox.Show(this, s, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);

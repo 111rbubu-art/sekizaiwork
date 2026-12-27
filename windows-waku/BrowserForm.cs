@@ -39,7 +39,9 @@ namespace SekizaiWaku
                 Size = new Size(1280, 860); WindowState = FormWindowState.Maximized;
                 _bar.Items.Add(new ToolStripButton("← 戻る", null, (o, e) => { if (Web.CoreWebView2?.CanGoBack == true) Web.CoreWebView2.GoBack(); }));
                 _bar.Items.Add(new ToolStripButton("⟳ 読み直す", null, (o, e) => Web.CoreWebView2?.Reload()));
-                _bar.Items.Add(new ToolStripButton("🖨 印刷先の設定", null, (o, e) => { using (var f = new SettingsForm(DocKind.Futo)) f.ShowDialog(this); }));
+                _bar.Items.Add(new ToolStripDropDownButton("🖨 印刷先の設定", null,
+                    new ToolStripMenuItem("封筒…", null, (o, e) => { using (var f = new SettingsForm(DocKind.Futo)) f.ShowDialog(this); }),
+                    new ToolStripMenuItem("プロッター…", null, (o, e) => { using (var f = new PlotForm()) f.ShowDialog(this); })));
                 _bar.Items.Add(new ToolStripButton("📄 PC の PDF を開く", null, (o, e) => PickPdf()));
                 _bar.Items.Add(new ToolStripButton("PDF をいつもこのアプリで開く…", null, (o, e) => PdfAssoc.Guide(this)));
                 _bar.Items.Add(new ToolStripLabel("枠 v" + App.Version) { Alignment = ToolStripItemAlignment.Right, ForeColor = Color.Gray });
@@ -137,8 +139,12 @@ namespace SekizaiWaku
         }
 
         /* ---- 封筒などの 画面：下に 印刷先を 出す ---- */
-        static DocKind KindOf(string url) =>
-            url.StartsWith(App.Home) && new Uri(url).AbsolutePath.EndsWith("/envelope.html") ? DocKind.Futo : null;
+        static DocKind KindOf(string url)
+        {
+            if (!url.StartsWith(App.Home)) return null;
+            var p = new Uri(url).AbsolutePath;
+            return p.EndsWith("/envelope.html") ? DocKind.Futo : p.EndsWith("/chokoku-genko.html") ? DocKind.Plot : null;
+        }
 
         void ShowKind()
         {
@@ -154,11 +160,11 @@ namespace SekizaiWaku
         {
             if (_kind == null) return;
             _msg.ForeColor = Color.FromArgb(31, 41, 55);
-            _msg.Text = "印刷先：" + (PrintSetting.Load(_kind.Id)?.Label() ?? "まだ決めていません");
+            _msg.Text = _kind == DocKind.Plot ? "プロッター：" + (Plotter.Label() ?? "まだ決めていません") : "印刷先：" + (PrintSetting.Load(_kind.Id)?.Label() ?? "まだ決めていません");
         }
         bool Setup()
         {
-            using (var f = new SettingsForm(_kind)) { var r = f.ShowDialog(this) == DialogResult.OK; Dest(); return r; }
+            using (var f = _kind == DocKind.Plot ? (Form)new PlotForm() : new SettingsForm(_kind)) { var r = f.ShowDialog(this) == DialogResult.OK; Dest(); return r; }
         }
 
         void OnMessage(object o, CoreWebView2WebMessageReceivedEventArgs e)
@@ -166,9 +172,10 @@ namespace SekizaiWaku
             /* 業務アプリの ページからの 知らせだけ。種類は ページの 名前で 決める（中身は 信じない） */
             var k = KindOf(e.Source);
             if (k == null) return;
-            var m = new JavaScriptSerializer().DeserializeObject(e.WebMessageAsJson) as System.Collections.Generic.Dictionary<string, object>;
-            if (m == null || !m.TryGetValue("t", out var t) || !"print".Equals(t)) return;
-            BeginInvoke((Action)(async () => await PrintNow(k)));
+            var m = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(e.WebMessageAsJson) as System.Collections.Generic.Dictionary<string, object>;
+            if (m == null || !m.TryGetValue("t", out var t) || !(k == DocKind.Plot ? "plot" : "print").Equals(t)) return;
+            if (k == DocKind.Plot) BeginInvoke((Action)(() => PlotNow(m)));
+            else BeginInvoke((Action)(async () => await PrintNow(k)));
         }
 
         async Task PrintNow(DocKind k)
@@ -189,6 +196,29 @@ namespace SekizaiWaku
             {
                 App.Log("印刷: " + x); Dest();
                 MessageBox.Show(this, "印刷できませんでした。\n\n" + x.Message, k.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally { _busy = false; }
+        }
+
+        /* 彫刻原稿の ① 赤・② 黒・試し切り */
+        void PlotNow(System.Collections.Generic.Dictionary<string, object> m)
+        {
+            if (_busy) return;
+            _busy = true;
+            try
+            {
+                var job = PlotJob.From(m);
+                if (!Plotter.Ready() && (!Setup() || !Plotter.Ready())) { _msg.Text = "送っていません（プロッターの設定がまだです）"; return; }
+                var s = PrintSetting.Load(job.Red ? "plot_red" : "plot_blk");
+                if (!Plotter.Send(job, s, ask: q => MessageBox.Show(this, q, job.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes))
+                { _msg.ForeColor = Color.FromArgb(180, 83, 9); _msg.Text = job.Name + "は 送っていません"; return; }
+                _msg.ForeColor = Color.FromArgb(22, 101, 52);
+                _msg.Text = "✓ " + job.Name + "を送りました（" + DateTime.Now.ToString("H:mm:ss") + "）　" + job.W.ToString("0.#") + " × " + job.H.ToString("0.#") + " mm ／ " + s.Printer;
+            }
+            catch (Exception x)
+            {
+                App.Log("プロッター: " + x); Dest();
+                MessageBox.Show(this, "プロッターへ送れませんでした。\n\n" + x.Message, "プロッター", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally { _busy = false; }
         }

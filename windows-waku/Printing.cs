@@ -122,10 +122,10 @@ namespace SekizaiWaku
     public static class DevModes
     {
         [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern bool OpenPrinter(string name, out IntPtr h, IntPtr def);
-        [DllImport("winspool.drv", SetLastError = true)] static extern bool ClosePrinter(IntPtr h);
+        internal static extern bool OpenPrinter(string name, out IntPtr h, IntPtr def);
+        [DllImport("winspool.drv", SetLastError = true)] internal static extern bool ClosePrinter(IntPtr h);
         [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern int DocumentProperties(IntPtr hwnd, IntPtr h, string name, IntPtr o, IntPtr i, int mode);
+        internal static extern int DocumentProperties(IntPtr hwnd, IntPtr h, string name, IntPtr o, IntPtr i, int mode);
         [DllImport("kernel32.dll")] static extern IntPtr GlobalAlloc(uint f, UIntPtr n);
         [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
         [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);

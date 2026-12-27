@@ -11,7 +11,8 @@ namespace SekizaiWaku
         public string Id, Name; public double W, H; public string PaperName; public int PaperKind;
         public static readonly DocKind Futo = new DocKind
         { Id = "futo", Name = "封筒", W = 120, H = 235, PaperName = "長形3号", PaperKind = 73 /* DMPAPER_JENV_CHOU3 */ };
-        public static DocKind Find(string id) => id == "futo" ? Futo : null;
+        /* プロッター（彫刻原稿）。紙の 大きさは 原稿ごと。設定は 赤（plot_red）と 黒（plot_blk）で 別 */
+        public static readonly DocKind Plot = new DocKind { Id = "plot", Name = "プロッター" };
     }
 
     /* 書類 1 種類ぶんの 印刷先（この PC だけの 設定） */
@@ -26,6 +27,8 @@ namespace SekizaiWaku
         public double Dx { get; set; }            /* 右へ mm */
         public double Dy { get; set; }            /* 下へ mm */
         public string DevMode { get; set; }       /* プリンターの 細かい 設定（ドライバーの 窓で 決めた もの） */
+
+        public bool FixedPaper { get; set; }      /* プロッター：ドライバーの 窓で 決めた 用紙の まま 出す */
 
         static readonly string FilePath = Path.Combine(App.DataDir, "print.json");
 

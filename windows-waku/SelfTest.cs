@@ -22,7 +22,7 @@ namespace SekizaiWaku
             f.Shown += async (o, e) =>
             {
                 var work = Go(f, dir);
-                if (await Task.WhenAny(work, Task.Delay(140000)) != work) Ok("時間切れ", false);
+                if (await Task.WhenAny(work, Task.Delay(180000)) != work) Ok("時間切れ", false);
                 else if (work.Exception != null) Ok("例外", false, work.Exception.ToString());
                 File.WriteAllLines(Path.Combine(dir, "result.txt"), L);
                 Environment.Exit(_bad ? 1 : 0);
@@ -81,6 +81,40 @@ namespace SekizaiWaku
             f.Dispose();
         }
 
+        /* 彫刻原稿 → 線の まま 刷る。紙の 大きさ・位置・色・絵に なって いない こと */
+        static async Task Plot(BrowserForm f, string dir)
+        {
+            var c = f.Web.CoreWebView2;
+            var l = Load(f); c.Navigate(App.Home + "chokoku-genko.html"); await l; await Task.Delay(3000);
+            Ok("彫刻原稿の 出力を 枠が 受ける", (await c.ExecuteScriptAsync("String(window.print).indexOf('__wakuPlot')>0")) == "true");
+            var js = await c.ExecuteScriptAsync("(function(){try{document.getElementById('stage').innerHTML=testCutSVG().svg;return window.__wakuPlot()}catch(e){return {e:e.message}}})()");
+            var m = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(js);
+            if (m.ContainsKey("e")) { Ok("試し切りの 線を 取り出す", false, (string)m["e"]); return; }
+            var j = PlotJob.From(m);
+            Ok("試し切りの 線を 取り出す", j.Path.Count > 100 && !j.Red, j.W + "x" + j.H + " 線 " + j.Path.Count);
+            const string pdf = "Microsoft Print to PDF";
+            if (!new PrinterSettings { PrinterName = pdf }.IsValid) { L.Add("     PDF プリンターが 無いので プロッターの 線は とばした"); return; }
+            var s = new PrintSetting { Printer = pdf }; var o = Path.Combine(dir, "plot.pdf"); string asked = null;
+            bool sent = Plotter.Send(j, s, q => { asked = q; return true; }, o); await Task.Delay(3000);
+            Ok("原稿の 大きさの 用紙で 送る", sent && asked == null, (asked ?? "").Replace("\n", " "));
+            var got = await Paper(o);
+            Ok("プロッターの 紙", Math.Abs(got[4] - j.W) < 1 && Math.Abs(got[5] - j.H) < 1, got[4].ToString("0.0") + "x" + got[5].ToString("0.0"));
+            double x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0;
+            foreach (var p in j.Path) for (int i = 0; i < p.Value.Length; i += 2) { x0 = Math.Min(x0, p.Value[i]); x1 = Math.Max(x1, p.Value[i]); y0 = Math.Min(y0, p.Value[i + 1]); y1 = Math.Max(y1, p.Value[i + 1]); }
+            Ok("線の 位置", Near(new[] { x0, y0, x1, y1 }, got, 0.7), Txt(new[] { x0, y0, x1, y1 }) + " → " + Txt(got));
+            Ok("線の まま（絵に して いない）", !System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(o)).Contains("/Image\r") && new FileInfo(o).Length < 60000, new FileInfo(o).Length + " バイト");
+            var rp = Path.Combine(dir, "plot-red.pdf"); var r = PlotJob.Test(); r.Red = true; Plotter.Send(r, s, q => true, rp); await Task.Delay(3000);
+            using (var st = File.OpenRead(rp)) using (var b = (await Printing.Render(st, 1))[0])
+            {
+                int red = 0, black = 0;
+                for (int x = 0; x < b.Width; x++) { var q = b.GetPixel(x, b.Height * 15 / 100); if (q.R > 180 && q.G < 90 && q.B < 90) red++; else if (q.R < 90) black++; }
+                Ok("赤は 赤で 出る", red > 5 && black == 0, "赤 " + red + " 黒 " + black);
+            }
+            s.FixedPaper = true; asked = null; var np = Path.Combine(dir, "plot-no.pdf");
+            Ok("用紙が 足りない ときは 聞いて 止める", !Plotter.Send(j, s, q => { asked = q; return false; }, np) && asked != null && !File.Exists(np), (asked ?? "聞かない").Replace("\n", " "));
+            using (var pf = new PlotForm()) { pf.Show(); await Task.Delay(300); pf.Close(); }
+        }
+
         static async Task Go(BrowserForm f, string dir)
         {
             await f.Init();
@@ -132,6 +166,7 @@ namespace SekizaiWaku
             }
 
             await Pdf(dir);
+            await Plot(f, dir);
 
             /* 設定の 控えの 往復 */
             var before = PrintSetting.Load("test"); new PrintSetting { Printer = "あ", Dx = 1.5, TrayKind = 4, TrayName = "手差し" }.Save("test");

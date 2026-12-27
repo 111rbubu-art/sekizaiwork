@@ -4,8 +4,8 @@
 //   T＝試しの 間だけ：{ base:始める 前（K.snapU）, rows:[[どこ, 何, 前, 後]], say, sig:前の 面, box:前の 外形 }。v0.9.238 から 直せたら すぐ 決める（本人「自動実行していい。ダメなら元に戻せるように」）。やりとりは kotoba-log.js に 残し、［元に戻す］で 戻す
 //   送るのは 言葉・部材の 名前・寸法・形だけ（件名・お客様名は 送らない）。鍵は 業務アプリの 設定「☁️ Claude（撤去・設計だけで使う）」
 // K（zumen-3dedit.js が 渡す）：{ ctx, st, dom, over, view, ops, info, build, panel, tryBuild, snapU, restU, pickFace, pickEdge, edges, faceHi, lineOf, faceIt, faceName, plFrame, ev, label, delFace, skSync, drawSel }
-import './kotoba-log.js?v=0.9.239';
-import { create2 } from './zumen-kotoba2.js?v=0.9.239';
+import './kotoba-log.js?v=0.9.240';
+import { create2 } from './zumen-kotoba2.js?v=0.9.240';
 var MODEL = 'claude-opus-5-6', SUN = 30;   // 1寸＝30（モデリングの 言葉で直す・登録セットと 同じ）
 var COL = ['#f08a24', '#a23be0', '#e0379b', '#e8c51c', '#19b5c9', '#8a5a2b'], CIRC = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 var AXD = { right:[0, 1], left:[0, -1], back:[1, 1], front:[1, -1], up:[2, 1], down:[2, -1] };
@@ -34,9 +34,9 @@ export function endMove(p, S0, S1){ return p.map(function(q, i){ var d = S1[i] -
 export function create(K){
   var ctx = K.ctx, st = K.st, T = null, Q = [], O = null, A = null, PT = null, PS = [], GEO = null, busy = false, LG = window.KotobaLog.create('zumen'), HL = null, HT = 0;
   var css = document.createElement('style'); css.textContent = CSS; document.head.appendChild(css);
-  var el = document.createElement('div'); el.id = 'kb'; el.innerHTML = '<div id="kbMv" title="つかんで 動かす（ダブルクリックで 元の 場所）"></div><div class="r"><b>🤖 言葉で直す</b><button id="kbLog" title="この 部材で 頼んだ ことを ぜんぶ 出す（この 端末に 残る）"></button><button id="kbWin"></button><button id="kbFold" title="小さくする">－</button></div><div id="kbOut"></div><textarea id="kbIn" rows="2" autocomplete="off" title="Enter で 直す・Shift＋Enter で 改行"></textarea><div class="r"><button id="kbPt" title="3D の 面や 辺、2D の 寸法・文字・線を 押して 名前を 入れる（Esc で やめる）">◎ 指す</button><button id="kbGo">直す</button></div><button id="kbOpen">🤖 言葉で直す</button>';
+  var el = document.createElement('div'); el.id = 'kb'; el.innerHTML = '<div id="kbMv" title="つかんで 動かす（ダブルクリックで 元の 場所）"></div><div class="r"><b>🤖 言葉で直す</b><button id="kbLog" title="この 部材で 頼んだ ことを ぜんぶ 出す（この 端末に 残る）"></button><button id="kbWin"></button><button id="kbFold" title="小さくする">－</button></div><div id="kbOut"></div><textarea id="kbIn" rows="2" autocomplete="off" title="Enter で 直す・Shift＋Enter で 改行・Ctrl+V で 画像を 貼る"></textarea><div class="r"><button id="kbPt" title="3D の 面や 辺、2D の 寸法・文字・線を 押して 名前を 入れる（Esc で やめる）">◎ 指す</button><button id="kbGo">直す</button></div><button id="kbOpen">🤖 言葉で直す</button>';
   ctx.box.appendChild(el); var tip = document.createElement('div'); tip.id = 'kbTip'; document.body.appendChild(tip);
-  var $ = function(id){ return el.querySelector('#' + id); }, KW = null, PH = -1, fit = window.KotobaLog.grow($('kbIn')), inSet = function(v){ $('kbIn').value = v; fit(); };
+  var $ = function(id){ return el.querySelector('#' + id); }, KW = null, IM = null, PH = -1, fit = window.KotobaLog.grow($('kbIn')), inSet = function(v){ $('kbIn').value = v; fit(); };
   var Z = create2(K, { geo:function(){ return geo(); }, stale:function(){ GEO = null; }, stepOf:stepOf, number:number, byId:byId, figSet:figSet, stepSet:stepSet, step:step, rebase:rebase, refit:refit, size:sizeTo, push:pushTo });   // 2D の 図を 指して 直す
 
   // ── いまの 形の 一覧 ──
@@ -250,7 +250,7 @@ export function create(K){
   function ask(text, sig){ var key = ''; try { key = String(localStorage.getItem('ai_apikey_claude') || '').trim(); } catch (e) {}
     if (!key) return Promise.reject(new Error('この 端末に Claude の API キーが ありません。業務アプリの 設定 →「☁️ Claude（撤去・設計だけで使う）」で 入れて ください'));
     return fetch('https://api.anthropic.com/v1/messages', { method:'POST', signal:sig, headers:{ 'Content-Type':'application/json', 'x-api-key':key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' },
-      body:JSON.stringify({ model:MODEL, max_tokens:16000, output_config:{ effort:'low', format:{ type:'json_schema', schema:schema() } }, messages:[{ role:'user', content:prompt(text) }] }) })
+      body:JSON.stringify({ model:MODEL, max_tokens:16000, output_config:{ effort:IM.n() ? 'medium' : 'low', format:{ type:'json_schema', schema:schema() } }, messages:[{ role:'user', content:IM.content(prompt(text)) }] }) })
     .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){
       if (!r.ok) throw new Error(r.status === 401 ? 'Claude の API キーが 正しく ありません' : r.status === 429 || r.status === 529 ? 'Claude が 混んで います。少し 待って もう 一度 押して ください' : 'Claude に つながりません（' + r.status + (j && j.error ? '：' + String(j.error.message).slice(0, 120) : '') + '）');
       var t = j && (j.content || []).filter(function(c){ return c.type === 'text'; }).map(function(c){ return c.text; }).join('');
@@ -271,26 +271,26 @@ export function create(K){
   // やりとりの 記録（kotoba-log.js）：直しは 戻す 分（st.undo の u.kid）と つなぐ。Ctrl+Z で 戻しても 印が 変わる
   function sizeOf(b){ return [0, 1, 2].map(function(i){ return r1(b[1][i] - b[0][i]); }).join('×'); }
   function above(x){ var n = -1; st.undo.forEach(function(u, i){ if (u.kid === x.id) n = st.undo.length - 1 - i; }); return n; }
-  function sync(){ var d = ctx.getDef() || {}; LG.open(d.id || d.name || ''); st.undo.forEach(function(u){ if (u.kid) LG.mark(LG.get(u.kid), 'ok'); }); st.redo.forEach(function(u){ if (u.kid) LG.mark(LG.get(u.kid), 'back'); }); }
+  function sync(){ var d = ctx.getDef() || {}; if (LG.open(d.id || d.name || '') && IM) IM.clear(); st.undo.forEach(function(u){ if (u.kid) LG.mark(LG.get(u.kid), 'ok'); }); st.redo.forEach(function(u){ if (u.kid) LG.mark(LG.get(u.kid), 'back'); }); }
   function btn(x){ if (A || busy) return ''; var n = above(x), t = st.redo[st.redo.length - 1]; if (x.s === 'ok' && n >= 0) return '<button data-klb="' + x.id + '">↶ 元に戻す' + (n ? '（あとの 直し ' + n + ' 回も）' : '') + '</button>'; return x.s === 'back' && t && t.kid === x.id ? '<button data-klr="' + x.id + '">↷ もう一度 直す</button>' : ''; }
   function show(){ sync(); var o = $('kbOut'), h = LG.html(btn), tp = o.scrollTop;
     if (A || busy) h += '<div class="klg"' + (h ? ' style="margin-top:6px"' : '') + '><div class="klu"><span>' + esc(A && A.q || '') + '</span></div></div>';
     if (Q.length && !A) h += '<div class="k" style="margin-top:8px">' + (O && O.pick || []).map(function(p, i){ return '<button data-k="' + i + '"' + (p.col ? ' style="border-color:' + p.col + '"' : '') + '>' + (p.col ? '<i style="background:' + p.col + '"></i>' : '') + esc(p.label) + '</button>'; }).join('') + '<button data-x="1" class="x">やめる</button></div>';
     if (O && O.m) h += '<div class="m' + (O.e ? ' e' : '') + '">' + esc(O.m) + '</div>';
-    if (o.__h !== h) { o.__h = h; PH = -1; o.innerHTML = h; o.scrollTop = tp; if (KW && KW.on()) LG.end(o); } $('kbLog').textContent = LG.label(); $('kbLog').style.visibility = LG.list().length ? '' : 'hidden'; $('kbIn').placeholder = PT ? (Z.has() ? '3D の 面や 辺・2D の 寸法や 線を 押す' : '3D の 面や 辺を 押す → 名前が 入る') : Q.length ? '答える（例：前だけ）' : '例：上の前の辺に R10 を付けて'; }
+    if (o.__h !== h) { o.__h = h; PH = -1; o.innerHTML = h; o.scrollTop = tp; if (KW && KW.on()) LG.end(o); } $('kbLog').textContent = LG.label(); $('kbLog').style.display = LG.list().length ? '' : 'none'; $('kbIn').placeholder = PT ? (Z.has() ? '3D の 面や 辺・2D の 寸法や 線を 押す' : '3D の 面や 辺を 押す → 名前が 入る') : Q.length ? '答える（例：前だけ）' : '例：上の前の辺に R10 を付けて'; }
   function say(m, e){ O = m ? { m:m, e:e } : null; K.drawSel(); show(); }
-  function go(){ if (A) { A.abort(); return; } var i = $('kbIn'), t = i.value.trim(); if (!t) { i.focus(); return; } if (busy) return; ptSet(false); if (st.cmd) K.end();
+  function go(){ if (A) { A.abort(); return; } var i = $('kbIn'), t = i.value.trim() || (IM.n() ? 'この 画像の とおりに 直して' : ''); if (!t) { i.focus(); return; } if (busy) return; ptSet(false); if (st.cmd) K.end();
     if (!geo()) { say('3D の 形が できて から 試して ください', 1); return; }
-    var c = A = new AbortController(), b = $('kbGo'), s0 = Date.now(), late = 0, def = ctx.getDef(), tick = function(){ b.textContent = '止める ' + Math.round((Date.now() - s0) / 1000); }, iv = setInterval(tick, 1000), to = setTimeout(function(){ late = 1; c.abort(); }, 90000); c.q = t; LG.all(false); tick(); i.disabled = true; var o0 = O && O.pick ? O : null, p0 = JSON.stringify(K.view()); say('考えて います…');
-    ask(t, c.signal).then(function(a){ if (ctx.getDef() !== def || JSON.stringify(K.view()) !== p0) { Q = []; say('途中で 形が 変わった ので やめました', 1); return; }
+    var c = A = new AbortController(), b = $('kbGo'), s0 = Date.now(), late = 0, def = ctx.getDef(), tick = function(){ b.textContent = '止める ' + Math.round((Date.now() - s0) / 1000); }, iv = setInterval(tick, 1000), to = setTimeout(function(){ late = 1; c.abort(); }, IM.n() ? 180000 : 90000); c.q = t; var wt = IM.n() ? 180 : 90; LG.all(false); tick(); i.disabled = true; var o0 = O && O.pick ? O : null, p0 = JSON.stringify(K.view()); say('考えて います…');
+    IM.ready().then(function(){ return ask(t, c.signal); }).then(function(a){ if (ctx.getDef() !== def || JSON.stringify(K.view()) !== p0) { Q = []; say('途中で 形が 変わった ので やめました', 1); return; }
       var s = String(a.say || '').trim();
       if (a.ops && a.ops.length) { Q = []; return new Promise(function(ok){ say('形を 作って います…'); setTimeout(ok, 30); }).then(function(){ return tryOps(a.ops); }).then(function(ng){
         // 直せた 所が あれば すぐ 決める（ダメなら［元に戻す］）
         var m = ng.map(function(x){ return '✕ ' + x; }).concat(s ? [s] : [], ng.tx ? [ng.tx] : []).join('　'), t0 = T, g1 = geo(), rows = t0 ? t0.rows.slice() : []; if (t0 && sizeOf(g1.B) !== sizeOf(t0.box)) rows.push(['外の 大きさ', '', sizeOf(t0.box), sizeOf(g1.B)]);
-        var e = LG.add({ q:t, a:m, r:rows, s:t0 ? 'ok' : '', e:t0 ? 0 : 1 }); O = null; if (t0) { t0.base.kid = e.id; inSet(''); yes(); } }); }
-      if (s) { Q.push({ q:t, a:s }); LG.add({ q:t, a:s }); inSet(''); var n = 0; var pk = (a.pick || []).map(function(p){ var ids = (p.ids || []).filter(byId); return { label:String(p.label || '').trim(), ids:ids, num:!!p.num, col:ids.length && n < COL.length ? COL[n++] : '' }; }).filter(function(p){ return p.label; }).slice(0, 7); O = pk.length ? { pick:pk } : null; K.drawSel(); show(); }
+        var e = LG.add(IM.ent({ q:t, a:m, r:rows, s:t0 ? 'ok' : '', e:t0 ? 0 : 1 })); O = null; if (t0) { IM.clear(); t0.base.kid = e.id; inSet(''); yes(); } }); }
+      if (s) { Q.push({ q:t, a:s }); LG.add(IM.ent({ q:t, a:s })); inSet(''); var n = 0; var pk = (a.pick || []).map(function(p){ var ids = (p.ids || []).filter(byId); return { label:String(p.label || '').trim(), ids:ids, num:!!p.num, col:ids.length && n < COL.length ? COL[n++] : '' }; }).filter(function(p){ return p.label; }).slice(0, 7); O = pk.length ? { pick:pk } : null; K.drawSel(); show(); }
       else say('直す 所が 分かりませんでした。どこを 何 mm か 書いて ください', 1);
-    }).catch(function(e){ if (o0) O = o0; if (e && e.name === 'AbortError') { say(late ? '90 秒 待ちましたが 答えが ありません' : ''); if (o0) { O = o0; K.drawSel(); } } else { say(String(e && e.message || e), 1); if (o0) O = Object.assign({}, o0, O); } })
+    }).catch(function(e){ if (o0) O = o0; if (e && e.name === 'AbortError') { say(late ? wt + ' 秒 待ちましたが 答えが ありません' : ''); if (o0) { O = o0; K.drawSel(); } } else { say(String(e && e.message || e), 1); if (o0) O = Object.assign({}, o0, O); } })
     .then(function(){ clearInterval(iv); clearTimeout(to); A = null; i.disabled = false; b.textContent = '直す'; show(); LG.end($('kbOut')); i.focus(); }); }
   function goBack(id){ var n = above(LG.get(id) || {}); if (n < 0 || busy || A) return; talkEnd(); K.undo(n + 1); }
 
@@ -312,8 +312,9 @@ export function create(K){
   if (window.ResizeObserver) new ResizeObserver(function(){ if (pos) place(); }).observe(el);
   [['pointerover', 1], ['pointerleave', 0], ['focusin', 1], ['focusout', 0]].forEach(function(v){ $('kbOut').addEventListener(v[0], function(e){ var b = v[1] && e.target.closest('[data-k]'); hov1(b ? +b.dataset.k : -1); }); });
   show(); place();
+  IM = window.KotobaLog.pics({ el:el, input:$('kbIn'), off:function(){ return !!A; }, change:function(){ place(); }, fail:function(t){ ctx.prompt(t); } });
   KW = window.KotobaLog.dock({ el:el, key:'#kb', btn:$('kbWin'), name:function(){ return '加工図面　' + ((ctx.getDef() || {}).name || ''); }, shown:function(){ return document.body.classList.contains('d3') && ctx.box.offsetWidth > 0; }, esc:function(){ if (PT) ptSet(false); }, fail:function(t){ ctx.prompt(t); },
-    moved:function(on){ LG.wide(on); if (on) el.classList.remove('fold', 'nar'); $('kbOut').__h = null; show(); fit(); place(); LG.end($('kbOut')); } });
+    moved:function(on){ IM.dock(); LG.wide(on); if (on) el.classList.remove('fold', 'nar'); $('kbOut').__h = null; show(); fit(); place(); LG.end($('kbOut')); } });
   return { draw:draw, show:show, stale:function(){ GEO = null; HL = null; if (!busy) PS = []; }, busy:function(){ return busy; }, on:function(){ return !!T; }, marks:marks, pairs:pairs, no:no, over:over, patch:Z.patch, open:function(){ el.classList.remove('fold'); try { localStorage.setItem('zumen.kb.fold', ''); } catch (e) {} place(); show(); $('kbIn').focus(); },
     // 手で 直し始めた：試しは 決めた ことに する（Ctrl+Z で 1 回で 戻る）
     settle:function(){ if (T && !busy) yes(1); if (Q.length && !busy) talkEnd(); }, drop:function(){ if (A) A.abort(); ptSet(false); if (T) no(); Q = []; O = null; PS = []; GEO = null; HL = null; show(); },

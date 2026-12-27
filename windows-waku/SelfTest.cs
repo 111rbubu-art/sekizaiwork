@@ -96,13 +96,14 @@ namespace SekizaiWaku
             if (!new PrinterSettings { PrinterName = pdf }.IsValid) { L.Add("     PDF プリンターが 無いので プロッターの 線は とばした"); return; }
             var s = new PrintSetting { Printer = pdf }; var o = Path.Combine(dir, "plot.pdf"); string asked = null;
             bool sent = Plotter.Send(j, s, q => { asked = q; return true; }, o); await Task.Delay(3000);
+            foreach (var g in File.ReadAllLines(Path.Combine(App.DataDir, "log.txt"))) if (g.Contains("プロッター")) L.Add("     " + g);
             Ok("原稿の 大きさの 用紙で 送る", sent && asked == null, (asked ?? "").Replace("\n", " "));
             var got = await Paper(o);
             Ok("プロッターの 紙", Math.Abs(got[4] - j.W) < 1 && Math.Abs(got[5] - j.H) < 1, got[4].ToString("0.0") + "x" + got[5].ToString("0.0"));
             double x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0;
             foreach (var p in j.Path) for (int i = 0; i < p.Value.Length; i += 2) { x0 = Math.Min(x0, p.Value[i]); x1 = Math.Max(x1, p.Value[i]); y0 = Math.Min(y0, p.Value[i + 1]); y1 = Math.Max(y1, p.Value[i + 1]); }
             Ok("線の 位置", Near(new[] { x0, y0, x1, y1 }, got, 0.7), Txt(new[] { x0, y0, x1, y1 }) + " → " + Txt(got));
-            Ok("線の まま（絵に して いない）", !System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(o)).Contains("/Image\r") && new FileInfo(o).Length < 60000, new FileInfo(o).Length + " バイト");
+            Ok("線の まま（絵に して いない）", !System.Text.RegularExpressions.Regex.IsMatch(System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(o)), @"/Subtype\s*/Image\b") && new FileInfo(o).Length < 60000, new FileInfo(o).Length + " バイト");
             var rp = Path.Combine(dir, "plot-red.pdf"); var r = PlotJob.Test(); r.Red = true; Plotter.Send(r, s, q => true, rp); await Task.Delay(3000);
             using (var st = File.OpenRead(rp)) using (var b = (await Printing.Render(st, 1))[0])
             {

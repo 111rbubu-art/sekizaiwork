@@ -85,7 +85,7 @@ namespace SekizaiWaku
         static void Put(byte[] b, int at, int v) { b[at] = (byte)v; b[at + 1] = (byte)(v >> 8); }
 
         /* ドライバーの 設定に 用紙の 大きさを 入れ、ドライバー自身に 確かめて もらう。saved なしは プリンターの 今の 設定 */
-        static byte[] Merge(string printer, byte[] saved, double w, double h, bool paper, bool user)
+        static byte[] Merge(string printer, byte[] saved, double w, double h, bool paper, int kind, bool ask)
         {
             if (!DevModes.OpenPrinter(printer, out var hp, IntPtr.Zero))
                 throw new Exception("プロッター「" + printer + "」が 見つかりません。［印刷先の設定］で 選び直してください。");
@@ -106,11 +106,13 @@ namespace SekizaiWaku
                 Put(b, 84, 100); Put(b, 86, 1); f |= 0x10 | 0x100;                  /* 100%・1 枚 */
                 if (paper)
                 {
-                    Put(b, 76, 1); Put(b, 78, user ? 256 : 0);                      /* たて・寸法で 指定 */
+                    Put(b, 76, 1); Put(b, 78, Math.Max(0, kind));                   /* たて・寸法で 指定 */
                     Put(b, 80, (int)Math.Round(h * 10)); Put(b, 82, (int)Math.Round(w * 10));
-                    f = (f | 1 | 4 | 8) & ~2; if (user) f |= 2;
+                    f = (f | 1 | 4 | 8) & ~(2 | 0x10000); if (kind >= 0) f |= 2;     /* 用紙の 名前での 指定は 外す */
+                    Array.Clear(b, 102, 64);
                 }
                 Put(b, 72, f); Put(b, 74, f >> 16);
+                if (!ask) return b;
                 i = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, i, b.Length);
                 if (DevModes.DocumentProperties(IntPtr.Zero, hp, printer, o, i, 2 | 8) != 1) throw new Exception("プロッターが 用紙の 設定を 受けませんでした。");
                 var r = new byte[size]; Marshal.Copy(o, r, 0, size); return r;
@@ -131,21 +133,26 @@ namespace SekizaiWaku
         {
             if (j.W <= 0 || j.H <= 0 || j.W > 3200 || j.H > 3200) throw new Exception("ゴムシートの 大きさ（" + j.W + " × " + j.H + " mm）を 送れません。");
             var saved = string.IsNullOrEmpty(s.DevMode) ? null : Convert.FromBase64String(s.DevMode);
-            var dc = OpenDc(s.Printer, Merge(s.Printer, saved, j.W, j.H, !s.FixedPaper, true), out var pw, out var ph);
+            double pw = 0, ph = 0; var dc = IntPtr.Zero;
+            bool Off() => s.FixedPaper ? pw < j.W - 1 || ph < j.H - 1 : Math.Abs(pw - j.W) > 1 || Math.Abs(ph - j.H) > 1;
             try
             {
-                bool Off() => s.FixedPaper ? pw < j.W - 1 || ph < j.H - 1 : Math.Abs(pw - j.W) > 1 || Math.Abs(ph - j.H) > 1;
-                if (Off() && !s.FixedPaper)
-                {   /* 「ユーザー定義」の 番号を 受けない ドライバーには 寸法だけで もう 一度 */
-                    var dc2 = OpenDc(s.Printer, Merge(s.Printer, saved, j.W, j.H, true, false), out var w2, out var h2);
-                    if (Math.Abs(w2 - j.W) <= 1 && Math.Abs(h2 - j.H) <= 1) { DeleteDC(dc); dc = dc2; pw = w2; ph = h2; } else DeleteDC(dc2);
+                /* 寸法での 指定の しかたは ドライバーで 違う。原稿の 大きさに なる ものを 順に さがす
+                   （ユーザー定義 256・0・番号なし。前の 3 つは ドライバーに 確かめて もらい、あとは そのまま 渡す） */
+                var ways = s.FixedPaper ? new[] { new[] { 0, 1 } } : new[] { new[] { 256, 1 }, new[] { 0, 1 }, new[] { -1, 1 }, new[] { 256, 0 }, new[] { 0, 0 } };
+                foreach (var way in ways)
+                {
+                    if (dc != IntPtr.Zero) { DeleteDC(dc); dc = IntPtr.Zero; }
+                    dc = OpenDc(s.Printer, Merge(s.Printer, saved, j.W, j.H, !s.FixedPaper, way[0], way[1] == 1), out pw, out ph);
+                    App.Log("プロッターの 用紙 " + way[0] + "/" + way[1] + ": " + pw.ToString("0.0") + "x" + ph.ToString("0.0"));
+                    if (!Off()) break;
                 }
                 App.Log("プロッター: " + j.Name + " 原稿 " + j.W + "x" + j.H + " 用紙 " + pw.ToString("0.0") + "x" + ph.ToString("0.0") + " dpi " + GetDeviceCaps(dc, 88) + " 線 " + j.Path.Count);
                 if (Off() && !ask("用紙の大きさが、ゴムシートと違います。\n\nゴムシート　" + j.W.ToString("0.#") + " × " + j.H.ToString("0.#") + " mm\nプロッターの用紙　" + pw.ToString("0.#") + " × " + ph.ToString("0.#") + " mm\n\nこのまま送りますか？")) return false;
                 Draw(dc, j, toFile);
                 return true;
             }
-            finally { DeleteDC(dc); }
+            finally { if (dc != IntPtr.Zero) DeleteDC(dc); }
         }
 
         static void Draw(IntPtr dc, PlotJob j, string toFile)

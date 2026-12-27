@@ -125,7 +125,7 @@ namespace SekizaiWaku
             await f.Init();
             var c = f.Web.CoreWebView2;
             var l = Load(f); c.Navigate(App.Home + "envelope.html"); await l;
-            Ok("封筒の［印刷］を 枠が 受ける", (await c.ExecuteScriptAsync("String(window.print).indexOf('postMessage')>0")) == "true");
+            Ok("封筒の［印刷］を 枠が 受ける", (await c.ExecuteScriptAsync("String(window.print).indexOf('send(')>0")) == "true");
 
             /* 業務アプリと 同じ 開き方：宛先を sessionStorage に 入れて 別ウィンドウ */
             var ch = new TaskCompletionSource<BrowserForm>(); f.Child += x => ch.TrySetResult(x);
@@ -137,23 +137,18 @@ namespace SekizaiWaku
             /* 本人の 画面で「初回だけ ふつうの 印刷」に なった（v1.2.0）。開いた 直後から 枠が 受けて いるか */
             async Task<string> Press(BrowserForm w, string js)
             {
-                var t = new TaskCompletionSource<string>(); w.Got = x => t.TrySetResult(x);
+                var t = new TaskCompletionSource<string>(); int n = 0; w.Got = x => { n++; t.TrySetResult(x); };
                 /* 効いて いない とき ふつうの 印刷の 窓で 止まらない ように、先に 見る */
                 if ((await w.Web.CoreWebView2.ExecuteScriptAsync("String(window.print).indexOf('native code')<0")) != "true") return "ふつうの 印刷";
                 await w.Web.CoreWebView2.ExecuteScriptAsync(js + ";0");
-                var r0 = await Task.WhenAny(t.Task, Task.Delay(4000)) == t.Task ? t.Task.Result : "知らせが 来ない"; w.Got = null; return r0;
+                var r0 = await Task.WhenAny(t.Task, Task.Delay(4000)) == t.Task ? t.Task.Result : "知らせが 来ない"; await Task.Delay(500); w.Got = null; return n > 1 ? r0 + " が " + n + " 回" : r0;
             }
             var got1 = await Press(g, "document.querySelector('button.pr').click()");
             Ok("別ウィンドウの 封筒：1 回目の［印刷］を 枠が 受ける", got1 == "futo", got1);
-            /*調べ*/ {
-                var gc = g.Web.CoreWebView2; gc.WebMessageReceived += (o, e) => L.Add("     直 " + e.Source + " " + e.WebMessageAsJson);
-                L.Add("     A " + await gc.ExecuteScriptAsync("(function(){try{chrome.webview.postMessage({t:'x'});return 'sent '+Object.getOwnPropertyNames(chrome.webview)+String(chrome.webview.postMessage)+String(document.querySelector('button.pr').onclick)+window.__wakuPrint+String(window.print)}catch(e){return 'ERR '+e.message}})()")); await Task.Delay(700);
-                gc.GetDevToolsProtocolEventReceiver("Runtime.bindingCalled").DevToolsProtocolEventReceived += (o, e) => L.Add("     B " + e.ParameterObjectAsJson);
-                await gc.CallDevToolsProtocolMethodAsync("Runtime.enable", "{}"); await gc.CallDevToolsProtocolMethodAsync("Runtime.addBinding", "{\"name\":\"__wakuSend\"}");
-                L.Add("     C " + await gc.ExecuteScriptAsync("(function(){try{__wakuSend('hi');return 'ok'}catch(e){return 'ERR '+e.message}})()")); await Task.Delay(700);
-                gc.Settings.IsWebMessageEnabled = false; gc.Settings.IsWebMessageEnabled = true;
-                L.Add("     D " + await gc.ExecuteScriptAsync("chrome.webview.postMessage({t:'y'});1")); await Task.Delay(700);
-            }
+            /* 同じ 窓を 使い回す 2 回目 */
+            var again = Load(g); await c.ExecuteScriptAsync("window.open('envelope.html','envelope_print');0"); await again; await Task.Delay(1000);
+            got1 = await Press(g, "document.querySelector('button.pr').click()");
+            Ok("別ウィンドウの 封筒：2 回目も 1 回だけ 受ける", got1 == "futo", got1);
             var ch2 = new TaskCompletionSource<BrowserForm>(); f.Child += x => ch2.TrySetResult(x);
             await c.ExecuteScriptAsync("window.open('chokoku-genko.html','ck_test','width=1200,height=900');0");
             var g2 = await ch2.Task; await Task.Delay(6000);

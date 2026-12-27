@@ -3,6 +3,8 @@
    ここに 書いた ページの［印刷］だけ 枠が 受け取る。ほかの ページは 今までどおり（Windows の 印刷の 窓）。 */
 (function () {
   if (window.top !== window || !window.chrome || !chrome.webview) return;
+  /* 枠への 知らせ。別ウィンドウの 1 回目の ページでは chrome.webview の 知らせが 枠に 届かない ので、枠が 作った 口（__wakuSend）を 先に 使う */
+  var send = function (m) { if (window.__wakuSend) window.__wakuSend(JSON.stringify(m)); else chrome.webview.postMessage(m); };
   var page = location.pathname.split('/').pop();
   /* PDF：Windows から 渡された ファイルを、アプリとして 入れた ときと 同じ 口（launchQueue）で ページに 渡す */
   if (page === 'pdfview.html') {
@@ -21,7 +23,7 @@
   var kind = KIND[page];
   if (!kind || window.__wakuPrint) return;
   window.__wakuPrint = true;
-  window.print = function () { chrome.webview.postMessage({ t: 'print', kind: kind }); };
+  window.print = function () { send({ t: 'print', kind: kind }); };
 
   /* 彫刻原稿の ① 赤・② 黒・試し切り：画面の SVG を 線の まま（mm の 数字に して）枠へ 渡す。
      読めない 線が 1 本でも あれば、欠けた まま 送らず 今までの 印刷の 窓に する */
@@ -31,7 +33,7 @@
       var m;
       try { m = window.__wakuPlot(); }
       catch (e) { console.warn('枠へ 渡せない ので ふつうの 印刷に します: ' + e.message); org(); return; }
-      chrome.webview.postMessage(m);
+      send(m);
     };
     window.__wakuPlot = function () {
       var sv = document.querySelector('#stage svg'), mode = window.printMode;

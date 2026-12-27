@@ -100,14 +100,24 @@ namespace SekizaiWaku
                 var js = r.ReadToEnd();
                 await c.AddScriptToExecuteOnDocumentCreatedAsync(js);
                 /* 別ウィンドウの 1 回目の ページには 上の しくみが 効かない（WebView2）→ 読み終わりにも 入れる */
-                c.DOMContentLoaded += async (o, e) => { try { await c.ExecuteScriptAsync(js); } catch (Exception x) { App.Log("しくみを 入れる: " + x.Message); } };
+                c.DOMContentLoaded += async (o, e) => { try
+                    {
+                        await c.CallDevToolsProtocolMethodAsync("Runtime.addBinding", "{\"name\":\"__wakuSend\"}");
+                        await c.ExecuteScriptAsync(js);
+                    }
+                    catch (Exception x) { App.Log("しくみを 入れる: " + x.Message); } };
             }
             c.DocumentTitleChanged += (o, e) => { if (!string.IsNullOrEmpty(c.DocumentTitle)) Text = c.DocumentTitle; };
             c.WindowCloseRequested += (o, e) => { _mayClose = true; Close(); };
             c.NavigationStarting += OnNavigate;
             c.SourceChanged += (o, e) => ShowKind();
             c.NewWindowRequested += OnNewWindow;
-            c.WebMessageReceived += OnMessage;
+            c.WebMessageReceived += (o, e) => OnMessage(e.Source, e.WebMessageAsJson);
+            c.GetDevToolsProtocolEventReceiver("Runtime.bindingCalled").DevToolsProtocolEventReceived += (o, e) =>
+            {
+                var b = Json(e.ParameterObjectAsJson);
+                if (b != null && "__wakuSend".Equals(b["name"])) OnMessage(c.Source, (string)b["payload"]);
+            };
         }
 
         static bool IsGoogleLogin(string u) =>
@@ -173,12 +183,18 @@ namespace SekizaiWaku
             using (var f = _kind == DocKind.Plot ? (Form)new PlotForm() : new SettingsForm(_kind)) { var r = f.ShowDialog(this) == DialogResult.OK; Dest(); return r; }
         }
 
-        void OnMessage(object o, CoreWebView2WebMessageReceivedEventArgs e)
+        static System.Collections.Generic.Dictionary<string, object> Json(string s)
+        {
+            try { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(s) as System.Collections.Generic.Dictionary<string, object>; }
+            catch (Exception x) { App.Log("知らせが 読めません: " + x.Message); return null; }
+        }
+
+        void OnMessage(string source, string json)
         {
             /* 業務アプリの ページからの 知らせだけ。種類は ページの 名前で 決める（中身は 信じない） */
-            var k = KindOf(e.Source);
+            var k = KindOf(source);
             if (k == null) return;
-            var m = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(e.WebMessageAsJson) as System.Collections.Generic.Dictionary<string, object>;
+            var m = Json(json);
             if (m == null || !m.TryGetValue("t", out var t) || !(k == DocKind.Plot ? "plot" : "print").Equals(t)) return;
             if (Got != null) { Got(k.Id); return; }
             if (k == DocKind.Plot) BeginInvoke((Action)(() => PlotNow(m)));

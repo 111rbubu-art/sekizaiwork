@@ -11,7 +11,7 @@
 // 座標：手順の 数は CAD の 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0）。three は x＝x・y＝z＋y0・z＝zf−y
 import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import * as SR from './zumen-skreg.js?v=0.9.184';
-import * as KB from './zumen-kotoba.js?v=0.9.237';
+import * as KB from './zumen-kotoba.js?v=0.9.238';
 
 var CMD = { SK:'sk', SKETCH:'sk', EXT:'x', EXTRUDE:'x', E:'x', CUT:'xc', HORU:'xc', PP:'x', Q:'x', PRESSPULL:'x', F:'fil', FILLET:'fil', R:'fil', CHA:'cha', CHAMFER:'cha', C:'cha', MI:'mir', MIRROR:'mir', MIRROR3D:'mir' };
 var NAME = { x:'押し出し', ext:'押し出し', cut:'掘る', fil:'R', cha:'面取り', mir:'鏡像', sk:'スケッチ', pp:'押し引き' };
@@ -68,12 +68,15 @@ export function create(ctx){
     try { nb = tryBuild(v, own); }
     catch (e) { putV(prev); ctx.refreshM(); ctx.prompt('⚠ ' + (e && e.message || e)); return false; }
     if (nb && label) label += '（作れなく なった 手順 ' + nb + ' 個は 赤 ⚠ で とばして います）';
-    if (kb && kb.busy()) { st.pick = null; ctx.refreshM(); build(); return true; }   // 言葉で直す の 試しの 間：戻す 分は［これで決める］で 1 つ
+    if (kb && kb.busy()) { st.pick = null; ctx.refreshM(); build(); return true; }   // 言葉で直す の 直しの 間：戻す 分は まとめて 1 つ
     st.undo.push(prevU); st.redo = []; st.pick = null;
     ctx.refreshM(); build(); ctx.onChange(); panel(); if (label) ctx.prompt(label); return true;
   }
-  function undo(){ if (kb && kb.on()) { kb.no(); return; } if (!st.undo.length) return; var u0 = st.undo.pop(), r0 = snapU(); if (u0.pt) { r0.pt = u0.pt; kb.patch(u0.pt, -1); } st.redo.push(r0); restU(u0); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); ctx.prompt('元に 戻しました'); }
-  function redo(){ if (!st.redo.length || kb && kb.on()) return; var u0 = st.redo.pop(), r0 = snapU(); if (u0.pt) { r0.pt = u0.pt; kb.patch(u0.pt, 1); } st.undo.push(r0); restU(u0); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); }
+  // n＝いくつ 戻すか（言葉で直す の［元に戻す］。まとめて 戻す ときは 2D の 寸法の 直しも 1 回で）。kid＝言葉で直す の やりとりの 番号
+  function undo(n){ if (kb && kb.on()) { kb.no(); return; } n = n > 0 ? n : 1; if (!st.undo.length) return; var a = n > 1 && kb ? kb.marks() : null;
+    while (n-- > 0 && st.undo.length) { var u0 = st.undo.pop(), r0 = snapU(); if (u0.kid) r0.kid = u0.kid; if (u0.pt) { r0.pt = u0.pt; kb.patch(u0.pt, -1); } st.redo.push(r0); restU(u0, !!a); }
+    if (a && ctx.texts) ctx.texts(kb.pairs(a, kb.marks())); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); if (kb) kb.show(); ctx.prompt('元に 戻しました'); }
+  function redo(){ if (!st.redo.length || kb && kb.on()) return; var u0 = st.redo.pop(), r0 = snapU(); if (u0.kid) r0.kid = u0.kid; if (u0.pt) { r0.pt = u0.pt; kb.patch(u0.pt, 1); } st.undo.push(r0); restU(u0); st.pick = null; ctx.refreshM(); build(); ctx.onChange(); panel(); if (kb) kb.show(); }
 
   // ── 選ぶ（面・辺） ──
   var ray = new THREE.Raycaster();
@@ -757,7 +760,7 @@ export function create(ctx){
   function holeText(t, v){ var n = '(\\d+(?:\\.\\d+)?)', eq = function(a, b){ return b != null && Math.abs(+a - b) < 0.6; }, z = function(x){ return String(Math.round(x * 10) / 10); };
     return String(t).replace(new RegExp('(?:([φΦ⌀]\\s*)' + n + '|' + n + '(\\s*[×xX]\\s*)' + n + ')(?:(\\s*深さ?\\s*)' + n + ')?', 'g'), function(m, a, d, w, x, h, k, e){ var dd = d || w; if (!eq(dd, v.dia0) || h && !eq(h, v.dia0) || k && !eq(e, v.dp0)) return m; var c = z(v.dia1);
       return (a ? a + c : c + x + c) + (k ? v.dp1 >= 9999 ? '　貫通' : k + z(v.dp1) : ''); }); }
-  var kb = KB.create({ ctx:ctx, st:st, dom:dom, over:over, view:view, ops:ops, info:info, build:build, panel:panel, tryBuild:tryBuild, snapU:snapU, restU:restU, pickFace:pickFace, pickEdge:pickEdge, edges:edges, fat:fat, faceHi:faceHi, lineOf:lineOf, faceIt:faceIt, faceName:faceName, plFrame:plFrame, ev:ev, label:label, delFace:delFace, skSync:skSync, drawSel:drawSel, end:end, swap:swap, texts:function(ps){ if (ps.length && ctx.texts) ctx.texts(ps); } });
+  var kb = KB.create({ undo:undo, redo:redo, ctx:ctx, st:st, dom:dom, over:over, view:view, ops:ops, info:info, build:build, panel:panel, tryBuild:tryBuild, snapU:snapU, restU:restU, pickFace:pickFace, pickEdge:pickEdge, edges:edges, fat:fat, faceHi:faceHi, lineOf:lineOf, faceIt:faceIt, faceName:faceName, plFrame:plFrame, ev:ev, label:label, delFace:delFace, skSync:skSync, drawSel:drawSel, end:end, swap:swap, texts:function(ps){ if (ps.length && ctx.texts) ctx.texts(ps); } });
   build(); panel(); ctx.prompt('3D：左の［押し出し］［✎ スケッチ］［R］［面取り］［鏡像］か、E（Q）・SK・F・CHA・MI を 打って Enter');
   return { delFace:delFace, start:start, key:key, panel:panel, resize:function(){ V.resize(); }, refit:function(){ V.refit(); }, rebuild:build, busy:function(){ return !!st.cmd; },
     dispose:function(){ tlClose(); V.dispose(); if (eyeB.parentNode) eyeB.remove(); }, cancel:function(){ end(); }, swap:swap, holeText:holeText, endMove:KB.endMove, kbDrop:function(){ kb.drop(); }, kbOver:function(c){ kb.over(c); }, kbOpen:function(){ kb.open(); },

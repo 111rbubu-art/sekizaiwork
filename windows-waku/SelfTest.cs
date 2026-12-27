@@ -94,13 +94,12 @@ namespace SekizaiWaku
             Ok("試し切りの 線を 取り出す", j.Path.Count > 100 && !j.Red, j.W + "x" + j.H + " 線 " + j.Path.Count);
             const string pdf = "Microsoft Print to PDF";
             if (!new PrinterSettings { PrinterName = pdf }.IsValid) { L.Add("     PDF プリンターが 無いので プロッターの 線は とばした"); return; }
-            var s = new PrintSetting { Printer = pdf }; var o = Path.Combine(dir, "plot.pdf"); string asked = null;
+            /* PDF プリンターは 決まった 大きさしか 受けない（90×700 は 不可・120×235 は 可）。
+               受けない ときに 聞く ことと、受ける 大きさでの 出来の 両方を 見る */
+            var s = new PrintSetting { Printer = pdf }; string no = null; var np = Path.Combine(dir, "plot-no.pdf");
+            Ok("用紙が 違う ときは 聞いて 止める", !Plotter.Send(j, s, q => { no = q; return false; }, np) && no != null && !File.Exists(np), (no ?? "聞かない").Replace("\n", " "));
+            j.W = 120; j.H = 235; var o = Path.Combine(dir, "plot.pdf"); string asked = null;
             bool sent = Plotter.Send(j, s, q => { asked = q; return true; }, o); await Task.Delay(3000);
-            foreach (var z in new[] { new[] { 120d, 235 }, new[] { 90d, 300 }, new[] { 200d, 500 }, new[] { 120d, 700 } })
-            {
-                Plotter.Send(new PlotJob { Name = "試し", W = z[0], H = z[1] }.Add("M 10 10 L 20 20"), s, q => false, Path.Combine(dir, "z.pdf"));
-                using (var pd = new PrintDocument()) { pd.PrinterSettings.PrinterName = pdf; pd.DefaultPageSettings.PaperSize = new PaperSize("x", (int)(z[0] / .254), (int)(z[1] / .254)); var a = pd.DefaultPageSettings.PrintableArea; App.Log("プロッター .NET: " + a.Width * .254 + "x" + a.Height * .254); }
-            }
             foreach (var g in File.ReadAllLines(Path.Combine(App.DataDir, "log.txt"))) if (g.Contains("プロッター")) L.Add("     " + g);
             Ok("原稿の 大きさの 用紙で 送る", sent && asked == null, (asked ?? "").Replace("\n", " "));
             var got = await Paper(o);
@@ -109,15 +108,15 @@ namespace SekizaiWaku
             foreach (var p in j.Path) for (int i = 0; i < p.Value.Length; i += 2) { x0 = Math.Min(x0, p.Value[i]); x1 = Math.Max(x1, p.Value[i]); y0 = Math.Min(y0, p.Value[i + 1]); y1 = Math.Max(y1, p.Value[i + 1]); }
             Ok("線の 位置", Near(new[] { x0, y0, x1, y1 }, got, 0.7), Txt(new[] { x0, y0, x1, y1 }) + " → " + Txt(got));
             Ok("線の まま（絵に して いない）", !System.Text.RegularExpressions.Regex.IsMatch(System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(o)), @"/Subtype\s*/Image\b") && new FileInfo(o).Length < 60000, new FileInfo(o).Length + " バイト");
-            var rp = Path.Combine(dir, "plot-red.pdf"); var r = PlotJob.Test(); r.Red = true; Plotter.Send(r, s, q => true, rp); await Task.Delay(3000);
+            var rp = Path.Combine(dir, "plot-red.pdf"); var r = PlotJob.Test(); r.Red = true; r.W = 120; r.H = 235; Plotter.Send(r, s, q => true, rp); await Task.Delay(3000);
             using (var st = File.OpenRead(rp)) using (var b = (await Printing.Render(st, 1))[0])
             {
                 int red = 0, black = 0;
-                for (int x = 0; x < b.Width; x++) { var q = b.GetPixel(x, b.Height * 15 / 100); if (q.R > 180 && q.G < 90 && q.B < 90) red++; else if (q.R < 90) black++; }
+                for (int x = 0; x < b.Width; x++) { var q = b.GetPixel(x, (int)(b.Height * 15.0 / 235)); if (q.R > 180 && q.G < 90 && q.B < 90) red++; else if (q.R < 90) black++; }
                 Ok("赤は 赤で 出る", red > 5 && black == 0, "赤 " + red + " 黒 " + black);
             }
-            s.FixedPaper = true; asked = null; var np = Path.Combine(dir, "plot-no.pdf");
-            Ok("用紙が 足りない ときは 聞いて 止める", !Plotter.Send(j, s, q => { asked = q; return false; }, np) && asked != null && !File.Exists(np), (asked ?? "聞かない").Replace("\n", " "));
+            s.FixedPaper = true; asked = null; j.H = 400;
+            Ok("決まった 用紙に 入らない ときも 聞く", !Plotter.Send(j, s, q => { asked = q; return false; }, np) && asked != null && !File.Exists(np));
             using (var pf = new PlotForm()) { pf.Show(); await Task.Delay(300); pf.Close(); }
         }
 

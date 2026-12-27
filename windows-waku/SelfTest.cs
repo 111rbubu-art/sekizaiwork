@@ -135,8 +135,22 @@ namespace SekizaiWaku
             Ok("別ウィンドウに 宛先が 渡る", name.Contains("試験 花子"), name);
 
             /* 本人の 画面で「初回だけ ふつうの 印刷」に なった（v1.2.0）。開いた 直後から 枠が 受けて いるか */
-            const string own = "String(window.print).indexOf('postMessage')>0";
-            Ok("別ウィンドウの 1 回目から 枠が 受ける", (await g.Web.CoreWebView2.ExecuteScriptAsync(own)) == "true", await g.Web.CoreWebView2.ExecuteScriptAsync("location.href+' '+String(window.print).slice(0,60)"));
+            async Task<string> Press(BrowserForm w, string js)
+            {
+                var t = new TaskCompletionSource<string>(); w.Got = x => t.TrySetResult(x);
+                /* 効いて いない とき ふつうの 印刷の 窓で 止まらない ように、先に 見る */
+                if ((await w.Web.CoreWebView2.ExecuteScriptAsync("String(window.print).indexOf('native code')<0")) != "true") return "ふつうの 印刷";
+                await w.Web.CoreWebView2.ExecuteScriptAsync(js + ";0");
+                var r0 = await Task.WhenAny(t.Task, Task.Delay(4000)) == t.Task ? t.Task.Result : "知らせが 来ない"; w.Got = null; return r0;
+            }
+            var got1 = await Press(g, "document.querySelector('button.pr').click()");
+            Ok("別ウィンドウの 封筒：1 回目の［印刷］を 枠が 受ける", got1 == "futo", got1);
+            var ch2 = new TaskCompletionSource<BrowserForm>(); f.Child += x => ch2.TrySetResult(x);
+            await c.ExecuteScriptAsync("window.open('chokoku-genko.html','ck_test','width=1200,height=900');0");
+            var g2 = await ch2.Task; await Task.Delay(6000);
+            var got2 = await Press(g2, "printTestCut()");
+            Ok("別ウィンドウの 彫刻原稿：1 回目の 出力を 枠が 受ける", got2 == "plot", got2);
+            g2.Dispose();
             var pages = await g.ToPages(DocKind.Futo);
             pages[0].Save(Path.Combine(dir, "futo.png"), ImageFormat.Png);
             Ok("封筒の 絵の 大きさ", Math.Abs(pages[0].Width - 2835) < 8 && Math.Abs(pages[0].Height - 5551) < 8, pages[0].Size.ToString());

@@ -19,6 +19,7 @@ namespace SekizaiWaku
 
         public readonly WebView2 Web = new WebView2 { Dock = DockStyle.Fill };
         public event Action<BrowserForm> Child;              /* テスト用 */
+        public Action<string> Got;                           /* テスト用：刷らずに 知らせだけ 受ける */
         readonly bool _popup;
         readonly ToolStrip _bar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Bottom, Font = new Font("Yu Gothic UI", 9.5f), Padding = new Padding(6, 2, 6, 2), BackColor = Color.FromArgb(238, 242, 247) };
         readonly ToolStripLabel _msg = new ToolStripLabel();
@@ -95,7 +96,12 @@ namespace SekizaiWaku
             await Web.EnsureCoreWebView2Async(await Env());
             var c = Web.CoreWebView2;
             using (var r = new StreamReader(typeof(App).Assembly.GetManifestResourceStream("inject.js")))
-                await c.AddScriptToExecuteOnDocumentCreatedAsync(r.ReadToEnd());
+            {
+                var js = r.ReadToEnd();
+                await c.AddScriptToExecuteOnDocumentCreatedAsync(js);
+                /* 別ウィンドウの 1 回目の ページには 上の しくみが 効かない（WebView2）→ 読み終わりにも 入れる */
+                c.DOMContentLoaded += async (o, e) => { try { await c.ExecuteScriptAsync(js); } catch (Exception x) { App.Log("しくみを 入れる: " + x.Message); } };
+            }
             c.DocumentTitleChanged += (o, e) => { if (!string.IsNullOrEmpty(c.DocumentTitle)) Text = c.DocumentTitle; };
             c.WindowCloseRequested += (o, e) => { _mayClose = true; Close(); };
             c.NavigationStarting += OnNavigate;
@@ -174,6 +180,7 @@ namespace SekizaiWaku
             if (k == null) return;
             var m = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(e.WebMessageAsJson) as System.Collections.Generic.Dictionary<string, object>;
             if (m == null || !m.TryGetValue("t", out var t) || !(k == DocKind.Plot ? "plot" : "print").Equals(t)) return;
+            if (Got != null) { Got(k.Id); return; }
             if (k == DocKind.Plot) BeginInvoke((Action)(() => PlotNow(m)));
             else BeginInvoke((Action)(async () => await PrintNow(k)));
         }

@@ -1,10 +1,12 @@
 /* 枠アプリが 業務アプリの 各ページに はじめに 入れる 小さな しくみ。
+   window.open で 開いた 窓の 1 回目は「はじめに 入れる」が 効かない ので、枠が 読み終わりにも もう 一度 入れる（2 回 入っても よい 作り）。
    ここに 書いた ページの［印刷］だけ 枠が 受け取る。ほかの ページは 今までどおり（Windows の 印刷の 窓）。 */
 (function () {
   if (window.top !== window || !window.chrome || !chrome.webview) return;
   var page = location.pathname.split('/').pop();
   /* PDF：Windows から 渡された ファイルを、アプリとして 入れた ときと 同じ 口（launchQueue）で ページに 渡す */
   if (page === 'pdfview.html') {
+    if (window.__wakuPdf) return; window.__wakuPdf = true;
     var use = null, got = null;
     var give = function () { if (use && got) { var g = got; got = null; use({ files: [g] }); } };
     Object.defineProperty(window, 'launchQueue', { configurable: true, value: { setConsumer: function (f) { use = f; give(); } } });
@@ -14,10 +16,11 @@
     });
     return;
   }
-  if (page === 'chokoku-genko.html') { plotter(); return; }
+  if (page === 'chokoku-genko.html') { if (!window.__wakuPlot) plotter(); return; }
   var KIND = { 'envelope.html': 'futo' };
   var kind = KIND[page];
-  if (!kind) return;
+  if (!kind || window.__wakuPrint) return;
+  window.__wakuPrint = true;
   window.print = function () { chrome.webview.postMessage({ t: 'print', kind: kind }); };
 
   /* 彫刻原稿の ① 赤・② 黒・試し切り：画面の SVG を 線の まま（mm の 数字に して）枠へ 渡す。

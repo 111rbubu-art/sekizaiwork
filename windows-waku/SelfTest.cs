@@ -145,6 +145,15 @@ namespace SekizaiWaku
             }
             var got1 = await Press(g, "document.querySelector('button.pr').click()");
             Ok("別ウィンドウの 封筒：1 回目の［印刷］を 枠が 受ける", got1 == "futo", got1);
+            /*調べ*/ {
+                var gc = g.Web.CoreWebView2; gc.WebMessageReceived += (o, e) => L.Add("     直 " + e.Source + " " + e.WebMessageAsJson);
+                L.Add("     A " + await gc.ExecuteScriptAsync("(function(){try{chrome.webview.postMessage({t:'x'});return 'sent '+Object.getOwnPropertyNames(chrome.webview)+String(chrome.webview.postMessage)+String(document.querySelector('button.pr').onclick)+window.__wakuPrint+String(window.print)}catch(e){return 'ERR '+e.message}})()")); await Task.Delay(700);
+                gc.GetDevToolsProtocolEventReceiver("Runtime.bindingCalled").DevToolsProtocolEventReceived += (o, e) => L.Add("     B " + e.ParameterObjectAsJson);
+                await gc.CallDevToolsProtocolMethodAsync("Runtime.enable", "{}"); await gc.CallDevToolsProtocolMethodAsync("Runtime.addBinding", "{\"name\":\"__wakuSend\"}");
+                L.Add("     C " + await gc.ExecuteScriptAsync("(function(){try{__wakuSend('hi');return 'ok'}catch(e){return 'ERR '+e.message}})()")); await Task.Delay(700);
+                gc.Settings.IsWebMessageEnabled = false; gc.Settings.IsWebMessageEnabled = true;
+                L.Add("     D " + await gc.ExecuteScriptAsync("chrome.webview.postMessage({t:'y'});1")); await Task.Delay(700);
+            }
             var ch2 = new TaskCompletionSource<BrowserForm>(); f.Child += x => ch2.TrySetResult(x);
             await c.ExecuteScriptAsync("window.open('chokoku-genko.html','ck_test','width=1200,height=900');0");
             var g2 = await ch2.Task; await Task.Delay(6000);

@@ -22,6 +22,9 @@ namespace SekizaiWaku
         readonly bool _popup;
         readonly ToolStrip _bar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Bottom, Font = new Font("Yu Gothic UI", 9.5f), Padding = new Padding(6, 2, 6, 2), BackColor = Color.FromArgb(238, 242, 247) };
         readonly ToolStripLabel _msg = new ToolStripLabel();
+        /* 窓が ぜんぶ 閉じたら 終わり（業務アプリを 先に 閉じても、PDF や 封筒の 窓は 残る） */
+        public static event Action AllClosed; static int _open;
+        string _pdf;
         DocKind _kind; bool _busy, _mayClose; int _closeTry; DateTime _closeAt;
 
         public BrowserForm(bool popup = false)
@@ -29,6 +32,7 @@ namespace SekizaiWaku
             _popup = popup;
             Text = "石材業務アプリ"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Controls.Add(Web); Controls.Add(_bar);
+            _open++; FormClosed += (o, e) => { if (--_open == 0) AllClosed?.Invoke(); };
             if (popup) { _bar.Visible = false; StartPosition = FormStartPosition.CenterScreen; }
             else
             {
@@ -36,6 +40,8 @@ namespace SekizaiWaku
                 _bar.Items.Add(new ToolStripButton("← 戻る", null, (o, e) => { if (Web.CoreWebView2?.CanGoBack == true) Web.CoreWebView2.GoBack(); }));
                 _bar.Items.Add(new ToolStripButton("⟳ 読み直す", null, (o, e) => Web.CoreWebView2?.Reload()));
                 _bar.Items.Add(new ToolStripButton("🖨 印刷先の設定", null, (o, e) => { using (var f = new SettingsForm(DocKind.Futo)) f.ShowDialog(this); }));
+                _bar.Items.Add(new ToolStripButton("📄 PC の PDF を開く", null, (o, e) => PickPdf()));
+                _bar.Items.Add(new ToolStripButton("PDF をいつもこのアプリで開く…", null, (o, e) => PdfAssoc.Guide(this)));
                 _bar.Items.Add(new ToolStripLabel("枠 v" + App.Version) { Alignment = ToolStripItemAlignment.Right, ForeColor = Color.Gray });
                 Shown += async (o, e) =>
                 {
@@ -48,6 +54,36 @@ namespace SekizaiWaku
                     catch (Exception x) { App.Log("起動: " + x); MessageBox.Show(this, "開けませんでした。\n" + x.Message, Text); }
                 };
             }
+        }
+
+        /* PC の PDF を 開く 窓（中身は Web の pdfview.html） */
+        public static BrowserForm ForPdf(string path)
+        {
+            var f = new BrowserForm(true) { _pdf = path, Text = Path.GetFileName(path), WindowState = FormWindowState.Maximized, Size = new Size(1200, 860) };
+            f.Shown += async (o, e) =>
+            {
+                try
+                {
+                    await f.Init();
+                    var c = f.Web.CoreWebView2;
+                    c.DOMContentLoaded += (o2, e2) =>
+                    {
+                        /* ファイルを 渡すのは 業務アプリの PDF の ページ だけ。1 回だけ */
+                        if (f._pdf == null || !c.Source.StartsWith(App.Home + "pdfview.html")) return;
+                        var h = c.Environment.CreateWebFileSystemFileHandle(f._pdf, CoreWebView2FileSystemHandlePermission.ReadWrite);
+                        f._pdf = null;
+                        c.PostWebMessageAsJson("{\"t\":\"pdf\"}", new System.Collections.Generic.List<object> { h });
+                    };
+                    c.Navigate(App.Home + "pdfview.html");
+                }
+                catch (Exception x) { App.Log("PDF: " + x); MessageBox.Show(f, "PDF を開けませんでした。\n" + x.Message, f.Text); }
+            };
+            return f;
+        }
+        void PickPdf()
+        {
+            using (var d = new OpenFileDialog { Filter = "PDF|*.pdf", Title = "PDF を開く" })
+                if (d.ShowDialog(this) == DialogResult.OK) ForPdf(d.FileName).Show();
         }
 
         static void Open(string url) { try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception e) { App.Log("開く: " + e.Message); } }
@@ -96,7 +132,7 @@ namespace SekizaiWaku
                 e.NewWindow = f.Web.CoreWebView2; e.Handled = true;
                 Child?.Invoke(f);
             }
-            catch (Exception x) { App.Log("別ウィンドウ: " + x); f?.Dispose(); }
+            catch (Exception x) { App.Log("別ウィンドウ: " + x); if (f != null) { f._mayClose = true; f.Close(); } }
             finally { d.Complete(); }
         }
 

@@ -22,7 +22,11 @@ namespace SekizaiWaku
         static int Main(string[] args)
         {
             /* いちばん はじめ：入れる・消す・更新の とちゅうの 呼び出しを 受ける。取ってある 新しい版も ここで 入れ替わる */
-            VelopackApp.Build().Run();
+            VelopackApp.Build()
+                .OnAfterInstallFastCallback(v => PdfAssoc.Add())
+                .OnAfterUpdateFastCallback(v => PdfAssoc.Add())
+                .OnBeforeUninstallFastCallback(v => PdfAssoc.Remove())
+                .Run();
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -31,7 +35,11 @@ namespace SekizaiWaku
             if (args.Length >= 2 && args[0] == "--selftest") return SelfTest.Run(args[1]);
 
             Updater.Start();
-            Application.Run(new BrowserForm());
+            /* PDF を ダブルクリック → その ファイルだけの 窓。ふつうに 開く → 業務アプリ */
+            var pdf = args.Length > 0 && args[0].EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(args[0]) ? Path.GetFullPath(args[0]) : null;
+            BrowserForm.AllClosed += Application.Exit;
+            (pdf != null ? BrowserForm.ForPdf(pdf) : new BrowserForm()).Show();
+            Application.Run();
             return 0;
         }
 

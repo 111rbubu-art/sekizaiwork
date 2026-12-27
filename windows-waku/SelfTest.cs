@@ -22,7 +22,7 @@ namespace SekizaiWaku
             f.Shown += async (o, e) =>
             {
                 var work = Go(f, dir);
-                if (await Task.WhenAny(work, Task.Delay(90000)) != work) Ok("時間切れ", false);
+                if (await Task.WhenAny(work, Task.Delay(140000)) != work) Ok("時間切れ", false);
                 else if (work.Exception != null) Ok("例外", false, work.Exception.ToString());
                 File.WriteAllLines(Path.Combine(dir, "result.txt"), L);
                 Environment.Exit(_bad ? 1 : 0);
@@ -52,6 +52,34 @@ namespace SekizaiWaku
         static async Task<double[]> Paper(string pdf) { using (var st = File.OpenRead(pdf)) return Ink((await Printing.Render(st, 1))[0]); }
         static bool Near(double[] a, double[] b, double t) { for (int i = 0; i < 4; i++) if (Math.Abs(a[i] - b[i]) > t) return false; return true; }
         static string Txt(double[] a) => string.Join(",", Array.ConvertAll(a, v => v.ToString("0.0")));
+
+        /* PC の PDF：日本語の 名前で 開く → 画面に 出る → 同じ ファイルへ 書く */
+        static async Task Pdf(string dir)
+        {
+            var src = Path.Combine(dir, "print.pdf"); if (!File.Exists(src)) { L.Add("     PDF の 確かめは とばした"); return; }
+            var path = Path.Combine(dir, "見本 1.pdf"); File.Copy(src, path, true); long n0 = new FileInfo(path).Length;
+            var f = BrowserForm.ForPdf(path); f.Show();
+            async Task<string> Wait(string js, int sec)
+            {
+                for (int i = 0; i < sec * 2; i++)
+                {
+                    await Task.Delay(500);
+                    if (f.Web.CoreWebView2 == null) continue;
+                    var v = await f.Web.CoreWebView2.ExecuteScriptAsync("(function(){try{" + js + "}catch(e){return ''}})()");
+                    if (v != "null" && v != "\"\"" && v != "false") return v;
+                }
+                return "（来ない）";
+            }
+            const string W = "var W=window;";
+            var nm = await Wait(W + "return W._PV&&W._PV.local&&W._PV.local.handle&&W._PV.local.handle.name", 30);
+            Ok("PC の PDF が 渡る", nm.Contains("見本 1.pdf"), nm);
+            var cv = await Wait("return [].some.call(document.querySelectorAll('canvas'),function(c){return c.width>50&&c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(function(v,i){return i%4==0&&v<100})})&&document.querySelectorAll('canvas').length", 25);
+            Ok("PDF が 画面に 出る", !cv.Contains("来ない"), "canvas " + cv);
+            await f.Web.CoreWebView2.ExecuteScriptAsync("(function(){" + W + "var h=W._PV.local.handle;W._pvaLocalPerm(h).then(function(){return h.getFile()}).then(function(x){return x.arrayBuffer()}).then(function(b){return W._pvaLocalWrite(h,new Blob([b,'\\n%test']))}).then(function(){window.__r='ok'},function(e){window.__r='NG '+e.message})})();0");
+            var r = await Wait("return window.__r", 15); await Task.Delay(500);
+            Ok("同じ ファイルへ 上書き保存", r == "\"ok\"" && new FileInfo(path).Length == n0 + 6, r + " " + n0 + " → " + new FileInfo(path).Length);
+            f.Dispose();
+        }
 
         static async Task Go(BrowserForm f, string dir)
         {
@@ -102,6 +130,8 @@ namespace SekizaiWaku
                 using (var b = new Bitmap(sf.Width, sf.Height)) { sf.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(dir, "settei.png"), ImageFormat.Png); }
                 sf.Close();
             }
+
+            await Pdf(dir);
 
             /* 設定の 控えの 往復 */
             var before = PrintSetting.Load("test"); new PrintSetting { Printer = "あ", Dx = 1.5, TrayKind = 4, TrayName = "手差し" }.Save("test");

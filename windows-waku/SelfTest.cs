@@ -96,6 +96,11 @@ namespace SekizaiWaku
             if (!new PrinterSettings { PrinterName = pdf }.IsValid) { L.Add("     PDF プリンターが 無いので プロッターの 線は とばした"); return; }
             var s = new PrintSetting { Printer = pdf }; var o = Path.Combine(dir, "plot.pdf"); string asked = null;
             bool sent = Plotter.Send(j, s, q => { asked = q; return true; }, o); await Task.Delay(3000);
+            foreach (var z in new[] { new[] { 120d, 235 }, new[] { 90d, 300 }, new[] { 200d, 500 }, new[] { 120d, 700 } })
+            {
+                Plotter.Send(new PlotJob { Name = "試し", W = z[0], H = z[1] }.Add("M 10 10 L 20 20"), s, q => false, Path.Combine(dir, "z.pdf"));
+                using (var pd = new PrintDocument()) { pd.PrinterSettings.PrinterName = pdf; pd.DefaultPageSettings.PaperSize = new PaperSize("x", (int)(z[0] / .254), (int)(z[1] / .254)); var a = pd.DefaultPageSettings.PrintableArea; App.Log("プロッター .NET: " + a.Width * .254 + "x" + a.Height * .254); }
+            }
             foreach (var g in File.ReadAllLines(Path.Combine(App.DataDir, "log.txt"))) if (g.Contains("プロッター")) L.Add("     " + g);
             Ok("原稿の 大きさの 用紙で 送る", sent && asked == null, (asked ?? "").Replace("\n", " "));
             var got = await Paper(o);

@@ -1,0 +1,10 @@
+# Windows 枠アプリ（石材業務アプリ）
+
+業務アプリ（Web）を そのまま 開く Windows の アプリ。印刷だけ 枠が 受け持つ。
+
+- 中身は `https://111rbubu-art.github.io/sekizaiwork/`。Web を 直せば 枠は そのままで 新しくなる
+- 封筒（`envelope.html`）の［印刷］→ 決めた プリンター・用紙・トレーへ 確認の窓なしで 送る（`inject.js` で `window.print` を 置きかえ。ブラウザ・スマホは 今までどおり）
+- 書類を 足すとき：`inject.js` の `KIND`・`BrowserForm.KindOf`・`PrintSetting.cs` の `DocKind`
+- 設定・ログインは PC ごとに `%LocalAppData%\SekizaiGyomuData`（`print.json`・`log.txt`）。本体は `%LocalAppData%\SekizaiGyomu`（更新で 入れ替わる）
+- Google の ログインは アプリの 中の 画面では 認められない → ブラウザで 開く
+- 更新：起動の 5 秒後と 4 時間ごとに 見て 取っておき、つぎに 開いたとき 入れ替わる（置き場所は `Program.cs` の `UpdateUrl`）

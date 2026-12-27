@@ -38,6 +38,21 @@ namespace SekizaiWaku
             return t.Task;
         }
 
+        /* インクの ある 範囲 左・上・右・下（mm）と 紙の 幅・高さ */
+        static double[] Ink(Bitmap src)
+        {
+            using (var b = new Bitmap(src, new Size(src.Width / 5, src.Height / 5)))
+            {
+                double m = 25.4 / 120; int x0 = b.Width, y0 = b.Height, x1 = 0, y1 = 0;
+                for (int y = 0; y < b.Height; y++) for (int x = 0; x < b.Width; x++)
+                    if (b.GetPixel(x, y).GetBrightness() < 0.85f) { x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
+                return new[] { x0 * m, y0 * m, x1 * m, y1 * m, b.Width * m, b.Height * m };
+            }
+        }
+        static async Task<double[]> Paper(string pdf) { using (var st = File.OpenRead(pdf)) return Ink((await Printing.Render(st, 1))[0]); }
+        static bool Near(double[] a, double[] b, double t) { for (int i = 0; i < 4; i++) if (Math.Abs(a[i] - b[i]) > t) return false; return true; }
+        static string Txt(double[] a) => string.Join(",", Array.ConvertAll(a, v => v.ToString("0.0")));
+
         static async Task Go(BrowserForm f, string dir)
         {
             await f.Init();
@@ -71,6 +86,13 @@ namespace SekizaiWaku
                 Printing.Print(new List<Bitmap> { Printing.Sample(DocKind.Futo) }, DocKind.Futo, s, Path.Combine(dir, "sample-flip.pdf"));
                 await Task.Delay(3000);
                 Ok("確認の窓なしで 刷る", File.Exists(Path.Combine(dir, "print.pdf")) && new FileInfo(Path.Combine(dir, "print.pdf")).Length > 1000);
+                /* 刷った 紙の 上の 位置：もとの 絵と 同じ 所に インクが あるか（mm） */
+                var want = Ink(pages[0]);
+                var got = await Paper(Path.Combine(dir, "print.pdf"));
+                Ok("刷った 紙の 大きさ", Math.Abs(got[4] - 120) < 1 && Math.Abs(got[5] - 235) < 1, got[4].ToString("0.0") + "x" + got[5].ToString("0.0"));
+                Ok("刷った 位置", Near(want, got, 0.7), Txt(want) + " → " + Txt(got));
+                var fl = await Paper(Path.Combine(dir, "sample-flip.pdf"));
+                Ok("右 3・下 5 mm ずらす", Near(new[] { 13d, 15, 113, 230 }, fl, 0.7), Txt(fl));
             }
             else L.Add("     PDF プリンターが 無いので 刷る 所は とばした");
 

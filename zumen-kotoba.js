@@ -4,14 +4,14 @@
 //   T＝試しの 間だけ：{ base:始める 前（K.snapU）, rows:[[どこ, 何, 前, 後]], say, sig:前の 面, box:前の 外形 }。v0.9.238 から 直せたら すぐ 決める（本人「自動実行していい。ダメなら元に戻せるように」）。やりとりは kotoba-log.js に 残し、［元に戻す］で 戻す
 //   送るのは 言葉・部材の 名前・寸法・形だけ（件名・お客様名は 送らない）。鍵は 業務アプリの 設定「☁️ Claude（撤去・設計だけで使う）」
 // K（zumen-3dedit.js が 渡す）：{ ctx, st, dom, over, view, ops, info, build, panel, tryBuild, snapU, restU, pickFace, pickEdge, edges, faceHi, lineOf, faceIt, faceName, plFrame, ev, label, delFace, skSync, drawSel }
-import './kotoba-log.js?v=0.9.238';
-import { create2 } from './zumen-kotoba2.js?v=0.9.238';
+import './kotoba-log.js?v=0.9.239';
+import { create2 } from './zumen-kotoba2.js?v=0.9.239';
 var MODEL = 'claude-opus-5-6', SUN = 30;   // 1寸＝30（モデリングの 言葉で直す・登録セットと 同じ）
 var COL = ['#f08a24', '#a23be0', '#e0379b', '#e8c51c', '#19b5c9', '#8a5a2b'], CIRC = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 var AXD = { right:[0, 1], left:[0, -1], back:[1, 1], front:[1, -1], up:[2, 1], down:[2, -1] };
 var CSS = '#kb{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);width:min(700px,calc(100% - 20px));box-sizing:border-box;z-index:7;background:#fff;color:#1d2a3e;border:2px solid #1f3a5f;border-radius:12px;box-shadow:0 6px 22px rgba(0,0,0,.25);padding:9px 11px;font-size:14px;line-height:1.45}' +
   '#kb button{font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}#kb button:disabled{opacity:.6}#kb .r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}#kb .r b{white-space:nowrap;cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}' +
-  '#kbIn{display:block;width:100%;box-sizing:border-box;margin:7px 0;min-height:66px;resize:none;font:inherit;font-size:18px;line-height:1.5;border:2px solid #2c5a91;border-radius:8px;padding:7px 10px}#kbGo{background:#d96f12;color:#fff;border:0;border-radius:8px;padding:9px 26px;margin-left:auto}#kbLog{border:0;background:none;color:#1f5fd0;padding:4px;margin-left:auto}#kbPt{background:#fff;color:#1f5fd0;border:2px solid #1f5fd0;border-radius:8px;padding:7px 10px}#kbPt.on{background:#1f5fd0;color:#fff}#kbFold{border:0;background:none;color:#667;padding:4px}' +
+  '#kbIn{display:block;width:100%;box-sizing:border-box;margin:7px 0;min-height:66px;resize:none;font:inherit;font-size:18px;line-height:1.5;border:2px solid #2c5a91;border-radius:8px;padding:7px 10px}#kbGo{background:#d96f12;color:#fff;border:0;border-radius:8px;padding:9px 26px;margin-left:auto}#kbLog,#kbWin{border:0;background:none;color:#1f5fd0;padding:4px}#kbLog{margin-left:auto}#kb .k button:hover,#kb .k button.on{background:#fff3e2;box-shadow:0 0 0 3px #f08a24}#kbPt{background:#fff;color:#1f5fd0;border:2px solid #1f5fd0;border-radius:8px;padding:7px 10px}#kbPt.on{background:#1f5fd0;color:#fff}#kbFold{border:0;background:none;color:#667;padding:4px}' +
   '#kbOpen{display:none}#kb.fold{width:auto;padding:0;border:0;background:none;box-shadow:none;left:auto!important;right:10px;top:auto!important;bottom:10px!important;transform:none}#kb.fold>*{display:none}#kb.fold #kbOpen{display:block;background:#fff;color:#1f3a5f;border:2px solid #1f3a5f;border-radius:10px;padding:7px 11px}' +
   '#kbMv{height:18px;margin:-9px -11px 1px;cursor:move;touch-action:none;display:flex;align-items:center;justify-content:center}#kbMv::before{content:"";width:46px;height:5px;border-radius:3px;background:#b9c3d3}#kbMv:hover::before{background:#1f3a5f}' +
   '#kbOut:not(:empty){margin-top:6px;max-height:50vh;overflow:auto}#kb .c{display:flex;gap:14px;align-items:center}#kb table{flex:1;min-width:0;border-collapse:collapse}#kb td{padding:3px 6px;vertical-align:baseline;border:0}#kb .n{font-weight:700}#kb .a{text-align:right;color:#667}#kb .z{text-align:right;font-weight:700;color:#b4500a}' +
@@ -34,9 +34,9 @@ export function endMove(p, S0, S1){ return p.map(function(q, i){ var d = S1[i] -
 export function create(K){
   var ctx = K.ctx, st = K.st, T = null, Q = [], O = null, A = null, PT = null, PS = [], GEO = null, busy = false, LG = window.KotobaLog.create('zumen'), HL = null, HT = 0;
   var css = document.createElement('style'); css.textContent = CSS; document.head.appendChild(css);
-  var el = document.createElement('div'); el.id = 'kb'; el.innerHTML = '<div id="kbMv" title="つかんで 動かす（ダブルクリックで 元の 場所）"></div><div class="r"><b>🤖 言葉で直す</b><button id="kbLog" title="この 部材で 頼んだ ことを ぜんぶ 出す（この 端末に 残る）"></button><button id="kbFold" title="小さくする">－</button></div><div id="kbOut"></div><textarea id="kbIn" rows="2" autocomplete="off" title="Enter で 直す・Shift＋Enter で 改行"></textarea><div class="r"><button id="kbPt" title="3D の 面や 辺、2D の 寸法・文字・線を 押して 名前を 入れる（Esc で やめる）">◎ 指す</button><button id="kbGo">直す</button></div><button id="kbOpen">🤖 言葉で直す</button>';
+  var el = document.createElement('div'); el.id = 'kb'; el.innerHTML = '<div id="kbMv" title="つかんで 動かす（ダブルクリックで 元の 場所）"></div><div class="r"><b>🤖 言葉で直す</b><button id="kbLog" title="この 部材で 頼んだ ことを ぜんぶ 出す（この 端末に 残る）"></button><button id="kbWin"></button><button id="kbFold" title="小さくする">－</button></div><div id="kbOut"></div><textarea id="kbIn" rows="2" autocomplete="off" title="Enter で 直す・Shift＋Enter で 改行"></textarea><div class="r"><button id="kbPt" title="3D の 面や 辺、2D の 寸法・文字・線を 押して 名前を 入れる（Esc で やめる）">◎ 指す</button><button id="kbGo">直す</button></div><button id="kbOpen">🤖 言葉で直す</button>';
   ctx.box.appendChild(el); var tip = document.createElement('div'); tip.id = 'kbTip'; document.body.appendChild(tip);
-  var $ = function(id){ return document.getElementById(id); }, fit = window.KotobaLog.grow($('kbIn')), inSet = function(v){ $('kbIn').value = v; fit(); };
+  var $ = function(id){ return el.querySelector('#' + id); }, KW = null, PH = -1, fit = window.KotobaLog.grow($('kbIn')), inSet = function(v){ $('kbIn').value = v; fit(); };
   var Z = create2(K, { geo:function(){ return geo(); }, stale:function(){ GEO = null; }, stepOf:stepOf, number:number, byId:byId, figSet:figSet, stepSet:stepSet, step:step, rebase:rebase, refit:refit, size:sizeTo, push:pushTo });   // 2D の 図を 指して 直す
 
   // ── いまの 形の 一覧 ──
@@ -87,9 +87,12 @@ export function create(K){
     if (x.id[0] === 'e') { var L = K.edges()[x.i]; if (L) K.fat(L.P, c); return; } if (x.id[0] === 'f') { hiFace(x.k, c); return; }
     if (x.id[0] === 'g') { g.FA.forEach(function(f){ if (f.g && f.g.id === x.id) hiFace(f.k, c); }); return; }
     g.FA.forEach(function(f){ if (stepOf(f) === x) hiFace(f.k, c); }); }
-  function over(c){ if (el.classList.contains('fold') || !Z.has()) return; var M = []; if (O && O.pick) O.pick.forEach(function(p){ if (p.col) p.ids.forEach(function(id){ if (/^[dtl]\d/.test(id)) M.push({ id:id, col:p.col }); }); }); ptIn($('kbIn').value).concat(PT && PT.hov || []).forEach(function(o){ if (/^[dtl]\d/.test(o.id)) M.push({ id:o.id, col:'#1f5fd0' }); }); Z.over(c, M, T); }
+  function over(c){ if (el.classList.contains('fold') || !Z.has()) return; var M = []; pks().forEach(function(p){ p.ids.forEach(function(id){ if (/^[dtl]\d/.test(id)) M.push({ id:id, col:p.col }); }); }); ptIn($('kbIn').value).concat(PT && PT.hov || []).forEach(function(o){ if (/^[dtl]\d/.test(o.id)) M.push({ id:o.id, col:'#1f5fd0' }); }); Z.over(c, M, T); }
+  // 候補：PH＝マウスを 当てて いる もの（v0.9.239）。その 所だけ 濃い 橙・ほかは 出さない
+  function pks(){ if (!O || !O.pick) return []; var H = O.pick[PH]; if (H && H.ids.length) return [{ ids:H.ids, col:'#ff6a00', big:1 }]; return O.pick.filter(function(p){ return p.col; }); }
+  function hov1(i){ if (i === PH) return; PH = i; [].forEach.call($('kbOut').querySelectorAll('[data-k]'), function(b){ b.classList.toggle('on', +b.dataset.k === i); }); if (O && O.pick && !A) K.drawSel(); }
   function draw(){ if (Z.has()) redraw(); if (el.classList.contains('fold') || st.cmd) return; if (T && T.ch || HL) (T ? T.ch : HL).forEach(function(k){ hiFace(k, 0xf08a24); });
-    if (O && O.pick) O.pick.forEach(function(p){ if (p.col) p.ids.forEach(function(id){ hi(byId(id), p.col); }); }); ptIn($('kbIn').value).forEach(function(o){ hi(byId(o.id), '#1f5fd0'); }); if (PT && PT.hov) hi(byId(PT.hov.id), '#2f8cff'); }
+    pks().forEach(function(p){ p.ids.forEach(function(id){ hi(byId(id), p.col); }); }); ptIn($('kbIn').value).forEach(function(o){ hi(byId(o.id), '#1f5fd0'); }); if (PT && PT.hov) hi(byId(PT.hov.id), '#2f8cff'); }
 
   // ── ◎ 指す ──
   function stepOf(f){ var g = geo(), r = null; g.S.forEach(function(s){ var op = s.op; if (r || op.off || op.bad) return;
@@ -274,7 +277,7 @@ export function create(K){
     if (A || busy) h += '<div class="klg"' + (h ? ' style="margin-top:6px"' : '') + '><div class="klu"><span>' + esc(A && A.q || '') + '</span></div></div>';
     if (Q.length && !A) h += '<div class="k" style="margin-top:8px">' + (O && O.pick || []).map(function(p, i){ return '<button data-k="' + i + '"' + (p.col ? ' style="border-color:' + p.col + '"' : '') + '>' + (p.col ? '<i style="background:' + p.col + '"></i>' : '') + esc(p.label) + '</button>'; }).join('') + '<button data-x="1" class="x">やめる</button></div>';
     if (O && O.m) h += '<div class="m' + (O.e ? ' e' : '') + '">' + esc(O.m) + '</div>';
-    o.innerHTML = h; o.scrollTop = tp; $('kbLog').textContent = LG.label(); $('kbLog').style.visibility = LG.list().length ? '' : 'hidden'; $('kbIn').placeholder = PT ? (Z.has() ? '3D の 面や 辺・2D の 寸法や 線を 押す' : '3D の 面や 辺を 押す → 名前が 入る') : Q.length ? '答える（例：前だけ）' : '例：上の前の辺に R10 を付けて'; }
+    if (o.__h !== h) { o.__h = h; PH = -1; o.innerHTML = h; o.scrollTop = tp; if (KW && KW.on()) LG.end(o); } $('kbLog').textContent = LG.label(); $('kbLog').style.visibility = LG.list().length ? '' : 'hidden'; $('kbIn').placeholder = PT ? (Z.has() ? '3D の 面や 辺・2D の 寸法や 線を 押す' : '3D の 面や 辺を 押す → 名前が 入る') : Q.length ? '答える（例：前だけ）' : '例：上の前の辺に R10 を付けて'; }
   function say(m, e){ O = m ? { m:m, e:e } : null; K.drawSel(); show(); }
   function go(){ if (A) { A.abort(); return; } var i = $('kbIn'), t = i.value.trim(); if (!t) { i.focus(); return; } if (busy) return; ptSet(false); if (st.cmd) K.end();
     if (!geo()) { say('3D の 形が できて から 試して ください', 1); return; }
@@ -301,13 +304,16 @@ export function create(K){
   document.addEventListener('click', function(e){ if (!T && !busy || !document.body.classList.contains('d3') || !e.target.closest) return; var b = e.target.closest('button,#d3sw span,.tool:not(.t3)'); if (!b || b.closest('#kb') || b.closest('#pn3d') || b.classList.contains('e3eye')) return; e.preventDefault(); e.stopImmediatePropagation(); ctx.prompt('🤖 いま 直して います。少し 待って ください'); }, true);
   // つまみで 動かす（場所は この 端末に 覚える・ダブルクリックで 元へ）
   var pos = null; try { pos = JSON.parse(localStorage.getItem('zumen.kb.pos') || 'null'); el.classList.toggle('fold', localStorage.getItem('zumen.kb.fold') === '1'); } catch (e) {}
-  function place(){ el.classList.toggle('nar', ctx.box.clientWidth > 0 && ctx.box.clientWidth < 500); if (!pos || el.classList.contains('fold')) { el.style.left = el.style.bottom = el.style.transform = ''; return; } var B = ctx.box.getBoundingClientRect(); el.style.transform = 'none'; el.style.left = Math.max(4, Math.min(pos[0] * B.width, B.width - el.offsetWidth - 4)) + 'px'; el.style.bottom = Math.max(4, Math.min(pos[1] * B.height, B.height - el.offsetHeight - 4)) + 'px'; }
-  [$('kbMv'), el.querySelector('.r b')].forEach(function(h){ h.addEventListener('pointerdown', function(e){ var B = ctx.box.getBoundingClientRect(), r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = r.bottom - e.clientY; h.setPointerCapture(e.pointerId); e.preventDefault();
+  function place(){ if (KW && KW.on()) return; el.classList.toggle('nar', ctx.box.clientWidth > 0 && ctx.box.clientWidth < 500); if (!pos || el.classList.contains('fold')) { el.style.left = el.style.bottom = el.style.transform = ''; return; } var B = ctx.box.getBoundingClientRect(); el.style.transform = 'none'; el.style.left = Math.max(4, Math.min(pos[0] * B.width, B.width - el.offsetWidth - 4)) + 'px'; el.style.bottom = Math.max(4, Math.min(pos[1] * B.height, B.height - el.offsetHeight - 4)) + 'px'; }
+  [$('kbMv'), el.querySelector('.r b')].forEach(function(h){ h.addEventListener('pointerdown', function(e){ if (KW && KW.on()) return; var B = ctx.box.getBoundingClientRect(), r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = r.bottom - e.clientY; h.setPointerCapture(e.pointerId); e.preventDefault();
       var mv = function(q){ pos = [(q.clientX - dx - B.left) / B.width, (B.bottom - q.clientY - dy) / B.height]; place(); }, up = function(){ h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); try { localStorage.setItem('zumen.kb.pos', JSON.stringify(pos)); } catch (er) {} }; h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); });
     h.addEventListener('dblclick', function(){ pos = null; place(); try { localStorage.removeItem('zumen.kb.pos'); } catch (er) {} }); });
   if (window.ResizeObserver) new ResizeObserver(function(){ place(); }).observe(ctx.box);
   if (window.ResizeObserver) new ResizeObserver(function(){ if (pos) place(); }).observe(el);
+  [['pointerover', 1], ['pointerleave', 0], ['focusin', 1], ['focusout', 0]].forEach(function(v){ $('kbOut').addEventListener(v[0], function(e){ var b = v[1] && e.target.closest('[data-k]'); hov1(b ? +b.dataset.k : -1); }); });
   show(); place();
+  KW = window.KotobaLog.dock({ el:el, key:'#kb', btn:$('kbWin'), name:function(){ return '加工図面　' + ((ctx.getDef() || {}).name || ''); }, shown:function(){ return document.body.classList.contains('d3') && ctx.box.offsetWidth > 0; }, esc:function(){ if (PT) ptSet(false); }, fail:function(t){ ctx.prompt(t); },
+    moved:function(on){ LG.wide(on); if (on) el.classList.remove('fold', 'nar'); $('kbOut').__h = null; show(); fit(); place(); LG.end($('kbOut')); } });
   return { draw:draw, show:show, stale:function(){ GEO = null; HL = null; if (!busy) PS = []; }, busy:function(){ return busy; }, on:function(){ return !!T; }, marks:marks, pairs:pairs, no:no, over:over, patch:Z.patch, open:function(){ el.classList.remove('fold'); try { localStorage.setItem('zumen.kb.fold', ''); } catch (e) {} place(); show(); $('kbIn').focus(); },
     // 手で 直し始めた：試しは 決めた ことに する（Ctrl+Z で 1 回で 戻る）
     settle:function(){ if (T && !busy) yes(1); if (Q.length && !busy) talkEnd(); }, drop:function(){ if (A) A.abort(); ptSet(false); if (T) no(); Q = []; O = null; PS = []; GEO = null; HL = null; show(); },

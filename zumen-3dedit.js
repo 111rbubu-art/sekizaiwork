@@ -11,7 +11,7 @@
 // 座標：手順の 数は CAD の 向き（x＝左右 中心 0・y＝奥行 前 0・z＝高さ 下 0）。three は x＝x・y＝z＋y0・z＝zf−y
 import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import * as SR from './zumen-skreg.js?v=0.9.184';
-import * as KB from './zumen-kotoba.js?v=0.9.240';
+import * as KB from './zumen-kotoba.js?v=0.9.242';
 
 var CMD = { SK:'sk', SKETCH:'sk', EXT:'x', EXTRUDE:'x', E:'x', CUT:'xc', HORU:'xc', PP:'x', Q:'x', PRESSPULL:'x', F:'fil', FILLET:'fil', R:'fil', CHA:'cha', CHAMFER:'cha', C:'cha', MI:'mir', MIRROR:'mir', MIRROR3D:'mir' };
 var NAME = { x:'押し出し', ext:'押し出し', cut:'掘る', fil:'R', cha:'面取り', mir:'鏡像', sk:'スケッチ', pp:'押し引き' };

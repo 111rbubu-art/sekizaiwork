@@ -86,10 +86,30 @@ export function onXZ(pts, y0, len){ return poly(pts).sketchOnPlane('XZ', [0, y0 
 function onYZ(pts, x0, len){ return poly(pts).sketchOnPlane('YZ', [x0, 0, 0]).extrude(len); }
 export function onXY(pts, z0, len){ return poly(pts).sketchOnPlane('XY', [0, 0, z0]).extrude(len); }
 
+// 組み立て（views.asm・v0.9.242）：{ t:'cyl', ax:'x'|'y'|'z', o:[始まりの 端の まん中 x,y,z], r, l }｜{ t:'box', o:[左・前・下], s:[幅,奥行,高さ] }｜{ t:'rev', o:[軸 x,y, 下 z], out:[[半径,高さ]…] } を 足し合わせる
+// 丸い 物の 継ぎ目どうしが 重なると 足し算で 相手（柱）が 消える ことが ある → 体積と 外の 大きさで 確かめ、だめなら 継ぎ目を 回して やり直す
+// 離れた 2 本の 柱を 先に 足すと かたまりが 2 つに なり、次に 足した 物で 片方が 消えやすい → 触れて いる 順に 足す
+function asmOrder(L){ var B = L.map(function(a){ var o = a.o, r, z; if (a.t === 'box') return [o, o.map(function(v, i){ return v + a.s[i]; })]; if (a.t === 'rev') { r = Math.max.apply(null, a.out.map(function(p){ return p[0]; })); z = a.out.map(function(p){ return p[1]; }); return [[o[0] - r, o[1] - r, o[2] + Math.min.apply(null, z)], [o[0] + r, o[1] + r, o[2] + Math.max.apply(null, z)]]; }
+    var k = 'xyz'.indexOf(a.ax); return [o.map(function(v, i){ return i === k ? v : v - a.r; }), o.map(function(v, i){ return i === k ? v + a.l : v + a.r; })]; }), R0 = L.map(function(a, i){ return i; }), out = [];
+  while (R0.length) { var n = R0.findIndex(function(j){ return out.some(function(i){ return [0, 1, 2].every(function(k){ return B[i][0][k] <= B[j][1][k] + 0.01 && B[j][0][k] <= B[i][1][k] + 0.01; }); }); }); out.push(R0.splice(Math.max(n, 0), 1)[0]); } return out.map(function(i){ return L[i]; }); }
+function asmShape(L){ var s = null, vs = 0; asmOrder(L).forEach(function(a){ var o = a.o, ok = false, dir = a.ax === 'x' ? [1, 0, 0] : a.ax === 'y' ? [0, 1, 0] : [0, 0, 1];
+    (a.t === 'box' ? [0] : [180, 0, 90, 270, 45, 200, 137, 311]).some(function(ang, t){ var g, u, vg, vu;
+      if (a.t === 'cyl') g = R.makeCylinder(a.r, a.l, o, dir);
+      else if (a.t === 'rev') g = poly(a.out).sketchOnPlane('XZ', [0, 0, 0]).revolve([0, 0, 1], { origin:[0, 0, 0] }).translate(o[0], o[1], o[2]);
+      else g = onXY([[o[0], o[1]], [o[0] + a.s[0], o[1]], [o[0] + a.s[0], o[1] + a.s[1]], [o[0], o[1] + a.s[1]]], o[2], a.s[2]);
+      if (ang) g = g.rotate(ang, o, dir);
+      vg = R.measureVolume(g); if (!s) { s = g; vs = vg; return ok = true; }
+      try { u = t % 2 ? g.fuse(s) : s.fuse(g); vu = R.measureVolume(u); } catch (e) { return false; }
+      if (vu < Math.max(vs, vg) * 0.9999 || vu > (vs + vg) * 1.0001 || !holds(u, s) || !holds(u, g)) return false;
+      s = u; vs = vu; return ok = true; });
+    if (!ok) throw new Error('組み立てを 1 つの 立体に できません'); }); return s; }
+function holds(u, g){ var A = u.boundingBox.bounds, B = g.boundingBox.bounds; return [0, 1, 2].every(function(i){ return A[0][i] <= B[0][i] + 0.1 && A[1][i] >= B[1][i] - 0.1; }); }
+
 // 今の 部材の 形（views：正面・側面・天面の 外形を 重ねて 穴を 掘る）を CAD の 立体に（zumen-3d.js の views() と 同じ 手順）
 export function viewsShape(v, W, Dd, H){
   if (!R) throw new Error('OpenCascade が まだ 読めて いません');
   if (v.lathe && v.lathe.out && v.lathe.out.length > 2) { var lt = poly(v.lathe.out).sketchOnPlane('XZ', [0, Dd / 2, 0]).revolve([0, 0, 1], { origin:[0, Dd / 2, 0] }); lt.__base = lt.clone(); return lt; }   // 回転体（旋盤形・ステンレス花立など）
+  if (v.asm && v.asm.length) { var as = asmShape(v.asm), ab = as.clone(); if (v.ops && v.ops.length) { var ar = applyOps(v.ops, as, ab, W, Dd, H, Math.max(W, Dd, H) * 0.05 + 1); ar.s.__base0 = ab; ar.s.__base = ar.base; return ar.s; } as.__base = ab; return as; }
   var mg = Math.max(W, Dd, H) * 0.05 + 1, BW = v.bow && v.bow.rise > 0 ? v.bow : null, s = onXZ(v.front.out, 0, Dd);
   if (BW) { var bw = bowFns(BW, W, Dd, H), sd = v.side && v.side.out, L;
     // 同じ 面を 2 つの 立体で 作ると（正面の 弓形の 天端と 側面の 曲げた 天端、天面の 前の 辺と 側面の 前の 面）近似の ちがいで 細い 帯が 入りまじり 線が 出る（v0.9.131）

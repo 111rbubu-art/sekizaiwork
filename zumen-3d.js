@@ -4,7 +4,7 @@ import * as THREE from './lib/three-0.160.0/three.module.min.js';
 import { OrbitControls } from './lib/three-0.160.0/OrbitControls.js?v=2';
 import { TessellateModifier } from './lib/three-0.160.0/TessellateModifier.js';
 import { Brush, Evaluator, INTERSECTION, SUBTRACTION, ADDITION } from './lib/three-bvh-csg-0.0.16/index.module.js';
-import * as OCC from './zumen-occ.js?v=0.9.237';
+import * as OCC from './zumen-occ.js?v=0.9.242';
 // 3D を CAD の しくみ（OpenCascade）で 作る ためし（既定 なし・v0.9.117）。入れると 右の 3D だけ 新しい しくみで 作る（図・図面化は まだ 前の まま）
 var OCC_ON = false, OCC_CACHE = new Map();
 export function useOcc(on){ if (!on) { OCC_ON = false; return Promise.resolve(false); } return OCC.load().then(function(){ OCC_ON = true; return true; }); }
@@ -281,17 +281,22 @@ export function partGroup(m, fine, mat, lineMat, occMat){
     // bow（前の 弓形）：前の 面を 左右の 端ほど 後ろへ（中心は そのまま、端で rise）。奥行 back より 奥は 後ろの 面へ 向けて 0 に。
     // 重ねて できた 形を 細かく 区切って から 曲げる ので、斜めの 前の 面も 弓形の まま 倒れる（洋型の 竿など）
     if (v.lathe && v.lathe.out && v.lathe.out.length > 2) { latheGeo(v.lathe.out); return; }
+    if (v.asm && v.asm.length) { v.asm.forEach(function(a, i){ var o = a.o, g, y0 = c.at.y;   // 組み立て（金具・v0.9.242）：1 つずつ 置く（userData.asm＝何番目か）
+        if (a.t === 'box') g = new THREE.BoxGeometry(a.s[0], a.s[2], a.s[1]).translate(o[0] + a.s[0] / 2, y0 + o[2] + a.s[2] / 2, zf - o[1] - a.s[1] / 2);
+        else { var P = a.t === 'rev' ? a.out : [[0, 0], [a.r, 0], [a.r, a.l], [0, a.l]]; g = latheOf(P, a.t === 'rev' ? 48 : 32); if (a.ax === 'x') g.rotateZ(-Math.PI / 2); else if (a.ax === 'y') g.rotateX(-Math.PI / 2); g.translate(o[0], y0 + o[2], zf - o[1]); }
+        g = a.t === 'box' ? g : creased(g, 25); var me = new THREE.Mesh(g, mat); me.userData.asm = i; group.add(me); group.add(new THREE.LineSegments(a.t === 'box' ? new THREE.EdgesGeometry(g, 30) : featureEdges(g, 30), lineMat)); }); return; }
     // 回転体（lathe：[半径 r, 高さ y] の 閉じた 断面。軸は 部材の 真ん中＝x 0・奥行の 半分）。旋盤で 作る 金物（ステンレス花立など）
-    function latheGeo(out){
+    function latheGeo(out){ var geo = latheOf(out, 72); geo.translate(0, c.at.y, zf - Dd / 2); geo = creased(geo, 25); group.add(new THREE.Mesh(geo, mat)); group.add(new THREE.LineSegments(featureEdges(geo, 30), lineMat)); }
+    function latheOf(out, seg){
       var P = out.slice(); if (P[0][0] !== P[P.length - 1][0] || P[0][1] !== P[P.length - 1][1]) P.push(P[0]);
       var a2 = 0; for (var i = 0; i + 1 < P.length; i++) a2 += P[i][0] * P[i + 1][1] - P[i + 1][0] * P[i][1]; if (a2 < 0) P.reverse();   // 面の 表を 外へ
-      var g = new THREE.LatheGeometry(P.map(function(q){ return new THREE.Vector2(Math.max(q[0], 0), q[1]); }), 72).toNonIndexed();
-      g.deleteAttribute('uv'); g.deleteAttribute('normal'); g.translate(0, c.at.y, zf - Dd / 2);
+      var g = new THREE.LatheGeometry(P.map(function(q){ return new THREE.Vector2(Math.max(q[0], 0), q[1]); }), seg).toNonIndexed();
+      g.deleteAttribute('uv'); g.deleteAttribute('normal');
       var A = g.attributes.position.array, keep = [];   // 軸の 上で つぶれた 三角を 外す
       for (var t = 0; t + 8 < A.length; t += 9) { var ux = A[t + 3] - A[t], uy = A[t + 4] - A[t + 1], uz = A[t + 5] - A[t + 2], vx = A[t + 6] - A[t], vy = A[t + 7] - A[t + 1], vz = A[t + 8] - A[t + 2];
         if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) > 1e-6) for (var k = 0; k < 9; k++) keep.push(A[t + k]); }
       var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
-      geo = creased(geo, 25); group.add(new THREE.Mesh(geo, mat)); group.add(new THREE.LineSegments(featureEdges(geo, 30), lineMat)); }
+      return geo; }
     var BW = v.bow && v.bow.rise > 0 ? v.bow : null;
     function bowZ(x, z){ var a = W / 2, rs = BW.rise, r = (a * a + rs * rs) / (2 * rs), bk = Math.min(BW.back || 0, Dd - 1), xx = Math.max(-a, Math.min(a, x)), d = zf - z;
       return z - (r - Math.sqrt(r * r - xx * xx)) * Math.max(0, Math.min(1, (Dd - d) / (Dd - bk))); }

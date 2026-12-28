@@ -179,6 +179,8 @@ var BZ = (function(){
       cuts:(v.top.cuts || []).map(function(h){ return { pts:m(h.pts, kx, kd), y0:Y(h.y0), y1:Y(h.y1) }; }) };   // 高さは 正面・側面の 外形と 同じ 伸び縮み（v0.9.192：前は 比で 縮め、香皿の 底 0.8 が 外形の 段 6 より 下に なって 底が 抜けた）
     if (v.ops && v.ops.length) o.ops = JSON.parse(JSON.stringify(v.ops));   // 3D の 手順（段階 3）：数は W・D・H の 式の まま（形を 作る ときに 今の 大きさで）
     if (v.lathe && v.lathe.out && v.lathe.out.length > 2) o.lathe = { out:v.lathe.out.map(function(q){ return [q[0] * kx, q[1] * ky]; }) };   // 回転体（旋盤形・ステンレス花立など）：[半径, 高さ] の 閉じた 断面を 真ん中の 縦の 軸で 回す
+    // 組み立て（asm・v0.9.242 金具）：丸棒・板・回転体を 足し合わせた 形。大きさを 変えたら 場所と 長さは 比で、丸棒の 太さと 回転体の 半径は mm の まま
+    if (v.asm && v.asm.length) o.asm = v.asm.map(function(a){ var K = [kx, kd, ky], q = { t:a.t, o:a.o.map(function(x, i){ return x * K[i]; }) }; if (a.t === 'cyl') { q.ax = a.ax; q.r = a.r; q.l = a.l * K[a.ax === 'x' ? 0 : a.ax === 'y' ? 1 : 2]; } else if (a.t === 'rev') q.out = a.out.map(function(p){ return [p[0], p[1] * ky]; }); else q.s = a.s.map(function(x, i){ return x * K[i]; }); return q; });
     if (v.kobako && v.kobako.k > 0) o.kobako = { k:v.kobako.k, y0:Y(v.kobako.y0), y1:Y(v.kobako.y1) };   // 香箱（v0.9.145）：寄せは mm の まま・高さは 外形と 同じ 伸び縮み
     if (v.bow && v.bow.rise > 0) { o.bow = { rise:v.bow.rise * kd, back:(v.bow.back || 0) * kd, arch:(v.bow.arch || 0) * ky, y0:(v.bow.y0 || 0) * ky }; if (v.bow.plan) o.bow.plan = 1; }
     return o;

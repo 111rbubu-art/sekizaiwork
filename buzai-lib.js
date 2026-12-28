@@ -69,6 +69,7 @@
     var BZ = root.BZ; if (!BZ || !BZ.scaleViews) return { gap:Infinity, where:'' };
     var va = a && a.components && a.components[0] && a.components[0].shape && a.components[0].shape.views, vb = b && b.components && b.components[0] && b.components[0].shape && b.components[0].shape.views;
     if (!va || !vb || !va.front || !vb.front) return { gap:Infinity, where:'形の データ' };
+    if ((va.asm || vb.asm) && JSON.stringify(va.asm || 0) !== JSON.stringify(vb.asm || 0)) return { gap:Infinity, where:'組み立て' };   // 組み立ての 金具（v0.3.85）は 外形が どれも 四角なので 中身で
     var pv = function(p, k){ var x = p.params && p.params[k]; return x ? +(x.value != null ? x.value : x.default) : 0; };
     var W = pv(b, 'W'), D = pv(b, 'D'), H = pv(b, 'H'); if (!(W > 0 && D > 0 && H > 0)) return { gap:Infinity, where:'大きさ' };
     var A = BZ.scaleViews(va, W, D, H), B = BZ.scaleViews(vb, W, D, H), worst = { gap:0, where:'' };

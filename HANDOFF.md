@@ -2216,3 +2216,4 @@ e4b に音声を渡す方式は お寺の名前が安定しなかった（慈宏
 - 2026-12-28 彫刻原稿 v60.9：AIで作る で Claude が 字は 無いと 答えた 列を 外す（HANDOFF-chokoku-genko.md の 末尾）
 - 2026-12-28 彫刻原稿 v61.0：［枠を足す］の 直し・墨が 欠けた 所で 枠を 切らない・Claude を 先に 読ませる（ためし）（HANDOFF-chokoku-genko.md の 末尾）
 - 2026-12-28 彫刻原稿 v61.1：AIで作る の 列の 分け方を Claude の 答えで 作り直す（HANDOFF-chokoku-genko.md の 末尾）
+- 2026-12-28 彫刻原稿 v61.2：AIで作る の 資料の 絵を 何枚でも（HANDOFF-chokoku-genko.md の 末尾）

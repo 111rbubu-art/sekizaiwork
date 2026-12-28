@@ -183,6 +183,12 @@ namespace SekizaiWaku
             using (var f = _kind == DocKind.Plot ? (Form)new PlotForm() : new SettingsForm(_kind)) { var r = f.ShowDialog(this) == DialogResult.OK; Dest(); return r; }
         }
 
+        /* まだ 決めて いない ときに 押された：設定だけ して、刷らない（［保存］で 紙や 刃が 動かない ように） */
+        void FirstSetup(string button)
+        {
+            if (Setup()) MessageBox.Show(this, "設定を保存しました。まだ印刷していません。\n\n出すときは、もう一度" + button + "を押してください。", _kind.Name);
+        }
+
         static System.Collections.Generic.Dictionary<string, object> Json(string s)
         {
             try { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(s) as System.Collections.Generic.Dictionary<string, object>; }
@@ -208,7 +214,7 @@ namespace SekizaiWaku
             try
             {
                 var s = PrintSetting.Load(k.Id);
-                if (s == null) { if (!Setup()) return; s = PrintSetting.Load(k.Id); }
+                if (s == null) { FirstSetup("［印刷］"); return; }
                 _msg.ForeColor = Color.FromArgb(31, 41, 55); _msg.Text = "送っています…";
                 var pages = await ToPages(k);
                 try { Printing.Print(pages, k, s); } finally { pages.ForEach(p => p.Dispose()); }
@@ -231,7 +237,7 @@ namespace SekizaiWaku
             try
             {
                 var job = PlotJob.From(m);
-                if (!Plotter.Ready() && (!Setup() || !Plotter.Ready())) { _msg.Text = "送っていません（プロッターの設定がまだです）"; return; }
+                if (!Plotter.Ready()) { FirstSetup("出力のボタン"); return; }
                 var s = PrintSetting.Load(job.Red ? "plot_red" : "plot_blk");
                 if (!Plotter.Send(job, s, ask: q => MessageBox.Show(this, q, job.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes))
                 { _msg.ForeColor = Color.FromArgb(180, 83, 9); _msg.Text = job.Name + "は 送っていません"; return; }

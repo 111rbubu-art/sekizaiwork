@@ -3038,7 +3038,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v60.6";
+var APP_VER = "v60.7";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -30714,6 +30714,40 @@ function cldPair(a, b, min){
   });
   return out;
 }
+/* 同じ 字を 指す 2 つの 枠か（小さい方の 半分より 多く 重なる。一 の ような 平たい 字は 重なりが 小さく なるので、同じ 読みで まん中が 近い ときも） */
+function cldSame(a, b){
+  var ix = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), iy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (ix > 0 && iy > 0 && ix * iy > 0.5 * Math.min(a.w * a.h, b.w * b.h)) return true;
+  var m = 0.3 * Math.min(Math.max(a.w, a.h), Math.max(b.w, b.h));
+  return !!a.ch && a.ch === b.ch && Math.abs(a.x + a.w / 2 - b.x - b.w / 2) < m && Math.abs(a.y + a.h / 2 - b.y - b.h / 2) < m;
+}
+/* ───── **1 つの 字に 枠は 1 つ**（v60.7。本人「claudeの枠の解析が同じ文字に何個も枠があります」）─────
+   列ごとに 別々に 頼むので、列の 帯が 重なる 所（上の 戒名の 帯が 下の 2 列に かかる・となりの 列が はしに 写る）では
+   同じ 字を 2 つの 列の 答えが 持つ。残すのは ① 社内AI の 枠が その 列に ある 方 ② 字が 列の 帯の 中に ある 方
+   ③ 帯の 細い 方（その 列だけを 見た 答え） ④ 字の 多い 方。字が 無くなった 列は 一覧から 外す */
+function cldDedup(){
+  var rs = CLD.list.filter(function(R){ return R.st === "ok" && R.chars; }), all = [];
+  if (rs.length < 2) return;
+  rs.forEach(function(R, k){
+    var pr = cldComp(R).pr, q = R.q0, n = R.chars.length;
+    R.chars.forEach(function(c, i){
+      var x = c.x + c.w / 2, y = c.y + c.h / 2;
+      all.push({ c: c, k: k, n: n, w: q.x2 - q.x1, hit: pr[i] >= 0 ? 1 : 0, inq: x >= q.x1 && x <= q.x2 && y >= q.y1 && y <= q.y2 ? 1 : 0 });
+    });
+  });
+  all.sort(function(a, b){
+    return b.hit - a.hit || b.inq - a.inq || a.w - b.w || b.n - a.n || a.k - b.k;
+  });
+  var keep = [];
+  all.forEach(function(a){ if (!keep.some(function(b){ return b.k !== a.k && cldSame(a.c, b.c); })) keep.push(a); });
+  if (keep.length === all.length) return;
+  rs.forEach(function(R, k){
+    var mine = keep.filter(function(a){ return a.k === k; }).map(function(a){ return a.c; });
+    R.chars = R.chars.filter(function(c){ return mine.indexOf(c) >= 0; });
+  });
+  CLD.list = CLD.list.filter(function(R){ return R.L || !R.chars || R.chars.length; });
+  if (CLD.list.indexOf(CLD.res) < 0) CLD.res = CLD.list[0];
+}
 /* 答えを 拓本の画素に戻し、重ねて切った所の 二重を 1 つにする */
 function cldMerge(chars, cuts){
   var all = [];
@@ -30734,7 +30768,7 @@ function cldMerge(chars, cuts){
   var keep = [];
   all.sort(function(a, b){ return b.room - a.room; }).forEach(function(c){
     var dup = keep.some(function(k){
-      if (k.img === c.img) return false;
+      if (k.img === c.img) return cldIou(k, c) > 0.5;      /* 1 枚の 中で 同じ 字を 2 回 答えた とき（v60.7） */
       var ix = Math.min(k.x + k.w, c.x + c.w) - Math.max(k.x, c.x), iy = Math.min(k.y + k.h, c.y + c.h) - Math.max(k.y, c.y);
       return ix > 0 && iy > 0 && ix * iy > 0.45 * Math.min(k.w * k.h, c.w * c.h);
     });
@@ -30771,7 +30805,7 @@ async function cldRun(ls){
   await Promise.all([work(), work(), work()]);
   clearInterval(tm);
   if (CLD.ab !== ab) return;                        /* とちゅうで やめた（cldClose） */
-  CLD.busy = false; CLD.ab = null;
+  CLD.busy = false; CLD.ab = null; cldDedup();
   if (CLD.list.every(function(R){ return R.st === "err"; })){
     var er = CLD.list[0].err; cldClose(); msg(er + "。", true, true);
   } else cldDraw();
@@ -30927,6 +30961,7 @@ function cldUse(mode){
 function cldUseAll(){
   if (CLD.busy) return;
   var t = { r: 0, hold: 0, keep: 0 }, k = 0;
+  cldDedup();                                       /* 枠を 墨に 合わせ直した あと（awInk）の ために もう一度 */
   CLD.list.forEach(function(R){
     if (R.st !== "ok") return;
     var n = cldPut(R, "all"); if (!n) return;
@@ -30946,6 +30981,21 @@ function cldPut(R, mode){
   var ls = S.rub.lines || (S.rub.lines = []), at = R.L ? ls.indexOf(R.L) : -1;
   if (R.S !== S || R.gk !== rubGeoKey() || (R.L && at < 0)){
     msg("頼んだあとに 拓本か列が変わったので 入れられません。もう一度 頼んでください。", true); cldClose(); return null;
+  }
+  /* ほかの 列に もう 枠が ある 字は 入れない（v60.7。はしに 写った となりの 列の 字）。これから 入れ替える 列の 古い 枠は 見ない */
+  if (mode !== "read"){
+    var c0 = cldComp(R), oth = [];
+    ls.forEach(function(L){
+      if (!L || L === R.L || L.stale || (L.geo && L.geo !== R.gk) || CLD.list.some(function(r){ return r !== R && r.L === L && r.st === "ok"; })) return;
+      (L.items || []).forEach(function(it){ if (it && it.px) oth.push({ x: it.px.x, y: it.px.y, w: it.px.w, h: it.px.h, ch: cldChOf(it) }); });
+    });
+    R.chars = R.chars.filter(function(b, i){ return c0.pr[i] >= 0 || !oth.some(function(o){ return cldSame(o, b); }); });
+    /* 字が ぜんぶ ほかの 列の もの だった 列は、枠を 残さない（手で 直した 枠が あれば 残す） */
+    if (!R.chars.length && !c0.its.some(function(it){ return it.byHand; })){
+      if (at >= 0){ cldBackPut(R.L, null); ls.splice(at, 1); rubSelCol = Math.max(0, Math.min(rubSelCol, ls.length - 1)); rubSelItem = -1; rubSelSet = []; }
+      R.st = "used"; R.L = null;
+      return { r: 0, hold: 0, keep: 0 };
+    }
   }
   var c = cldComp(R), P = { high: 0.9, mid: 0.5 }, nR = 0, nHold = 0, nKeep = 0;
   /* 読みを 入れる。人が 決めた 読みは 変えない。迷っている字は 候補だけ */
@@ -30999,12 +31049,15 @@ function cldPut(R, mode){
   if (at >= 0) ls[at] = m2;
   else { ls.push(m2); ls.sort(function(a, b){ return ((a.band && a.band.L) || 0) - ((b.band && b.band.L) || 0); }); }
   rubSelCol = ls.indexOf(m2); rubSelItem = -1; rubSelSet = [];
-  /* 戻すのは いちどに 頼んだ分 まとめて */
-  if (CLD.fresh || !CLD.back || CLD.back.S !== S){ CLD.back = { S: S, l: [] }; CLD.fresh = false; }
-  CLD.back.l.push({ old: R.L, cur: m2 });
+  cldBackPut(R.L, m2);
   try { rubGrpFromRead(false, true); } catch(e){}
   R.st = "used"; R.L = m2;
   return { r: nR, hold: nHold, keep: nKeep };
+}
+/* 戻すのは いちどに 頼んだ分 まとめて。cur が null ＝ 外した 列 */
+function cldBackPut(old, cur){
+  if (CLD.fresh || !CLD.back || CLD.back.S !== S){ CLD.back = { S: S, l: [] }; CLD.fresh = false; }
+  CLD.back.l.push({ old: old, cur: cur });
 }
 function cldBackOn(){
   var b = CLD.back;
@@ -31014,9 +31067,11 @@ function cldBack(){
   if (!cldBackOn()) return;
   var ls = S.rub.lines, k = 0;
   CLD.back.l.forEach(function(t){
+    if (!t.cur){ k++; ls.push(t.old); return; }
     var i = ls.indexOf(t.cur); if (i < 0) return;
     k++; if (t.old) ls[i] = t.old; else ls.splice(i, 1);
   });
+  if (CLD.back.l.some(function(t){ return !t.cur; })) ls.sort(function(a, b){ return ((a.band && a.band.L) || 0) - ((b.band && b.band.L) || 0); });
   CLD.back = null; rubSelCol = Math.max(0, Math.min(rubSelCol, ls.length - 1)); rubSelItem = -1; rubSelSet = [];
   persist(); rubPanel(); rubRender();
   msg("Claude に頼む前の 枠と読みに戻しました" + (k > 1 ? "（" + k + " 列）" : "") + "。");

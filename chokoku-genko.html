@@ -3039,7 +3039,7 @@ function typingIn(e){
 /* 画面とタブに出すバージョン。直したらここだけ変える。 */
 var TRACE_MIN_MM2 = 0.3;    /* なぞりで落とす、地のごみの大きさ（画面には出さない） */
 var PE_INFO_HOLD = false;   /* 窓の下の帯に、なぞった結果を出しているあいだは true */
-var APP_VER = "v60.8";
+var APP_VER = "v60.9";
 try {
   document.getElementById("appVer").textContent = APP_VER;
   try { appWhoSync(); } catch(e){}
@@ -30792,14 +30792,14 @@ async function cldRun(ls){
   ls = ls.slice();                                  /* 読んで 列に 分けると CLD.list が 増える。増えた分を また 頼まない */
   var ab = CLD.ab = new AbortController(), at = 0;
   CLD.busy = true; CLD.t = Date.now();
-  ls.forEach(function(R){ R.st = "wait"; R.err = ""; });
+  ls.forEach(function(R){ R.st = "wait"; R.err = ""; R.none = 0; });
   cldDraw(); rubPanel();
   var tm = setInterval(cldInfo, 1000);
   async function work(){
     while (at < ls.length && !ab.signal.aborted){
       var R = ls[at++]; R.st = "run"; cldTabs();
       try { await cldOne(R, ab.signal); R.st = "ok"; }
-      catch(e){ R.st = "err"; R.err = (e && e.message) || "Claude に つながりませんでした"; }
+      catch(e){ R.st = "err"; R.none = e && e.none ? 1 : 0; R.err = (e && e.message) || "Claude に つながりませんでした"; }
       if (!ab.signal.aborted){ if (R === CLD.res || CLD.list.indexOf(R) < 0) cldDraw(); else { cldTabs(); cldInfo(); } }
     }
   }
@@ -30848,7 +30848,7 @@ async function cldOne(R, sig){
   if (!cuts.length) throw new Error("切り抜けませんでした（列の範囲が小さすぎます）");
   var a = await cldAsk(cuts, sig, R.wide), cs = cldMerge(a.chars, cuts);
   R.yen = a.yen;
-  if (!cs.length) throw new Error("Claude は字を 1 つも見つけられませんでした");
+  if (!cs.length) throw Object.assign(new Error("Claude は字を 1 つも見つけられませんでした"), { none: 1 });
   R.chars = cs; R.sec = Math.round((Date.now() - t0) / 1000);
   var ps = R.wide ? cldSplitR(R) : [R];
   for (var i = 0; i < ps.length; i++) await cldTidy(ps[i]);
@@ -31564,15 +31564,45 @@ async function awAna(only){
     var bad = ls.filter(function(R){ return R.st === "err"; }), all = bad.length === ls.length, er = bad.length ? bad[0].err : "";
     if (whole && !all){ awRun("字の大きさが 分かったので、墨を 出し直しています（社内の拓本AI）"); await awInk(CLD.list, C); if (dead()) return; if (C.stop) throw new Error("墨を 出すのを 止めました"); }
     CLD.list.forEach(function(R){ R.main = 1; });
-    if (!all) cldUseAll();
+    C.drop = [];
+    if (!all){ cldUseAll(); C.drop = awNoneDrop(ls); }
     CLD.list = []; CLD.res = null; $("cldWin").hidden = true;
     if (all) throw new Error(er + (C.why ? "／社内AI：" + C.why : ""));
     awRun(""); awStep(4);
+    /* 字が 無いと 答えた 列は「読めなかった」に 数えない。社内AI の まま 残った 列は、学習に 送らないのを 既定に */
+    bad = bad.filter(function(R){ return !R.none || (R.L && S.rub.lines.indexOf(R.L) >= 0); });
+    if (bad.length) er = bad[0].err;
+    bad.forEach(function(R){ var i = R.L ? S.rub.lines.indexOf(R.L) : -1; if (i >= 0) C.no[i] = 1; });
     if (bad.length) C.err = bad.length + " 列は Claude が 読めなかったので、社内AI の ままです（" + er + "）";
     if (whole) C.err = "社内AI は 字を 見つけられず、Claude の 枠と読みだけです。" + (C.inkErr ? "墨は 出せませんでした（" + C.inkErr + "）。" : "") + (C.why ? "社内AI の わけ：" + C.why : "");
     awDraw(); awChk();
   } catch(e){ if (!dead()){ C.err = (e && e.message) || "つまずきました"; awRun(""); } }
 }
+/* ───── **字の 無い 列は 外す**（v60.9。本人「文字のない部分を読もうとしています」）─────
+   拓本の はしの ざらつきを 社内AI が 字と 見て 列に した とき、Claude が「字は 1 つも 無い」と 答えたら その 列を 外す。
+   通信の エラーなど で 読めなかった 列は 残す。手で 直した 枠が ある 列・社内AI が 半分より 多く はっきり 読めて いる 列も 残す（Claude の 見落とし かも しれない）。
+   外した 列は 右の 案内の［外した列を 戻す］で 戻せる */
+function awNoneDrop(ls){
+  var out = [];
+  ls.forEach(function(R){
+    var i = R.none && R.L ? S.rub.lines.indexOf(R.L) : -1; if (i < 0) return;
+    var its = R.L.items || [];
+    if (its.some(function(it){ return it.byHand || it.pick || (it.anch && it.anch.hand); })) return;
+    if (its.filter(function(it){ return it.anch && it.anch.ch && num(it.anch.p, 0) >= 0.6; }).length * 2 > its.length) return;
+    cldBackPut(R.L, null); S.rub.lines.splice(i, 1); out.push(R.L);
+  });
+  if (out.length){ rubSelCol = Math.max(0, Math.min(rubSelCol, S.rub.lines.length - 1)); rubSelItem = -1; rubSelSet = []; persist(); rubPanel(); rubRender(); }
+  return out;
+}
+function awNoneBack(){
+  var d = AW.drop || [], ls = S.rub.lines, no = ls.filter(function(L, i){ return AW.no[i]; }).concat(d); if (!d.length || AW.S !== S) return;
+  d.forEach(function(L){ ls.push(L); });
+  ls.sort(function(a, b){ return ((a.band && a.band.L) || 0) - ((b.band && b.band.L) || 0); });
+  if (CLD.back) CLD.back.l = CLD.back.l.filter(function(t){ return t.cur || d.indexOf(t.old) < 0; });
+  AW.no = {}; ls.forEach(function(L, i){ if (no.indexOf(L) >= 0) AW.no[i] = 1; });
+  AW.drop = []; persist(); rubPanel(); rubRender(); awDraw();
+}
+function awDropNt(){ return AW.drop && AW.drop.length ? "字が 無いと 見た " + AW.drop.length + " 列を 外しました" : ""; }
 function awStop(){ AW.stop = true; if (AW.ab) AW.ab.abort(); AIPROG_STOP = true; if (CLD.busy) cldClose(); }
 /* 拓本ぜんたい（トリミング・緑の範囲が あれば その中。上下は 頭・脚の 少し 外まで） */
 function awWhole(){
@@ -31654,7 +31684,7 @@ function awReadHtml(u){
 function awChkBar(){
   var b = $("rceAw"), on = RCE.mode === "fix" && awChkOn(); b.hidden = !on; $("rceEd").classList.toggle("awSide", on && RCE.lis.length === 1); if (!on) return;
   var n = RCE.ids.length, last = RCE.at >= n - 1;
-  b.innerHTML = (AW.err ? '<div class="awE">' + esc(AW.err) + '</div>' : "") +
+  b.innerHTML = (AW.err ? '<div class="awE">' + esc(AW.err) + '</div>' : "") + (awDropNt() ? '<p><small>' + awDropNt() + '</small></p>' : "") +
     '<p>' + awReadHtml(RCE.lis) + '<small>🪄 AIで作る ⑤ 確かめる（' + (RCE.at + 1) + ' / ' + n + ' 列目）　<mark>色つき</mark>＝Claude が 迷った字</small></p>' +
     '<p class="cmp">' + awLocSum() + '</p>' + awSendHtml(RCE.lis, "この列を 社内AI に 学習させる") +
     '<button class="mini primary" onclick="awChkNext()">' + (last ? "確かめた。次へ" : "この列はよい。次の列 ▶") + '</button>';
@@ -31725,6 +31755,7 @@ function awDraw(){
         (S.rub.lenAuto && S.rub.realLen ? '<small>画像の解像度から出した長さです</small>' : "") + B("awLenOk()", "これで解析へ", 1);
       if (i === 3) b += AW.err ? B("awAna()", "もう一度 解析", 1) + (awLines().length ? B("awAna(true)", "Claude だけ もう一度") + B("awStep(4);awChk()", "社内AI の結果で進む") : "") : "";
       if (i === 4){
+        if (awDropNt()) b += '<small>' + awDropNt() + '</small>' + B("awNoneBack()", "外した列を 戻す");
         b += '<p>読みと枠・墨を見て、ちがう所を直します。<mark>色つき</mark>＝迷った字</p>' + B("awChk()", "✍ 手動補正の画面で 確かめる", 1);
         rubLineUnits().forEach(function(u, k){
           b += '<div class="awL"><span>' + awReadHtml(u) + '</span>' + B("awChk(" + k + ")", "✍ 直す") + '</div>' + awSendHtml(u, "社内AI に 学習させる"); });

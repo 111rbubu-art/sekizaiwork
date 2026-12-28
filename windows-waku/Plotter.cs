@@ -75,7 +75,7 @@ namespace SekizaiWaku
         [StructLayout(LayoutKind.Sequential)] struct PT { public int x, y; }
         [DllImport("gdi32.dll")] static extern bool PolyBezierTo(IntPtr h, PT[] p, uint n);
 
-        public static bool Ready() => PrintSetting.Load("plot_red")?.DevMode != null && PrintSetting.Load("plot_blk")?.DevMode != null;
+        public static bool Ready() => PrintSetting.Load("plot_red")?.Printer != null && PrintSetting.Load("plot_blk")?.Printer != null;
         public static string Label()
         {
             var s = PrintSetting.Load("plot_blk");

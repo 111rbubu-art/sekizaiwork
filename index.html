@@ -674,6 +674,7 @@ body.force-sp #panel-resizer { display: none !important; }
 .cal-kari{background:#fff3e6!important;color:#b85c00!important;outline:1px dashed #d9730d;outline-offset:-1px}
 .cal-e[draggable]{cursor:grab}.cal-c.cal-over{background:#e6f4ea;box-shadow:inset 0 0 0 2px #188038}
 .cal-chg{margin-left:auto;align-self:center;flex:none;border:1px solid #188038;background:#fff;color:#188038;border-radius:14px;padding:4px 10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+.cal-view{display:inline-flex;border:1px solid #3c4043;border-radius:16px;overflow:hidden;margin-right:6px}.cal-view button{border:none;background:#fff;color:#3c4043;padding:5px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}.cal-view button+button{border-left:1px solid #3c4043}.cal-view button.on{background:#3c4043;color:#fff}
 .cal-go{background:#188038;color:#fff}.cal-din{font-family:inherit;font-size:16px;padding:3px 4px;border:1px solid #ccc;border-radius:6px;width:140px}
 .cal-undo{position:absolute;left:50%;bottom:100px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:12px;background:#202124;color:#fff;border-radius:10px;padding:10px 14px;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.35);max-width:94%}
 .cal-undo button{flex:none;border:none;background:#8ab4f8;color:#202124;border-radius:14px;padding:5px 12px;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit}
@@ -1983,15 +1984,69 @@ function _calEvents() {
   out.sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : (a.k === b.k ? ((a.hm || '99') < (b.hm || '99') ? -1 : (a.hm || '99') > (b.hm || '99') ? 1 : 0) : rk[a.k] - rk[b.k]); });
   return out;
 }
+/* ── **別ウィンドウ**（v1.9.790。本人「カレンダーを別ウインドウで表示に変更」「工事表示と納骨表示、両方を切り替える様に」）：
+   PC は 別の 窓（名前 sekizaiCal・押し直すと 同じ 窓）に 描く。しくみ・データは この 画面の ものを 使い、窓の ボタンは opener の 関数を 呼ぶ。
+   予定を 押すと 案件は この 画面で 開く（窓は 残る）。スマホ・タブレット・窓を 止められた ときは 前と 同じく 画面の 上に 出す */
+var _calWin = null;
+function _calPop() { try { return (_calWin && !_calWin.closed) ? _calWin : null; } catch (e) { return null; } }
+function _calW() { return _calPop() || window; }
+function _calD() { return _calW().document; }
+var _CAL_FNS = ['_calMove', '_calShowSet', '_calViewSet', '_calPick', '_calChip', '_calOpen', '_calMoveRow', '_calEditDay', '_calDragStart', '_calDragEnd', '_calDragOver', '_calDrop', '_calRender'];
+function _calToast(ok, msg) {
+  var w = _calPop(); if (!w) { showSaveToast(ok, msg); return; }
+  var d = w.document, el = d.getElementById('cal-toast');
+  if (!el) { d.body.insertAdjacentHTML('beforeend', '<div id="cal-toast"></div>'); el = d.getElementById('cal-toast'); }
+  el.textContent = msg; el.className = ok === null ? '' : ok ? 'ok' : 'ng'; el.style.display = 'block';
+  clearTimeout(_calToast.t); if (ok !== null) _calToast.t = setTimeout(function () { el.style.display = 'none'; }, ok ? 2500 : 7000);
+}
+function _calAttach(w) {   /* 業務アプリを 読み直した あとも 窓を つなぎ直す */
+  if (_calWin !== w) _calWin = w;
+  if (!_calYm) { var t = new Date(); _calYm = { y: t.getFullYear(), m: t.getMonth() }; _calSel = _gcalChkToday(); _calRender(); }
+}
+var _calRfT = null;
+function _calRefresh() {   /* 一覧・保存で 中身が 変わったら 窓も 描き直す（動かして いる 途中・日を 選んで いる 間は 待つ） */
+  if (!_calPop()) return;
+  clearTimeout(_calRfT);
+  _calRfT = setTimeout(function () {
+    if (!_calPop()) return;
+    if (_calDrag != null || _calD().getElementById('cal-pop')) { _calRefresh(); return; }
+    var un = _calD().getElementById('cal-undo'); _calRender(); if (un) _calD().getElementById('cal-box').appendChild(un);
+  }, 500);
+}
+function _calOpenWin() {
+  if (window.innerWidth <= 640) return false;
+  try { if (window.matchMedia('(pointer:coarse)').matches) return false; } catch (e) {}
+  if (_calPop()) { _calWin.focus(); return true; }
+  var sw = (screen.availWidth || 1400), sh = (screen.availHeight || 900), ww = Math.min(1500, Math.round(sw * 0.9)), wh = Math.min(1000, Math.round(sh * 0.92));
+  var w = null; try { w = window.open('', 'sekizaiCal', 'popup=yes,resizable=yes,scrollbars=yes,width=' + ww + ',height=' + wh + ',left=' + Math.round((screen.availLeft || 0) + (sw - ww) / 2) + ',top=' + (screen.availTop || 0)); } catch (e) {}
+  if (!w) { showSaveToast(false, '別ウィンドウが 止められたので この 画面に 出します（ポップアップを 許可すると 別ウィンドウに なります）'); return false; }
+  var css = '';
+  document.querySelectorAll('style').forEach(function (st) { var t = st.textContent, i = t.indexOf('/* カレンダー（v1.9.743'); if (i >= 0) css = t.substring(i); });
+  w.document.open();
+  w.document.write('<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>📅 カレンダー</title><style>*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif}' + css +
+    '\n.cal-box{width:100vw!important;height:100vh!important;border-radius:0!important;box-shadow:none}.cal-x{display:none}' +
+    '#cal-toast{display:none;position:fixed;left:50%;bottom:50px;transform:translateX(-50%);z-index:9;padding:8px 18px;border-radius:20px;font-size:13px;background:#eee;color:#333;box-shadow:0 2px 12px rgba(0,0,0,.25)}#cal-toast.ok{background:#d4edda;color:#155724}#cal-toast.ng{background:#f8d7da;color:#842029}' +
+    '</style></head><body><div class="cal-box" id="cal-box"></div><script>' + JSON.stringify(_CAL_FNS) + '.forEach(function(n){window[n]=function(){try{opener._calAttach(window);return opener[n].apply(opener,arguments)}catch(e){console.error(e);' +
+    'if(!window.opener||opener.closed)alert("業務アプリの 画面が 閉じられて います。業務アプリから カレンダーを 開き直して ください")}}});' +
+    'var _rz=null;addEventListener("resize",function(){clearTimeout(_rz);_rz=setTimeout(function(){_calRender()},200)});<\/script></body></html>');
+  w.document.close();
+  _calWin = w;
+  return true;
+}
+/* 納骨／工事／両方（端末に 覚える）。納骨＝納骨・骨出・彫刻、工事＝工事日・納期・工事の 納骨（お骨出し） */
+function _calView() { var v = ''; try { v = localStorage.getItem('calView') || ''; } catch (e) {} return (v === 'nok' || v === 'koj') ? v : 'all'; }
+function _calViewSet(v) { try { localStorage.setItem('calView', v); } catch (e) {} _calRender(); }
+function _calInView(e, v) { return v === 'all' || (v === 'nok' ? (e.k === 'nok' || e.k === 'cho') : e.mode === 'kouji'); }
 function openCalendar() {
   var t = new Date();
   if (!_calYm) _calYm = { y: t.getFullYear(), m: t.getMonth() };
   if (!_calSel) _calSel = _gcalChkToday();
+  if (_calOpenWin()) { _calRender(); return; }
   var old = document.getElementById('cal-ov'); if (old) old.remove();
   document.body.insertAdjacentHTML('beforeend', '<div id="cal-ov" class="cal-ov"><div class="cal-box" id="cal-box"></div></div>');
   _calRender();
 }
-function _calClose() { var ov = document.getElementById('cal-ov'); if (ov) ov.remove(); }
+function _calClose() { var ov = _calD().getElementById('cal-ov'); if (ov) ov.remove(); }
 function _calMove(n) {
   if (n === 0) { var t = new Date(); _calYm = { y: t.getFullYear(), m: t.getMonth() }; _calSel = _gcalChkToday(); }
   else { var d = new Date(_calYm.y, _calYm.m + n, 1); _calYm = { y: d.getFullYear(), m: d.getMonth() }; }
@@ -2000,18 +2055,20 @@ function _calMove(n) {
 function _calPick(day) { _calSel = day; _calDay(day); }
 function _calOpen(i) {
   var e = (window._calRows || [])[i]; if (!e) return;
-  _calClose();
+  /* 保存して いない 工事日程・工事仕様が あれば 確かめる */
+  if ((_hsNitIsDirty(currentItem) || (_hakaSpecDirty && currentListMode === 'kouji' && currentTab === 2)) && !_calW().confirm('開いて いる 案件に 保存して いない 内容が あります。\n保存せずに この 案件を 開きますか？')) return;
+  if (_calPop()) { try { window.focus(); } catch (er) {} } else _calClose();
   if (e.mode === 'kouji') { selectMenu('kouji'); setTimeout(function () { showKoujiDetailAt(e.d, e.mv ? 1 : 2); }, 800); }
   else menuNauchiSelect('noukotsu', e.d);
 }
 /* 納骨で 担当か 時間が 空（済み 以外）→ 赤い 枠で 点滅（v1.9.749 本人「納骨の担当や時間が無い場合は輪郭を赤くして、点滅させて」） */
 function _calWarn(e) { return e.k === 'nok' && !e.done && (!String(e.tanto || '').trim() || !e.hm); }
-function _calChip(i, day) { if (window.innerWidth <= 640) _calPick(day); else _calOpen(i); }   /* スマホは まず その日の 予定（Google と 同じ） */
+function _calChip(i, day) { if (_calW().innerWidth <= 640) _calPick(day); else _calOpen(i); }   /* スマホは まず その日の 予定（Google と 同じ） */
 /* その日の 予定（Google の 日を 押した ときの 窓） */
 /* 済みでも 灰色に しない（v1.9.755 本人「全て青いままでいいです。彫刻完了も紫でいい」）。e.done は 赤い 点滅の 判定だけに 使う */
 function _calDay(day) {
-  var box = document.getElementById('cal-box'); if (!box) return;
-  var old = document.getElementById('cal-pop'); if (old) old.remove();
+  var box = _calD().getElementById('cal-box'); if (!box) return;
+  var old = _calD().getElementById('cal-pop'); if (old) old.remove();
   var list = (window._calRows || []).filter(function (e) { return e.day === day; });
   var sd = day.split('-'), dw = new Date(+sd[0], +sd[1] - 1, +sd[2]).getDay(), wk = '日月火水木金土'.charAt(dw);
   var rows = list.length ? list.map(function (e) {
@@ -2027,7 +2084,7 @@ function _calDay(day) {
 }
 /* 升から はみ出す 札を 隠して「+n」（PC） */
 function _calFit() {
-  document.querySelectorAll('#cal-g .cal-c').forEach(function (c) {
+  _calD().querySelectorAll('#cal-g .cal-c').forEach(function (c) {
     if (c.scrollHeight <= c.clientHeight + 1) return;
     var es = c.querySelectorAll('.cal-e'); if (!es.length) return;
     var top = es[0].offsetTop - c.offsetTop, per = es[0].offsetHeight + 1;
@@ -2040,12 +2097,12 @@ function _calFit() {
    すぐ SP に 保存（直前に SP の いまの HakaSpec を 読んで その 1 日だけ 直す）。失敗したら 元の 日へ 戻す。下の 帯で［元に戻す］ */
 var _calDrag = null, _calQ = Promise.resolve();
 function _calDragStart(ev, i) { _calDrag = i; try { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(i)); } catch (e) {} }
-function _calDragEnd() { _calDrag = null; document.querySelectorAll('#cal-g .cal-over').forEach(function (x) { x.classList.remove('cal-over'); }); }
-function _calDragOver(ev, el) { if (_calDrag == null) return; ev.preventDefault(); if (!el.classList.contains('cal-over')) { document.querySelectorAll('#cal-g .cal-over').forEach(function (x) { x.classList.remove('cal-over'); }); el.classList.add('cal-over'); } }
+function _calDragEnd() { _calDrag = null; _calD().querySelectorAll('#cal-g .cal-over').forEach(function (x) { x.classList.remove('cal-over'); }); }
+function _calDragOver(ev, el) { if (_calDrag == null) return; ev.preventDefault(); if (!el.classList.contains('cal-over')) { _calD().querySelectorAll('#cal-g .cal-over').forEach(function (x) { x.classList.remove('cal-over'); }); el.classList.add('cal-over'); } }
 function _calDrop(ev, day) { ev.preventDefault(); var i = _calDrag; _calDragEnd(); if (i != null) _calMoveRow(i, day); }
 function _calMoveRow(i, day) {
   var e = (window._calRows || [])[i]; if (!e || !e.mv) return;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) { showSaveToast(false, '日付を 入れて ください'); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) { _calToast(false, '日付を 入れて ください'); return; }
   _calMoveDo({ id: e.d['id'], did: e.did || '', work: e.work, label: e.label }, e.day, day);
 }
 function _calEditDay(btn, i) {
@@ -2074,7 +2131,7 @@ function _calLocal(ref, day) {   /* 画面の 元だけ 先に 変える */
 function _calMoveDo(ref, from, to) {
   if (from === to) { _calRender(); return; }
   _calLocal(ref, to); _calRender();
-  showSaveToast(null, '📅 保存中...');
+  _calToast(null, '📅 保存中...');
   _calQ = _calQ.then(function () {
     return getToken().then(function (resp) {
       var t = resp.accessToken;
@@ -2089,27 +2146,27 @@ function _calMoveDo(ref, from, to) {
           { method: 'PATCH', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(fields) });
       }).then(function (r) { if (!r.ok) throw new Error('SP ' + r.status); });
     }).then(function () {
-      showSaveToast(true, '📅 動かしました'); _calUndoBar(ref, from, to);
+      _calToast(true, '📅 動かしました'); _calUndoBar(ref, from, to);
       try { if (currentListMode === 'kouji') { var c = (allItems || []).filter(function (x) { return String(x['id']) === String(ref.id); })[0]; if (c) refreshListCardFor(c, ['deadlines']); } } catch (e) {}
     }).catch(function (e) {
       _calLocal(ref, from); _calRender();
-      showSaveToast(false, '動かせませんでした（元の 日に 戻しました）：' + e.message);
+      _calToast(false, '動かせませんでした（元の 日に 戻しました）：' + e.message);
     });
   });
 }
 function _calUndoBar(ref, from, to) {
-  var box = document.getElementById('cal-box'); if (!box) return;
-  var old = document.getElementById('cal-undo'); if (old) old.remove();
+  var box = _calD().getElementById('cal-box'); if (!box) return;
+  var old = _calD().getElementById('cal-undo'); if (old) old.remove();
   var md = function (v) { return (+v.substring(5, 7)) + '/' + (+v.substring(8, 10)) + '（' + _hsNitWd(v) + '）'; };
   box.insertAdjacentHTML('beforeend', '<div id="cal-undo" class="cal-undo"><span>' + _escHtml(ref.label + ' ' + ref.work) + '　' + md(from) + ' → <b>' + md(to) + '</b></span><button>元に戻す</button></div>');
-  var el = document.getElementById('cal-undo');
+  var el = _calD().getElementById('cal-undo');
   el.querySelector('button').onclick = function () { el.remove(); _calMoveDo(ref, to, from); };
   setTimeout(function () { if (el.parentNode) el.remove(); }, 15000);
 }
 function _calRender() {
-  var box = document.getElementById('cal-box'); if (!box) return;
-  var sh = _calShowGet(), today = _gcalChkToday();
-  var evs = _calEvents().filter(function (e) { return sh[e.k]; });
+  var box = _calD().getElementById('cal-box'); if (!box) return;
+  var vw = _calView(), sh = _calShowGet(), today = _gcalChkToday();
+  var evs = _calEvents().filter(function (e) { return sh[e.k] && _calInView(e, vw); });
   window._calRows = evs;
   var byDay = {};
   evs.forEach(function (e, i) { e.i = i; (byDay[e.day] = byDay[e.day] || []).push(e); });
@@ -2124,7 +2181,7 @@ function _calRender() {
       (e.hm ? '<span class="cal-tm">' + e.hm + ' </span>' : '') + _escHtml(txt) + '</div>';
   };
   /* PC は 升に 入る だけ 出す（v1.9.766 本人「1日6件表示としているが、余裕ありそうなので、PCの場合は広げて」）。スマホは 6 件 */
-  var isPc = window.innerWidth > 640;
+  var isPc = _calW().innerWidth > 640;
   var MAX = isPc ? 99 : 6, cells = '', d = new Date(start), nw = 0;
   for (var w = 0; w < 6; w++) {
     if (w >= 4 && d.getMonth() !== m) break;
@@ -2142,13 +2199,14 @@ function _calRender() {
   var pill = function (k, lb) { return '<button class="cal-pill cal-' + k + (sh[k] ? '' : ' cal-off') + '" onclick="_calShowSet(\'' + k + '\')">' + (sh[k] ? '✓ ' : '') + lb + '</button>'; };
   box.innerHTML = '<div class="cal-hd"><button class="cal-x" onclick="_calClose()">✕</button><span class="cal-ym">' + y + '年' + (m + 1) + '月</span>' +
     '<button onclick="_calMove(-1)">‹</button><button onclick="_calMove(1)">›</button><button class="cal-tb" onclick="_calMove(0)">今日</button></div>' +
-    '<div class="cal-bar">' + pill('nok', '納骨') + pill('koj', '工事日') + pill('nou', '納期') + pill('cho', '彫刻') +
+    '<div class="cal-bar"><span class="cal-view">' + [['nok', '納骨'], ['koj', '工事'], ['all', '両方']].map(function (x) { return '<button' + (vw === x[0] ? ' class="on"' : '') + ' onclick="_calViewSet(\'' + x[0] + '\')">' + x[1] + '</button>'; }).join('') + '</span>' +
+    (vw === 'koj' ? pill('koj', '工事日') + pill('nou', '納期') + pill('nok', '納骨（工事）') : pill('nok', '納骨') + (vw === 'all' ? pill('koj', '工事日') + pill('nou', '納期') : '') + pill('cho', '彫刻')) +
     (_fullCacheReady ? '' : '<span class="cal-wait">済みの 予定は 読み込み中…</span>') + '</div>' +
     '<div class="cal-wh"><span class="cal-sun">日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span class="cal-sat">土</span></div>' +
     '<div class="cal-g" id="cal-g" style="grid-template-rows:repeat(' + nw + ',1fr)">' + cells + '</div>';
   /* スマホは 左右に なぞって 月を 送る */
   if (isPc) _calFit();
-  var g = document.getElementById('cal-g'), sx = null, sy = 0;
+  var g = _calD().getElementById('cal-g'), sx = null, sy = 0;
   g.addEventListener('touchstart', function (ev) { sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; }, { passive: true });
   g.addEventListener('touchend', function (ev) {
     if (sx == null) return; var dx = ev.changedTouches[0].clientX - sx, dy = ev.changedTouches[0].clientY - sy; sx = null;
@@ -2172,6 +2230,7 @@ function _menuSearchActiveRender() {
   return false;
 }
 function loadMenuNauchi() {
+  _calRefresh();
   try { _topTempleRender(); } catch (e) { console.warn('topTemple', e); }
   try { _gcalChkBar(); } catch (e) { console.warn('gcalChk', e); }
   if (!_loginSurname) initTantoFilter();
@@ -8976,7 +9035,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.789';
+var APP_VERSION = 'v1.9.790';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -16098,6 +16157,7 @@ function _koujiCachePatch(itemId, patch) {
     (Array.isArray(allItems) ? allItems : []).forEach(function (x) { if (String(x['id']) === String(itemId)) put(x); });
     if (currentItem && String(currentItem['id']) === String(itemId)) put(currentItem);
   }
+  _calRefresh();
 }
 
 function loadHakaSpec(d) {
@@ -38231,6 +38291,7 @@ function toggleEditMode(d, tabIdx) {
               idbSet(ckey, arr).catch(function(){});
             }
           });
+          _calRefresh();   // カレンダーの 窓にも（v1.9.790）
           redraw(currentItem);
           // フォルダー名に影響する項目が変わったら、SPのフォルダー名・場所・リンクを追随させる。
           // 変更キーは edits（納骨は「お寺」等の表示名）と savedBody（内部名）の両方を見る。

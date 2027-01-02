@@ -1958,6 +1958,13 @@ function _calEvents() {
       if (day) out.push({ k: 'nok', day: day, hm: _gcalChkHm(d['_x7d0d__x9aa8__x6642__x9593_']), mode: 'noukotsu', d: d,
         work: (bu.indexOf('骨出') >= 0 || bu.indexOf('骨だ') >= 0) ? '骨出' : '納骨', label: nm, tera: nn.temple || '', tanto: d['personincharge'] || '', done: done });
     }
+    /* 追加分の 工事日程（v1.9.791）。工事なので［工事］の 表示に 出す。追工事完了日か 最終チェックが あれば 納期は 出さない。完了で ない 最終チェック（キャンセル など）は どちらも 出さない */
+    var tn = _tuiNitOf(d['FileJson']), tc = !!_gcalChkYmd(d['CompletionDate_tui']), tf = String(d['FinalCheck'] || '').trim();
+    if ((tn.nouki || tn.days) && (!tf || tc || tf.indexOf('完了') >= 0)) {
+      var tb = { mode: 'noukotsu', tui: true, d: d, hm: '', tanto: '', tera: nn.temple || '', label: nm, done: tc || !!tf, mv: true }, td = _gcalChkYmd(tn.nouki);
+      if (td && !tc && !tf) out.push(Object.assign({}, tb, { k: 'nou', day: td, work: tn.noukiKari ? '追加 仮納期' : '追加 納期', kari: !!tn.noukiKari }));
+      _hsNitDays({ nittei: tn }).forEach(function (x) { var dd = _gcalChkYmd(x.d); if (dd) out.push(Object.assign({}, tb, { k: 'koj', day: dd, work: '追加工事', did: x.i, nai: String(x.n || '').trim() })); });
+    }
     /* 彫刻は 完了日が あれば 完了日に（納期は 出さない）。v1.9.754 本人「彫刻完了日も入れて、完了している場合は、納期表示不要で」 */
     var cc = _gcalChkYmd(d['CompletionDate']);
     /* 彫刻校正は ⑥ゴム納品の 日を 完了に（v1.9.766 本人「彫刻校正の案件の場合は、ゴム納品を完了とし、納期は非表示して」） */
@@ -2036,7 +2043,7 @@ function _calOpenWin() {
 /* 納骨／工事／両方（端末に 覚える）。納骨＝納骨・骨出・彫刻、工事＝工事日・納期・工事の 納骨（お骨出し） */
 function _calView() { var v = ''; try { v = localStorage.getItem('calView') || ''; } catch (e) {} return (v === 'nok' || v === 'koj') ? v : 'all'; }
 function _calViewSet(v) { try { localStorage.setItem('calView', v); } catch (e) {} _calRender(); }
-function _calInView(e, v) { return v === 'all' || (v === 'nok' ? (e.k === 'nok' || e.k === 'cho') : e.mode === 'kouji'); }
+function _calInView(e, v) { return v === 'all' || (v === 'nok' ? (e.k === 'nok' || e.k === 'cho') : (e.mode === 'kouji' || e.tui)); }
 function openCalendar() {
   var t = new Date();
   if (!_calYm) _calYm = { y: t.getFullYear(), m: t.getMonth() };
@@ -2059,6 +2066,7 @@ function _calOpen(i) {
   if ((_hsNitIsDirty(currentItem) || (_hakaSpecDirty && currentListMode === 'kouji' && currentTab === 2)) && !_calW().confirm('開いて いる 案件に 保存して いない 内容が あります。\n保存せずに この 案件を 開きますか？')) return;
   if (_calPop()) { try { window.focus(); } catch (er) {} } else _calClose();
   if (e.mode === 'kouji') { selectMenu('kouji'); setTimeout(function () { showKoujiDetailAt(e.d, e.mv ? 1 : 2); }, 800); }
+  else if (e.tui) { selectMenu('noukotsu'); setTimeout(function () { openDetailAt(e.d, 6); }, 800); }   // 追加分タブ
   else menuNauchiSelect('noukotsu', e.d);
 }
 /* 納骨で 担当か 時間が 空（済み 以外）→ 赤い 枠で 点滅（v1.9.749 本人「納骨の担当や時間が無い場合は輪郭を赤くして、点滅させて」） */
@@ -2103,28 +2111,33 @@ function _calDrop(ev, day) { ev.preventDefault(); var i = _calDrag; _calDragEnd(
 function _calMoveRow(i, day) {
   var e = (window._calRows || [])[i]; if (!e || !e.mv) return;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) { _calToast(false, '日付を 入れて ください'); return; }
-  _calMoveDo({ id: e.d['id'], did: e.did || '', work: e.work, label: e.label }, e.day, day);
+  _calMoveDo({ kind: e.tui ? 'tui' : 'koj', id: e.d['id'], did: e.did || '', work: e.work, label: e.label }, e.day, day);
 }
 function _calEditDay(btn, i) {
   var e = (window._calRows || [])[i]; if (!e) return;
   btn.outerHTML = '<span onclick="event.stopPropagation()" style="display:inline-flex;gap:4px;align-items:center"><input type="date" class="cal-din" value="' + e.day + '">' +
     '<button class="cal-chg cal-go" onclick="event.stopPropagation();_calMoveRow(' + i + ',this.previousElementSibling.value)">動かす</button></span>';
 }
-function _calSpecSet(raw, did, day) {   /* HakaSpec の 文字の 中の 1 つの 工事日だけ 変える。無ければ null */
-  var s = null; try { s = JSON.parse(raw || ''); } catch (e) { return null; }
-  var hit = _hsNitDays(s).filter(function (x) { return x.i === did; })[0];
-  if (!hit) return null;
-  hit.d = day; return JSON.stringify(s);
+function _calNitSet(ref, n, day) {   /* 日程の 中身の 1 つだけ 変える（did なし＝追加分の 納期） */
+  if (!ref.did) { n.nouki = day; return true; }
+  var hit = _hsNitDays({ nittei: n }).filter(function (x) { return x.i === ref.did; })[0];
+  if (hit) hit.d = day; return !!hit;
+}
+function _calFields(ref, src, day) {   /* いまの 中身（src）から 保存する 列を 作る。無ければ null */
+  if (ref.kind === 'tui') { var o = _hsFj(src['FileJson']); return (o.tuiNittei && _calNitSet(ref, o.tuiNittei, day)) ? { FileJson: JSON.stringify(o) } : null; }
+  if (!ref.did) return { deadlines: formatDateForSave('deadlines', day) };
+  var s = null; try { s = JSON.parse(src['HakaSpec'] || ''); } catch (e) { return null; }
+  return _calNitSet(ref, _hsNitOf(s), day) ? { HakaSpec: JSON.stringify(s) } : null;
 }
 function _calLocal(ref, day) {   /* 画面の 元だけ 先に 変える */
-  var arr = _calMerge(_menuSearchCache['kouji_all'], _menuSearchCache['kouji']), d = arr.filter(function (x) { return String(x['id']) === String(ref.id); })[0];
+  var md = ref.kind === 'tui' ? 'noukotsu' : 'kouji';
+  var d = _calMerge(_menuSearchCache[md + '_all'], _menuSearchCache[md]).filter(function (x) { return String(x['id']) === String(ref.id); })[0];
   if (!d) return;
-  if (!ref.did) { _koujiCachePatch(ref.id, { deadlines: formatDateForSave('deadlines', day) }); }
-  else { var h = _calSpecSet(d['HakaSpec'], ref.did, day); if (h) _koujiCachePatch(ref.id, { HakaSpec: h }); }
-  /* 工事仕様を 開いた ままの とき：入力中の 内容にも 同じ 日を */
-  if (currentListMode === 'kouji' && currentItem && String(currentItem['id']) === String(ref.id)) {
-    if (!ref.did) { if (_hsNit && _hsNit.id === String(ref.id)) delete _hsNit.nouki; }
-    else if (_hakaSpecData) _hsNitDays(_hakaSpecData).forEach(function (x) { if (x.i === ref.did) x.d = day; });
+  var h = _calFields(ref, d, day); if (h) _koujiCachePatch(ref.id, h, ref.kind);
+  /* その 案件の 工事日程を 開いた ままの とき：入力中の 内容にも 同じ 日を */
+  if (_hsNitKind() === ref.kind && currentItem && String(currentItem['id']) === String(ref.id)) {
+    if (!ref.did && ref.kind === 'koj') { if (_hsNitIsDirty(currentItem)) delete _hsNit.nouki; }
+    else _calNitSet(ref, _hsNitOf(_hsNitWork()), day);
     _hsNitRedraw();
   }
 }
@@ -2135,19 +2148,15 @@ function _calMoveDo(ref, from, to) {
   _calQ = _calQ.then(function () {
     return getToken().then(function (resp) {
       var t = resp.accessToken;
-      var mk = !ref.did ? Promise.resolve({ deadlines: formatDateForSave('deadlines', to) })
-        : _hsNitFresh(t, ref.id).then(function (f) {
-            var h = _calSpecSet(f.HakaSpec, ref.did, to);
-            if (!h) throw new Error('この 工事日は ほかで 消されて います');
-            return { HakaSpec: h };
-          });
-      return mk.then(function (fields) {
-        return fetch('https://graph.microsoft.com/v1.0/sites/shojisekizai.sharepoint.com,c99bde29-d526-4356-9835-91d935ef69dc,68843c66-a8c6-40d6-8ea5-02505dc86c03/lists/' + KOUJI_LIST_ID + '/items/' + ref.id + '/fields',
-          { method: 'PATCH', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(fields) });
-      }).then(function (r) { if (!r.ok) throw new Error('SP ' + r.status); });
+      var mk = (!ref.did && ref.kind === 'koj') ? Promise.resolve({}) : _hsNitFresh(t, ref.id, ref.kind);
+      return mk.then(function (f) {
+        var fields = _calFields(ref, f, to);
+        if (!fields) throw new Error('この 日程は ほかで 消されて います');
+        return _hsNitPatch(t, ref.kind, ref.id, fields);
+      });
     }).then(function () {
       _calToast(true, '📅 動かしました'); _calUndoBar(ref, from, to);
-      try { if (currentListMode === 'kouji') { var c = (allItems || []).filter(function (x) { return String(x['id']) === String(ref.id); })[0]; if (c) refreshListCardFor(c, ['deadlines']); } } catch (e) {}
+      try { if (_hsNitKind() === ref.kind) { var c = (allItems || []).filter(function (x) { return String(x['id']) === String(ref.id); })[0]; if (c) refreshListCardFor(c, ['deadlines']); } } catch (e) {}
     }).catch(function (e) {
       _calLocal(ref, from); _calRender();
       _calToast(false, '動かせませんでした（元の 日に 戻しました）：' + e.message);
@@ -9035,7 +9044,7 @@ function _gcalUpdateBtn(hasEvent) {
   if (delBtn) delBtn.style.display = hasEvent ? '' : 'none';
 }
 
-var APP_VERSION = 'v1.9.790';
+var APP_VERSION = 'v1.9.791';
 
 // サムネイル読込失敗時に自動リトライ（japanwest1-mediap.svc.ms の ERR_CONNECTION_RESET 対策）
 // TIF/HEIC等の変換が必要なフォーマットはサーバ側のレンダリングに時間がかかるため
@@ -16025,20 +16034,57 @@ function _hsNitOf(spec) { var n = spec && spec.nittei; return (n && typeof n ===
 function _hsNitDays(spec) { var a = _hsNitOf(spec).days; return Array.isArray(a) ? a : []; }
 function _hsNitWd(ymd) { var m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? '日月火水木金土'.charAt(new Date(+m[1], +m[2] - 1, +m[3]).getDay()) : ''; }
 function _hsNitNewId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+/* 納骨・戒切の 追加分の 工事日程（v1.9.791。本人「納骨リストの追加分の工事日程も入力できるように」「追加は工事になるので、工事ボタンでカレンダー表示」）。
+   同じ 欄・同じ しくみで、置き場所だけ FileJson の tuiNittei＝{nouki, noukiKari, days}（納期の 列が 無い ので 納期も この 中）。
+   kind：'koj'＝工事関連、'tui'＝納骨の 追加分。_hsNit.id は kind＋ID（リストが 違うと 同じ ID が ある） */
+var _hsTui = null;   // {id, data}（開いて いる 納骨の 追加分の 工事日程）
+function _hsNitKind() { return currentListMode === 'kouji' ? 'koj' : currentListMode === 'noukotsu' ? 'tui' : ''; }
+function _hsNitKey(d, kind) { return (kind || _hsNitKind()) + String((d && d['id']) || ''); }
+function _tuiNitOf(raw) {
+  if (!raw || String(raw).indexOf('"tuiNittei"') < 0) return {};
+  try { var n = JSON.parse(raw).tuiNittei; return (n && typeof n === 'object') ? n : {}; } catch (e) { return {}; }
+}
+function _hsTuiHtml(d) {
+  var id = String(d['id'] || '');
+  if (!(_hsTui && _hsTui.id === id && _hsNitIsDirty(d))) { _hsTui = { id: id, data: _tuiNitOf(d['FileJson']) }; _hsNit = null; }
+  return _hsNitHtml({ nittei: _hsTui.data }, d);
+}
+function _hsNitWork() { return _hsNitKind() === 'tui' ? { nittei: _hsTui ? _hsTui.data : {} } : (_hakaSpecData || {}); }
+var _NOK_LIST_ID = '3ae4bd1d-47b8-4300-aab5-6b828aa0e480';
+function _hsNitUrl(kind, id) { return 'https://graph.microsoft.com/v1.0/sites/shojisekizai.sharepoint.com,c99bde29-d526-4356-9835-91d935ef69dc,68843c66-a8c6-40d6-8ea5-02505dc86c03/lists/' + (kind === 'tui' ? _NOK_LIST_ID : KOUJI_LIST_ID) + '/items/' + id; }
+function _hsNitPatch(token, kind, id, fields) {
+  return fetch(_hsNitUrl(kind, id) + '/fields', { method: 'PATCH', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(fields) })
+    .then(function (r) { if (!r.ok) throw new Error('SP ' + r.status); });
+}
+/* FileJson の 文字 → 中身（前の 古い 文字だけの ものは _old に 残す） */
+function _hsFj(raw) { if (!raw) return {}; var o = null; try { o = JSON.parse(raw); } catch (e) {} return (o && typeof o === 'object' && !Array.isArray(o)) ? o : { _old: raw }; }
+/* 欄の［📅 カレンダー］：納骨だけの 表示なら 工事に、月は この 案件の 次の 日程の 月に */
+function hsNitCal() {
+  if (_calView() === 'nok') try { localStorage.setItem('calView', 'koj'); } catch (e) {}
+  var t = _gcalChkToday(), a = _hsNitDays(_hsNitWork()).map(function (x) { return x.d || ''; }).concat([_hsNitNouki(currentItem)]).filter(Boolean).sort();
+  var m = a.filter(function (x) { return x >= t; })[0] || a[a.length - 1];
+  if (m) _calYm = { y: +m.substring(0, 4), m: +m.substring(5, 7) - 1 };
+  openCalendar();
+}
 function _hsNitTouch() {
   if (!currentItem) return null;
-  if (!_hakaSpecData) _hakaSpecData = {};
-  if (!_hakaSpecData.nittei || typeof _hakaSpecData.nittei !== 'object') _hakaSpecData.nittei = {};
-  if (!Array.isArray(_hakaSpecData.nittei.days)) _hakaSpecData.nittei.days = [];
-  var id = String(currentItem['id'] || '');
-  _hsNit = (_hsNit && _hsNit.id === id) ? Object.assign({}, _hsNit) : { id: id };   // いつも 新しい 物に（保存中に さわった 分を 見分ける）
+  var key = _hsNitKey(currentItem), n;
+  if (_hsNitKind() === 'tui') { if (!_hsTui || _hsTui.id !== String(currentItem['id'] || '')) return null; n = _hsTui.data; }
+  else {
+    if (!_hakaSpecData) _hakaSpecData = {};
+    if (!_hakaSpecData.nittei || typeof _hakaSpecData.nittei !== 'object') _hakaSpecData.nittei = {};
+    n = _hakaSpecData.nittei;
+  }
+  if (!Array.isArray(n.days)) n.days = [];
+  _hsNit = (_hsNit && _hsNit.id === key) ? Object.assign({}, _hsNit) : { id: key };   // いつも 新しい 物に（保存中に さわった 分を 見分ける）
   _hsNitBtn();
-  return _hakaSpecData.nittei;
+  return n;
 }
 function _hsNitNouki(d) {
-  return (_hsNit && d && _hsNit.id === String(d['id'] || '') && _hsNit.nouki !== undefined) ? _hsNit.nouki : _gcalChkYmd(d && d['deadlines']);
+  if (_hsNitKind() === 'tui') return _gcalChkYmd(_hsTui && _hsTui.data.nouki);
+  return (_hsNitIsDirty(d) && _hsNit.nouki !== undefined) ? _hsNit.nouki : _gcalChkYmd(d && d['deadlines']);
 }
-function hsNitNouki(v) { if (_hsNitTouch()) { _hsNit.nouki = v; var w = document.getElementById('hs-nit-nwd'); if (w) w.textContent = _hsNitWd(v) ? '（' + _hsNitWd(v) + '）' : ''; } }
+function hsNitNouki(v) { var n = _hsNitTouch(); if (n) { if (_hsNitKind() === 'tui') n.nouki = v; else _hsNit.nouki = v; var w = document.getElementById('hs-nit-nwd'); if (w) w.textContent = _hsNitWd(v) ? '（' + _hsNitWd(v) + '）' : ''; } }
 function hsNitKari(on) { var n = _hsNitTouch(); if (!n) return; if (on) n.noukiKari = true; else delete n.noukiKari; _hsNitRedraw(); }
 function hsNitAdd() {   /* 次の 工事日＝最後の 工事日の 翌日（無ければ 空） */
   var n = _hsNitTouch(); if (!n) return;
@@ -16056,7 +16102,7 @@ function hsNitSet(id, k, v) {
 function hsNitDel(id) { var n = _hsNitTouch(); if (!n) return; n.days = n.days.filter(function (x) { return x.i !== id; }); _hsNitRedraw(); }
 function _hsNitRedraw() {
   var el = document.getElementById('hs-nit'); if (!el || !currentItem) return;
-  var t = document.createElement('div'); t.innerHTML = _hsNitHtml(_hakaSpecData || {}, currentItem);
+  var t = document.createElement('div'); t.innerHTML = _hsNitHtml(_hsNitWork(), currentItem);
   el.parentNode.replaceChild(t.firstChild, el);
 }
 function _hsNitHtml(spec, d) {
@@ -16076,7 +16122,8 @@ function _hsNitHtml(spec, d) {
       '<input type="text" value="' + E(x.n) + '" placeholder="内容（据付・撤去 など）" oninput="hsNitSet(\'' + id + '\',\'n\',this.value)" style="' + inp + 'flex:1 1 140px;min-width:0;max-width:360px">' +
       '<button type="button" onclick="hsNitDel(\'' + id + '\')" title="この 工事日を 消す" style="border:1px solid #ccc;background:#fff;color:#a33;border-radius:12px;padding:3px 9px;cursor:pointer;font-family:inherit;font-size:12px">✕</button></div>';
   }).join('');
-  return '<div class="sec" id="hs-nit"><span class="sec-hdr" style="background:#1e6b45;color:#fff;display:flex;align-items:center;gap:8px">工事日程' + _hsNitBtnHtml() + '</span>' +
+  return '<div class="sec" id="hs-nit"><span class="sec-hdr" style="background:#1e6b45;color:#fff;display:flex;align-items:center;gap:8px">工事日程' + _hsNitBtnHtml() +
+      '<button type="button" onclick="hsNitCal()" title="工事の カレンダーを 開く" style="padding:5px 14px;border-radius:14px;cursor:pointer;font-size:12px;font-family:inherit;font-weight:700;background:#e8f0fe;color:#174ea6;border:2px solid #e8f0fe">📅 カレンダー</button></span>' +
     '<div style="padding:10px 8px 8px">' +
       '<div style="display:flex;gap:6px;margin-bottom:10px"><div style="' + lb + '">納期</div><div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">' +
         '<input type="date" id="hs-nit-nouki" value="' + E(nv) + '" onchange="hsNitNouki(this.value)" oninput="hsNitNouki(this.value)" style="' + inp + 'width:150px;' + (kari ? 'border:2px dashed #d9730d;' : '') + '">' +
@@ -16088,36 +16135,39 @@ function _hsNitHtml(spec, d) {
 }
 /* 工事日程だけの 保存（v1.9.789）。直前に SP の HakaSpec を 読み nittei だけ 入れかえる（ほかの 人の 工事仕様を 消さない） */
 var _hsNitBusy = false;
-function _hsNitIsDirty(d) { return !!(_hsNit && d && _hsNit.id === String(d['id'] || '')); }
+function _hsNitIsDirty(d) { return !!(_hsNit && d && _hsNit.id === _hsNitKey(d)); }
 function hsNitSave() {
   var d = currentItem; if (!d || _hsNitBusy) return Promise.resolve(false);
   if (!_hsNitIsDirty(d)) { showSaveToast(true, '変わった 所は ありません'); return Promise.resolve(true); }
-  var id = d['id'], nit = _hsNit, nouki = nit.nouki, mine = JSON.parse(JSON.stringify(_hsNitOf(_hakaSpecData)));
+  var id = d['id'], kind = _hsNitKind(), nit = _hsNit, nouki = nit.nouki, mine = JSON.parse(JSON.stringify(_hsNitOf(_hsNitWork())));
   mine.days = (mine.days || []).filter(function (x) { return x.d || String(x.n || '').trim(); })   // 空の 行は 外し 日付の 順に
     .sort(function (a, b) { var p = a.d || '9999', q = b.d || '9999'; return p < q ? -1 : p > q ? 1 : 0; });
   _hsNitBusy = true; _hsNitBtn(); showSaveToast(null, '工事日程を 保存中...');
   var fields = null;
   return getToken().then(function (resp) {
-    return _hsNitFresh(resp.accessToken, id).then(function (f) {
-      var s = f.HakaSpec ? JSON.parse(f.HakaSpec) : {};
-      s.nittei = mine;
-      fields = { HakaSpec: JSON.stringify(s) };
-      if (nouki !== undefined) fields.deadlines = nouki ? formatDateForSave('deadlines', nouki) : '';
-      return fetch('https://graph.microsoft.com/v1.0/sites/shojisekizai.sharepoint.com,c99bde29-d526-4356-9835-91d935ef69dc,68843c66-a8c6-40d6-8ea5-02505dc86c03/lists/' + KOUJI_LIST_ID + '/items/' + id + '/fields',
-        { method: 'PATCH', headers: { Authorization: 'Bearer ' + resp.accessToken, 'Content-Type': 'application/json' }, body: JSON.stringify(fields) });
+    return _hsNitFresh(resp.accessToken, id, kind).then(function (f) {
+      if (kind === 'tui') { var o = _hsFj(f.FileJson); o.tuiNittei = mine; fields = { FileJson: JSON.stringify(o) }; }
+      else {
+        var s = f.HakaSpec ? JSON.parse(f.HakaSpec) : {};
+        s.nittei = mine;
+        fields = { HakaSpec: JSON.stringify(s) };
+        if (nouki !== undefined) fields.deadlines = nouki ? formatDateForSave('deadlines', nouki) : '';
+      }
+      return _hsNitPatch(resp.accessToken, kind, id, fields);
     });
-  }).then(function (r) {
-    if (!r.ok) throw new Error('SP ' + r.status);
+  }).then(function () {
     _hsNitBusy = false;
     for (var k in fields) d[k] = fields[k];
-    _koujiCachePatch(id, fields);
+    _koujiCachePatch(id, fields, kind);
+    var here = currentItem && _hsNitKind() === kind && String(currentItem['id']) === String(id);
     if (_hsNit === nit) {   // 保存中に さわって いなければ 保存した 内容に そろえる
       _hsNit = null;
-      if (currentItem && String(currentItem['id']) === String(id)) { if (_hakaSpecDirty && _hakaSpecData) _hakaSpecData.nittei = mine; else _hakaSpecData = loadHakaSpec(d); }
+      if (here && kind === 'tui') _hsTui = { id: String(id), data: _tuiNitOf(fields.FileJson) };
+      else if (here) { if (_hakaSpecDirty && _hakaSpecData) _hakaSpecData.nittei = mine; else _hakaSpecData = loadHakaSpec(d); }
     }
-    _hsNitRedraw();
+    if (here) _hsNitRedraw();
     showSaveToast(true, '工事日程を 保存しました');
-    try { if (currentItem && String(currentItem['id']) === String(id)) refreshListCardFor(d, Object.keys(fields)); } catch (e) {}
+    try { if (here) refreshListCardFor(d, Object.keys(fields)); } catch (e) {}
     return true;
   }).catch(function (e) {
     _hsNitBusy = false; _hsNitBtn();
@@ -16127,7 +16177,7 @@ function hsNitSave() {
 }
 function _hsNitBtnHtml() {
   var dt = _hsNitIsDirty(currentItem);
-  return '<button type="button" id="hs-nit-save" onclick="hsNitSave()"' + (_hsNitBusy ? ' disabled' : '') + ' style="margin-left:auto;padding:5px 16px;border-radius:14px;cursor:pointer;font-size:12px;font-family:inherit;font-weight:700;' +
+  return '<button type="button" id="hs-nit-save" onclick="hsNitSave()"' + (_hsNitBusy ? ' disabled' : '') + ' style="margin-left:10px;padding:5px 16px;border-radius:14px;cursor:pointer;font-size:12px;font-family:inherit;font-weight:700;' +
     (dt ? 'background:#2a6a2a;color:#fff;border:2px solid #d00' : 'background:#fff;color:#1e6b45;border:2px solid #fff') + '">' + (_hsNitBusy ? '保存中…' : '💾 保存') +
     (dt && !_hsNitBusy ? ' <span style="font-size:10px;background:#d00;color:#fff;border-radius:5px;padding:1px 6px">●未保存</span>' : '') + '</button>';
 }
@@ -16139,21 +16189,22 @@ function _hsLoadSpec(d) {
   if (keep) _hakaSpecData.nittei = keep; else _hsNit = null;
 }
 /* SP の いまの HakaSpec・納期（ほかの 人・カレンダーで 動かした 分を 消さない ため） */
-function _hsNitFresh(token, itemId) {
-  return fetch('https://graph.microsoft.com/v1.0/sites/shojisekizai.sharepoint.com,c99bde29-d526-4356-9835-91d935ef69dc,68843c66-a8c6-40d6-8ea5-02505dc86c03/lists/' + KOUJI_LIST_ID + '/items/' + itemId + '?$expand=fields($select=HakaSpec,deadlines)',
+function _hsNitFresh(token, itemId, kind) {
+  return fetch(_hsNitUrl(kind || 'koj', itemId) + '?$expand=fields($select=' + (kind === 'tui' ? 'FileJson' : 'HakaSpec,deadlines') + ')',
     { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('読めませんでした（' + r.status + '）'); return r.json(); })
     .then(function (j) { return j.fields || {}; });
 }
 /* 開いて いる 案件・一覧・トップ／カレンダーの 元（_menuSearchCache）を そろえる */
-function _koujiCachePatch(itemId, patch) {
+function _koujiCachePatch(itemId, patch, kind) {
+  var mode = kind === 'tui' ? 'noukotsu' : 'kouji';
   var put = function (x) { for (var k in patch) x[k] = patch[k]; };
-  ['kouji', 'kouji_all'].forEach(function (ck) {
+  [mode, mode + '_all'].forEach(function (ck) {
     var arr = _menuSearchCache[ck]; if (!Array.isArray(arr)) return;
     var hit = false;
     arr.forEach(function (x) { if (String(x['id']) === String(itemId)) { put(x); hit = true; } });
-    if (hit && ck === 'kouji_all') try { idbSet(ck, arr).catch(function () {}); } catch (e) {}
+    if (hit && ck === mode + '_all') try { idbSet(ck, arr).catch(function () {}); } catch (e) {}
   });
-  if (currentListMode === 'kouji') {
+  if (currentListMode === mode) {
     (Array.isArray(allItems) ? allItems : []).forEach(function (x) { if (String(x['id']) === String(itemId)) put(x); });
     if (currentItem && String(currentItem['id']) === String(itemId)) put(currentItem);
   }
@@ -16172,7 +16223,7 @@ function saveHakaSpec(d, spec) {
   var itemId = d && d['id'];
   if (!itemId) return Promise.reject(new Error('itemId なし'));
   /* 日程（v1.9.788）：さわって いれば 納期も いっしょに 保存。さわって いなければ 日程だけは SP の いまの ものを 残す（カレンダーで 動かした 日を 戻さない） */
-  var nit = (_hsNit && _hsNit.id === String(itemId)) ? _hsNit : null, nouki = nit ? nit.nouki : undefined, fields = null;
+  var nit = (_hsNit && _hsNit.id === 'koj' + itemId) ? _hsNit : null, nouki = nit ? nit.nouki : undefined, fields = null;
   return getToken().then(function(resp) {
     var pre = nit ? Promise.resolve() : _hsNitFresh(resp.accessToken, itemId).then(function (f) {
       if (!f.HakaSpec) return;
@@ -36232,6 +36283,7 @@ function _bgReloadFull(d, listMode) {
       var titleEl2 = document.getElementById('det-title');
       if (titleEl2) titleEl2.textContent = buildDetTitle(f, 'noukotsu');
       if (savedTab === dataTabIdx) return;
+      if ((savedTab === 3 || savedTab === 6) && _hsNitIsDirty(f)) return;   // 追加分の 工事日程を 入力中
       showTab(savedTab, f);
     }
   }).catch(function(e){ _bgReloading = false; console.warn('[BG Reload]', e.message); });
@@ -38176,6 +38228,8 @@ function cancelEdit(tabIdx) {
 
 function toggleEditMode(d, tabIdx) {
   if (editMode && !_amtFormulaFlushAll()) return;   // 金額の 欄の 式（v1.9.710）
+  /* 保存して いない 追加分の 工事日程が あれば 先に 保存してから（v1.9.791） */
+  if (editMode && currentListMode === 'noukotsu' && _hsNitIsDirty(currentItem)) { if (!_hsNitBusy) hsNitSave().then(function (ok) { if (ok && !_hsNitIsDirty(currentItem) && editMode) toggleEditMode(currentItem, tabIdx); }); return; }
   var isCusOverlay = !!window._koujiDetShowCus; // 顧客リスト表示中フラグ
   var wasEdit = editMode;
   editMode = !editMode;
@@ -38891,8 +38945,14 @@ function _choFjPatch(d, o, extra) {
   var body = { FileJson: JSON.stringify(o) }; for (var k in (extra || {})) body[k] = extra[k];
   var siteId = 'shojisekizai.sharepoint.com,c99bde29-d526-4356-9835-91d935ef69dc,68843c66-a8c6-40d6-8ea5-02505dc86c03';
   return getToken().then(function (resp) {
+    /* 追加分の 工事日程は SP の いまの ものを 残す（カレンダー・ほかの 端末で 動かした 日を 戻さない。v1.9.791） */
+    return _hsNitFresh(resp.accessToken, d['id'], 'tui').then(function (f) {
+      var n = _hsFj(f.FileJson).tuiNittei; if (n) o.tuiNittei = n; else delete o.tuiNittei;
+      body.FileJson = JSON.stringify(o);
+    }).catch(function (e) { console.warn('工事日程の 読み直し:', e.message); }).then(function () {
     return fetch('https://graph.microsoft.com/v1.0/sites/' + siteId + '/lists/3ae4bd1d-47b8-4300-aab5-6b828aa0e480/items/' + d['id'] + '/fields',
       { method: 'PATCH', headers: { Authorization: 'Bearer ' + resp.accessToken, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    });
   }).then(function (r) {
     if (!r.ok) return r.text().then(function (t) { throw new Error(r.status + ': ' + t.substring(0, 160)); });
     d['FileJson'] = body.FileJson;
@@ -39037,7 +39097,7 @@ function _tuiFlowHtml(d, itemId) {
     row(lane('工事', '#7a4a1e'), cellsOf('c')) +
     /* 最終チェックは 工事 キャンセルの ときも 使うので、工事の 行とは 分けて 別の 行に（本人「最終チェックは工事キャンセルの時でも使う」） */
     row(lane('最終<br>チェック', '#5a3a7a'), cell({ k: 'FinalCheck', l: '追加分　最終チェック' }, 0)) +
-    '</div>';
+    '</div><div style="margin-top:10px">' + _hsTuiHtml(d) + '</div>';
 }
 /* ［🌐 ポータル公開（今日）］は 彫刻が もう 公開されて いれば 押せない（v1.9.635。本人「すでに公開されている場合は無効化して」）。
    公開の 有無は _gaichuUpdateBtn の 確かめ（_gaichuPubTypes）で 分かる。確かめ 終わるまでは「確認中…」で 押せない */
